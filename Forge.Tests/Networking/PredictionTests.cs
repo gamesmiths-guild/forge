@@ -45,6 +45,7 @@ public class PredictionTests
 		"state.dashing",
 		"state.slowed",
 		"state.marked",
+		"ability.dash",
 		"cue.dash",
 		"cue.trail",
 		"cue.fire",
@@ -541,6 +542,31 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_from_what_the_owner_does_not_hear_of_reaches_it_and_goes_as_it_does_on_the_server()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "with the block, every packet agrees again");
+
+		rig.Press("dash");
+		rig.Idle(5);
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeFalse("the owner knows it's blocked");
+
+		rig.Idle(40);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeFalse();
+		rig.Mirror.Corrections.Should().Be(corrections + 2, "a block that ended leaves nothing to tell apart");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_press_submitted_in_a_step_the_clock_waited_through_survives_a_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -756,6 +782,9 @@ public class PredictionTests
 		// Half a second, for the server alone to know of: the state.marked tag.
 		public EffectData Mark { get; }
 
+		// Half a second, for the server alone to know of: blocks the dash.
+		public EffectData Stun { get; }
+
 		// Bound to guard: sparks at every event.blow from then on.
 		public AbilityData Guard { get; }
 
@@ -828,8 +857,17 @@ public class PredictionTests
 				effectComponents: [new ModifierTagsEffectComponent(Container("state.marked"))],
 				visibility: EffectVisibility.ServerOnly);
 
+			Stun = new EffectData(
+				"Stun",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(0.5f))),
+				effectComponents: [new BlockAbilityTagsEffectComponent(Container("ability.dash"))],
+				visibility: EffectVisibility.ServerOnly);
+
 			Dash = new AbilityData(
 				"Dash",
+				abilityTags: Container("ability.dash"),
 				behaviorFactory: () => new DashBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("dash"));
 

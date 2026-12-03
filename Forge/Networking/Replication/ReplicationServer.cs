@@ -20,8 +20,9 @@ namespace Gamesmiths.Forge.Networking.Replication;
 /// </summary>
 /// <remarks>
 /// <para>What replicates: attributes as current values with their range, and base values to the owner, tags as the
-/// final set with what was added and removed, active effects as records of what they are, as far as each effect's
-/// <see cref="EffectVisibility"/> allows, persistent cues as state, executed cues as events that expire, the graphs the
+/// final set with what was added and removed, and the tags blocking abilities to the owner, active effects as records
+/// of what they are, as far as each effect's <see cref="EffectVisibility"/> allows, persistent cues as state, executed
+/// cues as events that expire, the graphs the
 /// entity's abilities run, as far as clients run them, and the body for interpolation. A graph goes as which of its
 /// presentation states run and since when, its value variables, and its presentation actions as events that expire,
 /// so a client shows them without following a link. Abilities don't: a client's copy holds the results, not what
@@ -641,6 +642,11 @@ public sealed class ReplicationServer
 			}
 		}
 
+		if (view.IsOwner && entity.BlockedStamp > acked)
+		{
+			return true;
+		}
+
 		foreach (ReplicatedEntity.CueInstance cue in entity.Cues)
 		{
 			if (cue.Stamp > acked)
@@ -964,6 +970,7 @@ public sealed class ReplicationServer
 
 		WriteAttributes(view);
 		WriteTags(entity, acked, seen);
+		WriteBlockedTags(view);
 		WriteCues(view);
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
@@ -1108,6 +1115,26 @@ public sealed class ReplicationServer
 		for (int i = added; i < _tagScratch.Count; i++)
 		{
 			WriteTag(_tagScratch[i]);
+		}
+	}
+
+	// The owner gets the whole set again whenever it changed since what it acknowledged: it's a few tags at most.
+	private void WriteBlockedTags(EntityView view)
+	{
+		ReplicatedEntity entity = view.Entity;
+		bool changed = view.IsOwner && entity.BlockedStamp > view.Acked;
+		_entry.WriteBool(changed);
+
+		if (!changed)
+		{
+			return;
+		}
+
+		_entry.WriteVarUInt((ulong)entity.BlockedTags.Count);
+
+		foreach (ushort index in entity.BlockedTags)
+		{
+			WriteTag(index);
 		}
 	}
 

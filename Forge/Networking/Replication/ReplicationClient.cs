@@ -1096,6 +1096,23 @@ public sealed class ReplicationClient
 
 		if (reader.ReadBool())
 		{
+			_added.Clear();
+			int blocked = ReplicationCodec.ReadCount(reader);
+
+			for (int i = 0; i < blocked; i++)
+			{
+				_added.Add(TagAt(ReplicationCodec.ReadTagIndex(reader, tagCount)));
+			}
+
+			if (mirror?.Prediction is Prediction blockedFor)
+			{
+				blockedFor.BlockedAbilityTags.Clear();
+				blockedFor.BlockedAbilityTags.UnionWith(_added);
+			}
+		}
+
+		if (reader.ReadBool())
+		{
 			ReadCues(reader, mirror, tagCount);
 		}
 
@@ -2278,19 +2295,20 @@ public sealed class ReplicationClient
 			}
 		}
 
-		SettleTags(mirror);
+		SettleTags(entity.Tags, prediction.Tags);
+		SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
-	// base tag, as one the server's own code added, and a base tag the server lacks goes.
-	private void SettleTags(Mirror mirror)
+	// base tag, as one the server's own code added, and a base tag the server lacks goes. So are the tags blocking its
+	// abilities, which a ServerOnly ability's run gives on the server alone.
+	private void SettleTags(EntityTags tags, HashSet<Tag> server)
 	{
-		EntityTags tags = mirror.Entity.Tags;
 		TagsManager tagsManager = _session.TagsManager;
 		_added.Clear();
 		_removed.Clear();
 
-		foreach (Tag tag in mirror.Prediction!.Tags)
+		foreach (Tag tag in server)
 		{
 			if (!tags.AllTags.HasTagExact(tag))
 			{
@@ -2300,7 +2318,7 @@ public sealed class ReplicationClient
 
 		foreach (Tag tag in tags.BaseTags.InternalTags)
 		{
-			if (!mirror.Prediction.Tags.Contains(tag)
+			if (!server.Contains(tag)
 				&& tagsManager.GetNetIndexFromTag(tag) != tagsManager.InvalidTagNetIndex)
 			{
 				_removed.Add(tag);

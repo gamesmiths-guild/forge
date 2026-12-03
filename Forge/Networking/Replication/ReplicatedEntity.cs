@@ -111,6 +111,13 @@ public sealed class ReplicatedEntity
 	// them has heard.
 	internal Dictionary<ushort, long> RemovedTags { get; } = [];
 
+	// The tags that block the entity's abilities, by net index in order, which only the owner hears of: it predicts the
+	// abilities they block.
+	internal List<ushort> BlockedTags { get; } = [];
+
+	// The send the blocked tags last changed at, or -1 before they ever did.
+	internal long BlockedStamp { get; private set; } = -1;
+
 	internal List<CueInstance> Cues { get; } = [];
 
 	internal List<CueTombstone> RemovedCues { get; } = [];
@@ -226,6 +233,7 @@ public sealed class ReplicatedEntity
 		}
 
 		CaptureTags(tick);
+		CaptureBlockedTags(tick);
 
 		foreach (CueInstance cue in Cues)
 		{
@@ -426,6 +434,32 @@ public sealed class ReplicatedEntity
 		{
 			LiveTags.Remove(index);
 		}
+	}
+
+	private void CaptureBlockedTags(long tick)
+	{
+		_scratch.Clear();
+
+		foreach (Tag tag in Entity.Abilities.BlockedAbilityTags.AllTags.InternalTags)
+		{
+			ushort index = _tagsManager.GetNetIndexFromTag(tag);
+
+			if (index != _tagsManager.InvalidTagNetIndex)
+			{
+				_scratch.Add(index);
+			}
+		}
+
+		_scratch.Sort();
+
+		if (_scratch.SequenceEqual(BlockedTags))
+		{
+			return;
+		}
+
+		BlockedTags.Clear();
+		BlockedTags.AddRange(_scratch);
+		BlockedStamp = tick;
 	}
 
 	// A persistent cue applied on the entity, numbered so a client can tell it from another of the same cue.

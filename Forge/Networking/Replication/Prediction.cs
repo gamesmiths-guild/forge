@@ -64,6 +64,9 @@ internal sealed class Prediction(
 	// The tags the server says the entity has.
 	public HashSet<Tag> Tags { get; } = [];
 
+	// The tags the server says block the entity's abilities.
+	public HashSet<Tag> BlockedAbilityTags { get; } = [];
+
 	// The effects the server says are on the entity, by instance, for the ones it heard of.
 	public Dictionary<uint, ServerEffect> Effects { get; } = [];
 
