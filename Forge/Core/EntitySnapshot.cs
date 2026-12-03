@@ -282,9 +282,13 @@ public sealed class EntitySnapshot
 		writer.Close();
 		writer.OpenSet("From effects");
 
+		// A tag whose count came back to zero keeps its entry, which an entity that never had the tag lacks.
 		foreach (KeyValuePair<Tag, int> tag in tags.ModifierTagCounts)
 		{
-			writer.Write(tag.Key.ToString(), tag.Value);
+			if (tag.Value > 0)
+			{
+				writer.Write(tag.Key.ToString(), tag.Value);
+			}
 		}
 
 		writer.Close();
