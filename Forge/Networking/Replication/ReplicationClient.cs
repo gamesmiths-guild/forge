@@ -1105,21 +1105,23 @@ public sealed class ReplicationClient
 
 		if (reader.ReadBool())
 		{
-			_added.Clear();
-			int blocked = ReplicationCodec.ReadCount(reader);
+			int changes = ReplicationCodec.ReadCount(reader);
 
-			for (int i = 0; i < blocked; i++)
+			for (int i = 0; i < changes; i++)
 			{
-				_added.Add(TagAt(ReplicationCodec.ReadTagIndex(reader, tagCount)));
-			}
+				long after = tick - reader.ReadVarInt();
+				int blocked = ReplicationCodec.ReadCount(reader);
+				var tags = new HashSet<Tag>();
 
-			long blockedAfter = tick - reader.ReadVarInt();
+				for (int j = 0; j < blocked; j++)
+				{
+					tags.Add(TagAt(ReplicationCodec.ReadTagIndex(reader, tagCount)));
+				}
 
-			if (mirror?.Prediction is Prediction blockedFor)
-			{
-				blockedFor.BlockedAbilityTags.Clear();
-				blockedFor.BlockedAbilityTags.UnionWith(_added);
-				blockedFor.BlockedAfter = blockedAfter;
+				if (mirror?.Prediction is Prediction blockedFor)
+				{
+					blockedFor.NoteBlocked(new Prediction.BlockedChange(after, tags));
+				}
 			}
 		}
 
@@ -1928,16 +1930,37 @@ public sealed class ReplicationClient
 				}
 			}
 
-			// Blocked tags the entity lacks or keeps against the server's word go right from the tick they changed
-			// after, so the inputs since meet them as the server's ticks did.
-			if (prediction.BlockedAfter >= 0
-				&& !BlocksAsServer(
-					prediction.History.SnapshotAt(tick).BlockedAbilityTags,
-					prediction.BlockedAbilityTags))
+			// Blocked tags the entity lacks or keeps against the server's word go right from the first tick a change
+			// heard of since the last check left them otherwise here, so the inputs since meet them as the server's
+			// ticks did.
+			List<Prediction.BlockedChange> changes = prediction.BlockedChanges;
+
+			while (changes.Count > 1 && changes[1].After <= floor)
 			{
-				from = Math.Min(from, Math.Max(prediction.BlockedAfter, prediction.JoinTick));
-				correct = true;
+				changes.RemoveAt(0);
 			}
+
+			for (int i = 0; i < changes.Count; i++)
+			{
+				long at = Math.Max(Math.Max(changes[i].After, prediction.JoinTick), floor);
+
+				if (changes[i].After < prediction.BlockedCheckFrom
+					|| (i + 1 < changes.Count && changes[i + 1].After <= at)
+					|| at > tick
+					|| !prediction.WasIn(at))
+				{
+					continue;
+				}
+
+				if (!BlocksAsServer(prediction.History.SnapshotAt(at).BlockedAbilityTags, changes[i].Tags))
+				{
+					from = Math.Min(from, at);
+					correct = true;
+					break;
+				}
+			}
+
+			prediction.BlockedCheckFrom = long.MaxValue;
 
 			foreach (KeyValuePair<uint, ActiveEffect> taken in prediction.Taken.ToArray())
 			{
@@ -2086,13 +2109,14 @@ public sealed class ReplicationClient
 							ArrivalKind.Run,
 							index,
 							x.Key)))
-					.Concat(prediction.BlockedAfter >= 0
-						? [new Arrival(
-							Math.Max(Math.Max(prediction.BlockedAfter, prediction.JoinTick), from),
+					.Concat(Enumerable.Range(0, prediction.BlockedChanges.Count)
+						.Where(x => x + 1 == prediction.BlockedChanges.Count
+							|| prediction.BlockedChanges[x + 1].After > from)
+						.Select(x => new Arrival(
+							Math.Max(Math.Max(prediction.BlockedChanges[x].After, prediction.JoinTick), from),
 							ArrivalKind.Block,
 							index,
-							0)]
-						: []))
+							(uint)x))))
 				.OrderBy(x => x.After)
 				.ThenBy(x => x.Kind)
 				.ThenBy(x => x.Member)
@@ -2116,7 +2140,9 @@ public sealed class ReplicationClient
 
 				if (arrival.Kind == ArrivalKind.Block)
 				{
-					SettleTags(prediction.Entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
+					SettleTags(
+						prediction.Entity.Abilities.BlockedAbilityTags,
+						prediction.BlockedChanges[(int)arrival.Key].Tags);
 					continue;
 				}
 

@@ -614,6 +614,86 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_that_came_and_went_between_sends_refuses_a_press_the_server_refused()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag serverDash = rig.ServerAssets.Tag("ability.dash");
+
+		rig.Server.Replication!.SendInterval = 1000;
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		long ends = rig.Server.Clock.Tick + 30;
+
+		for (int i = 0; i < 60 && rig.Client.Clock.Tick < ends - 2; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Press("dash");
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeTrue("the owner never heard of the block");
+
+		for (int i = 0; i < 60 && rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash); i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash).Should().BeFalse();
+		rig.ServerPlayer.Tags.AllTags.HasTag(rig.ServerAssets.Tag("state.dashing")).Should().BeFalse();
+		long corrections = rig.Mirror.Corrections;
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeFalse(
+			"the replay meets the press with the block, as the server did");
+
+		rig.Idle(60);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the owner's refusal went as the server's did");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_change_a_correction_cannot_match_is_not_corrected_again_every_packet()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+
+		// The mark refuses the dash on the server, and the owner hears of it only at a packet's tick: its dash, and the
+		// block the dash gives, stay in the ticks before.
+		rig.Server.Replication!.SendInterval = 1000;
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Mark, new EffectOwnership(null, null)));
+		long pressed = rig.Client.Clock.Tick;
+		rig.Press("dash");
+
+		for (int i = 0; i < 30 && rig.Server.Clock.Tick <= pressed; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+
+		for (int i = 0; i < 30 && rig.Server.Clock.Tick <= pressed + 20; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		rig.Idle(20);
+
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "a change once put in has nothing more to put right");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_press_submitted_in_a_step_the_clock_waited_through_survives_a_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -813,7 +893,8 @@ public class PredictionTests
 		// For good: -1 to the health every three ticks, so its periods fall on the ticks of both kinds of send.
 		public EffectData Pulse { get; }
 
-		// Bound to dash: dashes, with the cue.dash executed as it starts.
+		// Bound to dash: dashes, with the cue.dash executed as it starts, blocking state.slowed while it runs; the
+		// state.marked tag refuses it.
 		public AbilityData Dash { get; }
 
 		// Bound to chant, for the server alone: glows for half a second.
@@ -915,6 +996,8 @@ public class PredictionTests
 			Dash = new AbilityData(
 				"Dash",
 				abilityTags: Container("ability.dash"),
+				blockAbilitiesWithTag: Container("state.slowed"),
+				activationBlockedTags: Container("state.marked"),
 				behaviorFactory: () => new DashBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("dash"));
 
