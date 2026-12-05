@@ -567,6 +567,53 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_press_after_a_block_ends_on_the_server_runs_once_the_owner_hears_of_it_later()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		rig.Server.Replication!.SendInterval = 1000;
+		Tag serverDash = rig.ServerAssets.Tag("ability.dash");
+
+		for (int i = 0; i < 60 && rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash); i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash).Should().BeFalse();
+		long pressed = rig.Client.Clock.Tick;
+		rig.Press("dash");
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeFalse("the owner still has the block");
+
+		for (int i = 0; i < 30 && rig.Server.Clock.Tick <= pressed; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Server.Clock.Tick.Should().BeGreaterThan(pressed, "the packet comes after the server ran the press");
+		long corrections = rig.Mirror.Corrections;
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeTrue(
+			"the replay meets the press without the block, as the server did");
+
+		rig.Idle(60);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the owner's dash went as the server's did");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_press_submitted_in_a_step_the_clock_waited_through_survives_a_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);

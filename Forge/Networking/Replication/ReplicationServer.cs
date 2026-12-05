@@ -290,6 +290,7 @@ public sealed class ReplicationServer
 		replicated.Cues.Clear();
 		replicated.ClearEffects();
 		entity.Abilities.GraphObserver = null;
+		entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
 
 		if (entity.Shots is EntityShots shots)
 		{
@@ -472,10 +473,12 @@ public sealed class ReplicationServer
 	// server.
 	internal void StopObserving()
 	{
-		foreach (IForgeEntity entity in _entityList.Select(x => x.Entity))
+		foreach (ReplicatedEntity replicated in _entityList)
 		{
+			IForgeEntity entity = replicated.Entity;
 			entity.CuesManager.RemoveObserver(_cueObserver);
 			entity.Abilities.GraphObserver = null;
+			entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
 
 			if (entity.Shots is EntityShots shots)
 			{
@@ -970,7 +973,7 @@ public sealed class ReplicationServer
 
 		WriteAttributes(view);
 		WriteTags(entity, acked, seen);
-		WriteBlockedTags(view);
+		WriteBlockedTags(view, tick);
 		WriteCues(view);
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
@@ -1118,8 +1121,9 @@ public sealed class ReplicationServer
 		}
 	}
 
-	// The owner gets the whole set again whenever it changed since what it acknowledged: it's a few tags at most.
-	private void WriteBlockedTags(EntityView view)
+	// The owner gets the whole set again whenever it changed since what it acknowledged: it's a few tags at most, with
+	// how many ticks before the packet's it changed after.
+	private void WriteBlockedTags(EntityView view, long tick)
 	{
 		ReplicatedEntity entity = view.Entity;
 		bool changed = view.IsOwner && entity.BlockedStamp > view.Acked;
@@ -1136,6 +1140,8 @@ public sealed class ReplicationServer
 		{
 			WriteTag(index);
 		}
+
+		_entry.WriteVarInt(tick - entity.BlockedAfter);
 	}
 
 	// The owner of an entity it predicts shows the cues it predicts itself, so it gets only the others.

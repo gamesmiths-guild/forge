@@ -41,12 +41,21 @@ public sealed class ReplicationClient
 	// How long past its tick, shown, a cue shown early waits for the server's.
 	private const double PredictedCueMarginSeconds = 0.25;
 
+	// What a correction takes in, in the order it takes in what came after the same tick.
+	private enum ArrivalKind
+	{
+		Block = 0,
+		Effect = 1,
+		Run = 2,
+	}
+
 	private readonly NetworkSession _session;
 	private readonly Dictionary<NetworkEntityId, Mirror> _mirrors = [];
 	private readonly Dictionary<IForgeEntity, Mirror> _byEntity = new(EntityReferenceComparer.Instance);
 	private readonly List<IForgeEntity> _entities = [];
 	private readonly List<Tag> _added = [];
 	private readonly List<Tag> _removed = [];
+	private readonly HashSet<Tag> _blocked = [];
 	private readonly Dictionary<Tag, float> _setByCallers = [];
 	private readonly List<RunningState> _graphStates = [];
 	private readonly List<KeyValuePair<int, Variant128>> _graphValues = [];
@@ -1104,10 +1113,13 @@ public sealed class ReplicationClient
 				_added.Add(TagAt(ReplicationCodec.ReadTagIndex(reader, tagCount)));
 			}
 
+			long blockedAfter = tick - reader.ReadVarInt();
+
 			if (mirror?.Prediction is Prediction blockedFor)
 			{
 				blockedFor.BlockedAbilityTags.Clear();
 				blockedFor.BlockedAbilityTags.UnionWith(_added);
+				blockedFor.BlockedAfter = blockedAfter;
 			}
 		}
 
@@ -1916,6 +1928,17 @@ public sealed class ReplicationClient
 				}
 			}
 
+			// Blocked tags the entity lacks or keeps against the server's word go right from the tick they changed
+			// after, so the inputs since meet them as the server's ticks did.
+			if (prediction.BlockedAfter >= 0
+				&& !BlocksAsServer(
+					prediction.History.SnapshotAt(tick).BlockedAbilityTags,
+					prediction.BlockedAbilityTags))
+			{
+				from = Math.Min(from, Math.Max(prediction.BlockedAfter, prediction.JoinTick));
+				correct = true;
+			}
+
 			foreach (KeyValuePair<uint, ActiveEffect> taken in prediction.Taken.ToArray())
 			{
 				if (prediction.Effects.ContainsKey(taken.Key))
@@ -1964,6 +1987,31 @@ public sealed class ReplicationClient
 		}
 
 		ReleaseUnreachable();
+	}
+
+	// Whether the blocked tags a tick left the entity with here, whatever gives them, are the ones the server says.
+	private bool BlocksAsServer(EntityTagsSnapshot blocked, HashSet<Tag> server)
+	{
+		TagsManager tags = _session.TagsManager;
+		_blocked.Clear();
+
+		foreach (Tag tag in blocked.BaseTags)
+		{
+			if (tags.GetNetIndexFromTag(tag) != tags.InvalidTagNetIndex)
+			{
+				_blocked.Add(tag);
+			}
+		}
+
+		foreach (KeyValuePair<Tag, int> tag in blocked.ModifierTagCounts)
+		{
+			if (tag.Value > 0 && tags.GetNetIndexFromTag(tag.Key) != tags.InvalidTagNetIndex)
+			{
+				_blocked.Add(tag.Key);
+			}
+		}
+
+		return _blocked.SetEquals(server);
 	}
 
 	// Whether the entity as a tick left it here is what the server said of that tick: the checksum of what the server
@@ -2018,8 +2066,9 @@ public sealed class ReplicationClient
 			long at = from;
 
 			// What was taken in after the tick rolled back to went with the rollback, and goes back in at its tick, for
-			// every entity the rollback took back, checked by the packet or not: the effects that came after a tick
-			// first, then the runs, which they may have started.
+			// every entity the rollback took back, checked by the packet or not: the blocked tags the server had from
+			// then on first, so an input replayed meets them as the server's did, then the effects that came after a
+			// tick, then the runs, which they may have started.
 			var members = timeline.Members.ToList();
 			var takeIn = members
 				.SelectMany((prediction, index) => prediction.Effects
@@ -2027,18 +2076,25 @@ public sealed class ReplicationClient
 						&& (!prediction.Taken.TryGetValue(x.Key, out ActiveEffect? taken) || !taken.Handle.IsValid))
 					.Select(x => new Arrival(
 						Math.Max(Math.Max(x.Value.AfterTick, prediction.JoinTick), from),
-						IsRun: false,
+						ArrivalKind.Effect,
 						index,
 						x.Key))
 					.Concat(prediction.Runs
 						.Where(x => !prediction.TakenRuns.TryGetValue(x.Key, out AbilityInstance? run) || !run.IsActive)
 						.Select(x => new Arrival(
 							Math.Max(Math.Max(x.Value.AfterTick, prediction.JoinTick), from),
-							IsRun: true,
+							ArrivalKind.Run,
 							index,
-							x.Key))))
+							x.Key)))
+					.Concat(prediction.BlockedAfter >= 0
+						? [new Arrival(
+							Math.Max(Math.Max(prediction.BlockedAfter, prediction.JoinTick), from),
+							ArrivalKind.Block,
+							index,
+							0)]
+						: []))
 				.OrderBy(x => x.After)
-				.ThenBy(x => x.IsRun)
+				.ThenBy(x => x.Kind)
 				.ThenBy(x => x.Member)
 				.ThenBy(x => x.Key)
 				.ToList();
@@ -2058,7 +2114,13 @@ public sealed class ReplicationClient
 					continue;
 				}
 
-				if (arrival.IsRun)
+				if (arrival.Kind == ArrivalKind.Block)
+				{
+					SettleTags(prediction.Entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
+					continue;
+				}
+
+				if (arrival.Kind == ArrivalKind.Run)
 				{
 					prediction.TakenRuns.Remove(arrival.Key);
 
@@ -2877,9 +2939,9 @@ public sealed class ReplicationClient
 	// A packet waiting to be shown, with where each of its entries starts.
 	private readonly record struct HeldPacket(long Tick, byte[] Data, List<int> Entries);
 
-	// What a correction takes in after a tick: an effect, or a run, by the server's instance, of one of the timeline's
-	// members.
-	private readonly record struct Arrival(long After, bool IsRun, int Member, uint Key);
+	// What a correction takes in after a tick: the server's blocked tags, or an effect or a run by the server's
+	// instance, of one of the timeline's members.
+	private readonly record struct Arrival(long After, ArrivalKind Kind, int Member, uint Key);
 
 	// What a graph run is, as the server sent it once: its ability and that activation's context.
 	// A run, with the tick it started after for one this client takes in.
