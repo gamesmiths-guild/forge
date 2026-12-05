@@ -27,6 +27,8 @@ public sealed class ReplicatedEntity
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
 
+	private long _blockedChangedAfter = -1;
+
 	/// <summary>
 	/// Gets the id the entity is known by on every machine.
 	/// </summary>
@@ -110,6 +112,16 @@ public sealed class ReplicatedEntity
 	// The tags it no longer has, with the send they were seen gone at, kept until every client that could have seen
 	// them has heard.
 	internal Dictionary<ushort, long> RemovedTags { get; } = [];
+
+	// The tags that block the entity's abilities, by net index in order, which only the owner hears of: it predicts the
+	// abilities they block.
+	internal List<ushort> BlockedTags { get; } = [];
+
+	// The send the blocked tags last changed at, or -1 before they ever did.
+	internal long BlockedStamp { get; private set; } = -1;
+
+	// The tick the blocked tags last changed after, so the owner's replays meet the block where the server's ticks did.
+	internal long BlockedAfter { get; private set; } = -1;
 
 	internal List<CueInstance> Cues { get; } = [];
 
@@ -196,6 +208,16 @@ public sealed class ReplicatedEntity
 		Array.Fill(ShadowMins, int.MinValue);
 		Array.Fill(ShadowMaxes, int.MinValue);
 		Array.Fill(ShadowBases, int.MinValue);
+
+		entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
+	}
+
+	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
+	// tick made it too; one from outside lands after the tick the entity last advanced through.
+	internal void NoteBlockedChange(TagContainer tags)
+	{
+		EffectsManager effects = Entity.EffectsManager;
+		_blockedChangedAfter = effects.IsAdvancing ? effects.Tick : effects.AdvancedTick;
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.
@@ -226,6 +248,7 @@ public sealed class ReplicatedEntity
 		}
 
 		CaptureTags(tick);
+		CaptureBlockedTags(tick);
 
 		foreach (CueInstance cue in Cues)
 		{
@@ -426,6 +449,33 @@ public sealed class ReplicatedEntity
 		{
 			LiveTags.Remove(index);
 		}
+	}
+
+	private void CaptureBlockedTags(long tick)
+	{
+		_scratch.Clear();
+
+		foreach (Tag tag in Entity.Abilities.BlockedAbilityTags.AllTags.InternalTags)
+		{
+			ushort index = _tagsManager.GetNetIndexFromTag(tag);
+
+			if (index != _tagsManager.InvalidTagNetIndex)
+			{
+				_scratch.Add(index);
+			}
+		}
+
+		_scratch.Sort();
+
+		if (_scratch.SequenceEqual(BlockedTags))
+		{
+			return;
+		}
+
+		BlockedTags.Clear();
+		BlockedTags.AddRange(_scratch);
+		BlockedStamp = tick;
+		BlockedAfter = _blockedChangedAfter;
 	}
 
 	// A persistent cue applied on the entity, numbered so a client can tell it from another of the same cue.

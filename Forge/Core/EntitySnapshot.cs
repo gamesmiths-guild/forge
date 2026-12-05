@@ -95,8 +95,8 @@ public sealed class EntitySnapshot
 
 		if (scope is not null)
 		{
-			WritePredictedTags(writer);
-			WriteTags(writer, "Blocked ability tags", BlockedAbilityTags);
+			WritePredictedTags(writer, "Tags", Tags);
+			WritePredictedTags(writer, "Blocked ability tags", BlockedAbilityTags);
 			WritePredicted(writer, scope);
 			return;
 		}
@@ -282,9 +282,13 @@ public sealed class EntitySnapshot
 		writer.Close();
 		writer.OpenSet("From effects");
 
+		// A tag whose count came back to zero keeps its entry, which an entity that never had the tag lacks.
 		foreach (KeyValuePair<Tag, int> tag in tags.ModifierTagCounts)
 		{
-			writer.Write(tag.Key.ToString(), tag.Value);
+			if (tag.Value > 0)
+			{
+				writer.Write(tag.Key.ToString(), tag.Value);
+			}
 		}
 
 		writer.Close();
@@ -317,18 +321,18 @@ public sealed class EntitySnapshot
 
 	// The tags the entity has, whatever gives them: a predicting client holds as a base tag one the server's entity
 	// has from what the client doesn't run.
-	private void WritePredictedTags(IStateWriter writer)
+	private static void WritePredictedTags(IStateWriter writer, string name, EntityTagsSnapshot tags)
 	{
-		writer.OpenSet("Tags");
+		writer.OpenSet(name);
 
-		foreach (Tag tag in Tags.BaseTags)
+		foreach (Tag tag in tags.BaseTags)
 		{
 			writer.Write(tag.ToString(), 1);
 		}
 
-		foreach (KeyValuePair<Tag, int> tag in Tags.ModifierTagCounts)
+		foreach (KeyValuePair<Tag, int> tag in tags.ModifierTagCounts)
 		{
-			if (tag.Value > 0 && Array.IndexOf(Tags.BaseTags, tag.Key) < 0)
+			if (tag.Value > 0 && Array.IndexOf(tags.BaseTags, tag.Key) < 0)
 			{
 				writer.Write(tag.Key.ToString(), 1);
 			}

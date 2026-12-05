@@ -20,8 +20,9 @@ namespace Gamesmiths.Forge.Networking.Replication;
 /// </summary>
 /// <remarks>
 /// <para>What replicates: attributes as current values with their range, and base values to the owner, tags as the
-/// final set with what was added and removed, active effects as records of what they are, as far as each effect's
-/// <see cref="EffectVisibility"/> allows, persistent cues as state, executed cues as events that expire, the graphs the
+/// final set with what was added and removed, and the tags blocking abilities to the owner, active effects as records
+/// of what they are, as far as each effect's <see cref="EffectVisibility"/> allows, persistent cues as state, executed
+/// cues as events that expire, the graphs the
 /// entity's abilities run, as far as clients run them, and the body for interpolation. A graph goes as which of its
 /// presentation states run and since when, its value variables, and its presentation actions as events that expire,
 /// so a client shows them without following a link. Abilities don't: a client's copy holds the results, not what
@@ -289,6 +290,7 @@ public sealed class ReplicationServer
 		replicated.Cues.Clear();
 		replicated.ClearEffects();
 		entity.Abilities.GraphObserver = null;
+		entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
 
 		if (entity.Shots is EntityShots shots)
 		{
@@ -471,10 +473,12 @@ public sealed class ReplicationServer
 	// server.
 	internal void StopObserving()
 	{
-		foreach (IForgeEntity entity in _entityList.Select(x => x.Entity))
+		foreach (ReplicatedEntity replicated in _entityList)
 		{
+			IForgeEntity entity = replicated.Entity;
 			entity.CuesManager.RemoveObserver(_cueObserver);
 			entity.Abilities.GraphObserver = null;
+			entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
 
 			if (entity.Shots is EntityShots shots)
 			{
@@ -639,6 +643,11 @@ public sealed class ReplicationServer
 			{
 				return true;
 			}
+		}
+
+		if (view.IsOwner && entity.BlockedStamp > acked)
+		{
+			return true;
 		}
 
 		foreach (ReplicatedEntity.CueInstance cue in entity.Cues)
@@ -964,6 +973,7 @@ public sealed class ReplicationServer
 
 		WriteAttributes(view);
 		WriteTags(entity, acked, seen);
+		WriteBlockedTags(view, tick);
 		WriteCues(view);
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
@@ -1109,6 +1119,29 @@ public sealed class ReplicationServer
 		{
 			WriteTag(_tagScratch[i]);
 		}
+	}
+
+	// The owner gets the whole set again whenever it changed since what it acknowledged: it's a few tags at most, with
+	// how many ticks before the packet's it changed after.
+	private void WriteBlockedTags(EntityView view, long tick)
+	{
+		ReplicatedEntity entity = view.Entity;
+		bool changed = view.IsOwner && entity.BlockedStamp > view.Acked;
+		_entry.WriteBool(changed);
+
+		if (!changed)
+		{
+			return;
+		}
+
+		_entry.WriteVarUInt((ulong)entity.BlockedTags.Count);
+
+		foreach (ushort index in entity.BlockedTags)
+		{
+			WriteTag(index);
+		}
+
+		_entry.WriteVarInt(tick - entity.BlockedAfter);
 	}
 
 	// The owner of an entity it predicts shows the cues it predicts itself, so it gets only the others.

@@ -45,6 +45,7 @@ public class PredictionTests
 		"state.dashing",
 		"state.slowed",
 		"state.marked",
+		"ability.dash",
 		"cue.dash",
 		"cue.trail",
 		"cue.fire",
@@ -541,6 +542,78 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_from_what_the_owner_does_not_hear_of_reaches_it_and_goes_as_it_does_on_the_server()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "with the block, every packet agrees again");
+
+		rig.Press("dash");
+		rig.Idle(5);
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeFalse("the owner knows it's blocked");
+
+		rig.Idle(40);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeFalse();
+		rig.Mirror.Corrections.Should().Be(corrections + 2, "a block that ended leaves nothing to tell apart");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_press_after_a_block_ends_on_the_server_runs_once_the_owner_hears_of_it_later()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		rig.Server.Replication!.SendInterval = 1000;
+		Tag serverDash = rig.ServerAssets.Tag("ability.dash");
+
+		for (int i = 0; i < 60 && rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash); i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash).Should().BeFalse();
+		long pressed = rig.Client.Clock.Tick;
+		rig.Press("dash");
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeFalse("the owner still has the block");
+
+		for (int i = 0; i < 30 && rig.Server.Clock.Tick <= pressed; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Server.Clock.Tick.Should().BeGreaterThan(pressed, "the packet comes after the server ran the press");
+		long corrections = rig.Mirror.Corrections;
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeTrue(
+			"the replay meets the press without the block, as the server did");
+
+		rig.Idle(60);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the owner's dash went as the server's did");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_press_submitted_in_a_step_the_clock_waited_through_survives_a_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -756,6 +829,9 @@ public class PredictionTests
 		// Half a second, for the server alone to know of: the state.marked tag.
 		public EffectData Mark { get; }
 
+		// Half a second, for the server alone to know of: blocks the dash.
+		public EffectData Stun { get; }
+
 		// Bound to guard: sparks at every event.blow from then on.
 		public AbilityData Guard { get; }
 
@@ -828,8 +904,17 @@ public class PredictionTests
 				effectComponents: [new ModifierTagsEffectComponent(Container("state.marked"))],
 				visibility: EffectVisibility.ServerOnly);
 
+			Stun = new EffectData(
+				"Stun",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(0.5f))),
+				effectComponents: [new BlockAbilityTagsEffectComponent(Container("ability.dash"))],
+				visibility: EffectVisibility.ServerOnly);
+
 			Dash = new AbilityData(
 				"Dash",
+				abilityTags: Container("ability.dash"),
 				behaviorFactory: () => new DashBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("dash"));
 
