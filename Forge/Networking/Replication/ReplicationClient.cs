@@ -1960,8 +1960,6 @@ public sealed class ReplicationClient
 				}
 			}
 
-			prediction.BlockedCheckFrom = long.MaxValue;
-
 			foreach (KeyValuePair<uint, ActiveEffect> taken in prediction.Taken.ToArray())
 			{
 				if (prediction.Effects.ContainsKey(taken.Key))
@@ -2007,6 +2005,12 @@ public sealed class ReplicationClient
 		else
 		{
 			Correct(Math.Max(from, floor), tick, timeline.NewestTick!.Value, checks);
+		}
+
+		// Only now are the changes checked: a correction that threw leaves them for the next packet.
+		foreach (Prediction prediction in checks)
+		{
+			prediction.BlockedCheckFrom = long.MaxValue;
 		}
 
 		ReleaseUnreachable();

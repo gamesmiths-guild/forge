@@ -696,6 +696,8 @@ public class PredictionTests
 			rig.Idle(1);
 		}
 
+		rig.Server.Clock.Tick.Should().BeGreaterThan(pressed);
+		rig.ServerPlayer.Tags.AllTags.HasTag(rig.ServerAssets.Tag("state.dashing")).Should().BeFalse();
 		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
 
 		for (int i = 0; i < 30 && rig.Server.Clock.Tick <= pressed + 20; i++)
