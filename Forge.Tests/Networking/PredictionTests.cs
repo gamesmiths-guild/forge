@@ -614,6 +614,26 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_from_an_effect_the_owner_hears_of_ends_with_the_effect()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Daze, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue();
+
+		rig.Idle(40);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse("the block went with the effect");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "taking the effect in is the only correction");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_block_a_restore_brings_back_on_the_server_reaches_the_owner()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -935,6 +955,9 @@ public class PredictionTests
 		// Half a second, for the server alone to know of: blocks the dash.
 		public EffectData Stun { get; }
 
+		// Half a second, listed for the owner to hear of: blocks the dash.
+		public EffectData Daze { get; }
+
 		// Bound to guard: sparks at every event.blow from then on.
 		public AbilityData Guard { get; }
 
@@ -1015,6 +1038,13 @@ public class PredictionTests
 				effectComponents: [new BlockAbilityTagsEffectComponent(Container("ability.dash"))],
 				visibility: EffectVisibility.ServerOnly);
 
+			Daze = new EffectData(
+				"Daze",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(0.5f))),
+				effectComponents: [new BlockAbilityTagsEffectComponent(Container("ability.dash"))]);
+
 			Dash = new AbilityData(
 				"Dash",
 				abilityTags: Container("ability.dash"),
@@ -1072,6 +1102,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://dashing", Dashing);
 			Registry.Register(AssetKind.Effect, "uid://burning", Burning);
 			Registry.Register(AssetKind.Effect, "uid://pulse", Pulse);
+			Registry.Register(AssetKind.Effect, "uid://daze", Daze);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
 			Registry.Register(AssetKind.Ability, "uid://chant", Chant);
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);

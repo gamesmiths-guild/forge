@@ -44,9 +44,9 @@ public sealed class ReplicationClient
 	// What a correction takes in, in the order it takes in what came after the same tick.
 	private enum ArrivalKind
 	{
-		Block = 0,
-		Effect = 1,
-		Run = 2,
+		Effect = 0,
+		Run = 1,
+		Block = 2,
 	}
 
 	private readonly NetworkSession _session;
@@ -2093,9 +2093,10 @@ public sealed class ReplicationClient
 			long at = from;
 
 			// What was taken in after the tick rolled back to went with the rollback, and goes back in at its tick, for
-			// every entity the rollback took back, checked by the packet or not: the blocked tags the server had from
-			// then on first, so an input replayed meets them as the server's did, then the effects that came after a
-			// tick, then the runs, which they may have started.
+			// every entity the rollback took back, checked by the packet or not: the effects that came after a tick
+			// first, then the runs, which they may have started, then the blocked tags the server had from then on, so
+			// a block an effect or run gives here isn't made a base tag too. An input replayed meets them all, at the
+			// next tick.
 			var members = timeline.Members.ToList();
 			var takeIn = members
 				.SelectMany((prediction, index) => prediction.Effects
