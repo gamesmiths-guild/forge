@@ -31,6 +31,9 @@ public sealed class ReplicatedEntity
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
 
+	// The tick of the last send: the server's ticks have passed it, whatever a restore puts the entity's back to.
+	private long _sentTick = -1;
+
 	/// <summary>
 	/// Gets the id the entity is known by on every machine.
 	/// </summary>
@@ -210,11 +213,18 @@ public sealed class ReplicatedEntity
 	}
 
 	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
-	// tick made it too; one from outside lands after the tick the entity last advanced through.
+	// tick made it too; one from outside lands after the tick the entity last advanced through. A restore puts the
+	// entity's ticks back, not the server's: a change before they pass the last send's or change's again is the next
+	// send's to find.
 	internal void NoteBlockedChange(TagContainer tags)
 	{
 		EffectsManager effects = Entity.EffectsManager;
-		NoteBlockedChange(tags, effects.IsAdvancing ? effects.Tick : effects.AdvancedTick);
+		long after = effects.IsAdvancing ? effects.Tick : effects.AdvancedTick;
+
+		if (after >= Math.Max(_sentTick, BlockedChanges.Count > 0 ? BlockedChanges[^1].After : -1))
+		{
+			NoteBlockedChange(tags, after);
+		}
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.
@@ -249,6 +259,7 @@ public sealed class ReplicatedEntity
 		// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds come
 		// after its own tick, the first the server's ticks had it by.
 		NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
+		_sentTick = tick;
 
 		for (int i = BlockedChanges.Count - 1; i >= 0 && BlockedChanges[i].Stamp == Pending; i--)
 		{
@@ -436,9 +447,6 @@ public sealed class ReplicatedEntity
 		{
 			return;
 		}
-
-		// A restore puts the entity's ticks back, not the server's: a change never comes before the ones it follows.
-		after = Math.Max(after, last?.After ?? after);
 
 		// Only the last change in a tick tells what the tick left, unless a send already took the one before.
 		if (last is not null && last.After == after && last.Stamp == Pending)
