@@ -279,6 +279,9 @@ public sealed class ReplicatedEntity
 
 		CaptureTags(tick);
 
+		// A restore puts the tags back without a word, so the send looks at them too.
+		NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags);
+
 		for (int i = BlockedChanges.Count - 1; i >= 0 && BlockedChanges[i].Stamp == Pending; i--)
 		{
 			BlockedChanges[i].Stamp = tick;

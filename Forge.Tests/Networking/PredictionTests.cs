@@ -614,6 +614,26 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_a_restore_brings_back_on_the_server_reaches_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		EntitySnapshot stunned = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.Idle(40);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse();
+
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, stunned);
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue("the restore put the block back");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_block_that_came_and_went_between_sends_refuses_a_press_the_server_refused()
 	{
 		var rig = new Rig(NetworkConditions.Good);
