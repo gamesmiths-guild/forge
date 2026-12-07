@@ -680,6 +680,40 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_as_it_lifts_a_block_goes_in_with_the_block_gone()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		ActiveEffectHandle? stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeTrue();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(stun!);
+		rig.ServerPlayer.Events.Raise(new EventData
+		{
+			EventTags = new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag("event.hit")]),
+			Target = rig.ServerPlayer,
+		});
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		player.Abilities.TryGetAbility(rig.Assets.Flinch, out AbilityHandle? flinch).Should().BeTrue();
+		flinch!.IsActive.Should().BeTrue("the run went in once the block was gone, as on the server");
+
+		rig.Idle(10);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_block_that_came_and_went_between_sends_refuses_a_press_the_server_refused()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -968,7 +1002,7 @@ public class PredictionTests
 		// Bound to chant, for the server alone: glows for half a second.
 		public AbilityData Chant { get; }
 
-		// Triggered by event.hit: glows for half a second.
+		// Triggered by event.hit: glows for half a second. A block on ability.dash refuses it too.
 		public AbilityData Flinch { get; }
 
 		// Bound to spark: sparks once, summons something only the server may, then waits half a second, with a glow
@@ -1087,6 +1121,7 @@ public class PredictionTests
 				serverOnly: true);
 			Flinch = new AbilityData(
 				"Flinch",
+				abilityTags: Container("ability.dash"),
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.hit")),
 				behaviorFactory: () => new GraphAbilityBehavior(glow));
 

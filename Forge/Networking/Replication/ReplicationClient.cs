@@ -44,9 +44,10 @@ public sealed class ReplicationClient
 	// What a correction takes in, in the order it takes in what came after the same tick.
 	private enum ArrivalKind
 	{
-		Effect = 0,
-		Run = 1,
-		Block = 2,
+		Unblock = 0,
+		Effect = 1,
+		Run = 2,
+		Block = 3,
 	}
 
 	private readonly NetworkSession _session;
@@ -2093,10 +2094,10 @@ public sealed class ReplicationClient
 			long at = from;
 
 			// What was taken in after the tick rolled back to went with the rollback, and goes back in at its tick, for
-			// every entity the rollback took back, checked by the packet or not: the effects that came after a tick
-			// first, then the runs, which they may have started, then the blocked tags the server had from then on, so
-			// a block an effect or run gives here isn't made a base tag too. An input replayed meets them all, at the
-			// next tick.
+			// every entity the rollback took back, checked by the packet or not: the base blocks the server had lifted
+			// by then first, so a run they'd refuse goes in, then the effects that came after a tick, then the runs,
+			// which they may have started, then the blocks the server had from then on, so a block an effect or run
+			// gives here isn't made a base tag too. An input replayed meets them all, at the next tick.
 			var members = timeline.Members.ToList();
 			var takeIn = members
 				.SelectMany((prediction, index) => prediction.Effects
@@ -2117,11 +2118,11 @@ public sealed class ReplicationClient
 					.Concat(Enumerable.Range(0, prediction.BlockedChanges.Count)
 						.Where(x => x + 1 == prediction.BlockedChanges.Count
 							|| prediction.BlockedChanges[x + 1].After > from)
-						.Select(x => new Arrival(
+						.SelectMany(x => new[] { ArrivalKind.Unblock, ArrivalKind.Block }.Select(kind => new Arrival(
 							Math.Max(Math.Max(prediction.BlockedChanges[x].After, prediction.JoinTick), from),
-							ArrivalKind.Block,
+							kind,
 							index,
-							(uint)x))))
+							(uint)x)))))
 				.OrderBy(x => x.After)
 				.ThenBy(x => x.Kind)
 				.ThenBy(x => x.Member)
@@ -2143,11 +2144,12 @@ public sealed class ReplicationClient
 					continue;
 				}
 
-				if (arrival.Kind == ArrivalKind.Block)
+				if (arrival.Kind is ArrivalKind.Unblock or ArrivalKind.Block)
 				{
 					SettleTags(
 						prediction.Entity.Abilities.BlockedAbilityTags,
-						prediction.BlockedChanges[(int)arrival.Key].Tags);
+						prediction.BlockedChanges[(int)arrival.Key].Tags,
+						adding: arrival.Kind == ArrivalKind.Block);
 					continue;
 				}
 
@@ -2394,8 +2396,8 @@ public sealed class ReplicationClient
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
 	// base tag, as one the server's own code added, and a base tag the server lacks goes. So are the tags blocking its
-	// abilities, which a ServerOnly ability's run gives on the server alone.
-	private void SettleTags(EntityTags tags, HashSet<Tag> server)
+	// abilities, which a ServerOnly ability's run gives on the server alone. Not adding, only the base tags go.
+	private void SettleTags(EntityTags tags, HashSet<Tag> server, bool adding = true)
 	{
 		TagsManager tagsManager = _session.TagsManager;
 		_added.Clear();
@@ -2403,7 +2405,7 @@ public sealed class ReplicationClient
 
 		foreach (Tag tag in server)
 		{
-			if (!tags.AllTags.HasTagExact(tag))
+			if (adding && !tags.AllTags.HasTagExact(tag))
 			{
 				_added.Add(tag);
 			}
