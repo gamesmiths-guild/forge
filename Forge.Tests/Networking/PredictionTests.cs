@@ -654,6 +654,32 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_a_restore_takes_away_on_the_server_leaves_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+
+		EntitySnapshot free = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.Idle(10);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue();
+
+		// The restore puts the entity's ticks back before the block's, though it takes the block away now, and a block
+		// that comes and goes before the next tick has the server look at the tags then.
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, free);
+		ActiveEffectHandle? daze = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Daze, new EffectOwnership(null, null)));
+		rig.ServerPlayer.EffectsManager.RemoveEffect(daze!);
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse("the restore took the block away");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_block_that_came_and_went_between_sends_refuses_a_press_the_server_refused()
 	{
 		var rig = new Rig(NetworkConditions.Good);

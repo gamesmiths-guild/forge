@@ -213,41 +213,8 @@ public sealed class ReplicatedEntity
 	// tick made it too; one from outside lands after the tick the entity last advanced through.
 	internal void NoteBlockedChange(TagContainer tags)
 	{
-		_scratch.Clear();
-
-		foreach (Tag tag in tags.InternalTags)
-		{
-			ushort index = _tagsManager.GetNetIndexFromTag(tag);
-
-			if (index != _tagsManager.InvalidTagNetIndex)
-			{
-				_scratch.Add(index);
-			}
-		}
-
-		_scratch.Sort();
-		BlockedChange? last = BlockedChanges.Count > 0 ? BlockedChanges[^1] : null;
-
-		if (_scratch.SequenceEqual(last?.Tags ?? []))
-		{
-			return;
-		}
-
 		EffectsManager effects = Entity.EffectsManager;
-		long after = effects.IsAdvancing ? effects.Tick : effects.AdvancedTick;
-
-		// Only the last change in a tick tells what the tick left, unless a send already took the one before.
-		if (last is not null && last.After == after && last.Stamp == Pending)
-		{
-			BlockedChanges.RemoveAt(BlockedChanges.Count - 1);
-		}
-
-		BlockedChanges.Add(new BlockedChange(after, [.. _scratch]));
-
-		if (BlockedChanges.Count > MaxBlockedChanges)
-		{
-			BlockedChanges.RemoveAt(0);
-		}
+		NoteBlockedChange(tags, effects.IsAdvancing ? effects.Tick : effects.AdvancedTick);
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.
@@ -279,8 +246,9 @@ public sealed class ReplicatedEntity
 
 		CaptureTags(tick);
 
-		// A restore puts the tags back without a word, so the send looks at them too.
-		NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags);
+		// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds come
+		// after its own tick, the first the server's ticks had it by.
+		NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
 
 		for (int i = BlockedChanges.Count - 1; i >= 0 && BlockedChanges[i].Stamp == Pending; i--)
 		{
@@ -445,6 +413,45 @@ public sealed class ReplicatedEntity
 		_graphsByProcessor[processor] = graph;
 		Graphs.Add(graph);
 		return graph;
+	}
+
+	private void NoteBlockedChange(TagContainer tags, long after)
+	{
+		_scratch.Clear();
+
+		foreach (Tag tag in tags.InternalTags)
+		{
+			ushort index = _tagsManager.GetNetIndexFromTag(tag);
+
+			if (index != _tagsManager.InvalidTagNetIndex)
+			{
+				_scratch.Add(index);
+			}
+		}
+
+		_scratch.Sort();
+		BlockedChange? last = BlockedChanges.Count > 0 ? BlockedChanges[^1] : null;
+
+		if (_scratch.SequenceEqual(last?.Tags ?? []))
+		{
+			return;
+		}
+
+		// A restore puts the entity's ticks back, not the server's: a change never comes before the ones it follows.
+		after = Math.Max(after, last?.After ?? after);
+
+		// Only the last change in a tick tells what the tick left, unless a send already took the one before.
+		if (last is not null && last.After == after && last.Stamp == Pending)
+		{
+			BlockedChanges.RemoveAt(BlockedChanges.Count - 1);
+		}
+
+		BlockedChanges.Add(new BlockedChange(after, [.. _scratch]));
+
+		if (BlockedChanges.Count > MaxBlockedChanges)
+		{
+			BlockedChanges.RemoveAt(0);
+		}
 	}
 
 	private void CaptureTags(long tick)
