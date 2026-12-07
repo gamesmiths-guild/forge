@@ -186,9 +186,6 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	// after this tick and before the next one's advance.
 	internal long AdvancedTick { get; private set; } = -1;
 
-	// The latest tick the owner advanced through, which a restore doesn't put back.
-	internal long LatestTick { get; private set; } = -1;
-
 	// The first tick the owner advanced through, -1 before it: how long it has run is what a client predicting it
 	// starts from.
 	internal long FirstTick { get; private set; } = -1;
@@ -633,7 +630,6 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	internal void EndAdvance()
 	{
 		AdvancedTick = Tick;
-		LatestTick = Math.Max(LatestTick, Tick);
 
 		if (FirstTick < 0)
 		{

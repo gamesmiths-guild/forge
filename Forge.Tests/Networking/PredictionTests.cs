@@ -762,6 +762,28 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_on_an_entity_run_ahead_of_the_server_goes_with_a_restore()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+
+		// The entity runs ticks past the server's, takes a block, and is put back.
+		EntitySnapshot free = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		EntitySimulation.Tick(rig.ServerPlayer, rig.Server.Clock.Tick + 30, TickLength);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(4);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue();
+
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, free);
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse("the restore took the block away");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_as_it_lifts_a_block_goes_in_with_the_block_gone()
 	{
 		var rig = new Rig(NetworkConditions.Good);

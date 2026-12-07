@@ -30,6 +30,7 @@ public sealed class ReplicatedEntity
 	private readonly Dictionary<ActiveEffect, ReplicatedEffect> _effectsByActive = [];
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
+	private readonly SimulationClock _clock;
 
 	/// <summary>
 	/// Gets the id the entity is known by on every machine.
@@ -178,10 +179,11 @@ public sealed class ReplicatedEntity
 		int sceneIndex,
 		PeerId owner,
 		TagsManager tagsManager,
-		long spawnedAtTick,
+		SimulationClock clock,
 		BodyState? spawnBody,
 		SpawnKey? spawnKey)
 	{
+		_clock = clock;
 		Entity = entity;
 		Id = entity.NetworkId;
 		SceneIndex = sceneIndex;
@@ -196,7 +198,7 @@ public sealed class ReplicatedEntity
 		ValueStamps = new long[Attributes.Length];
 		RangeStamps = new long[Attributes.Length];
 		BaseStamps = new long[Attributes.Length];
-		SpawnedAtTick = spawnedAtTick;
+		SpawnedAtTick = clock.Tick;
 		SpawnBody = spawnBody;
 
 		// Nothing has been seen yet, so the first capture stamps everything.
@@ -206,20 +208,18 @@ public sealed class ReplicatedEntity
 		Array.Fill(ShadowBases, int.MinValue);
 
 		entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
-		NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags);
+		NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
 	}
 
 	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
-	// tick made it too; one from outside lands after the tick the entity last advanced through. A restore puts the
-	// entity's ticks back, not the server's: a change still comes after the latest tick it advanced through, and after
-	// the last change.
+	// tick made it too; one from outside lands after the tick the entity last advanced through, or the server's clock
+	// did, since a restore puts the entity's ticks back and not the server's.
 	internal void NoteBlockedChange(TagContainer tags)
 	{
 		EffectsManager effects = Entity.EffectsManager;
-		long after = effects.IsAdvancing ? effects.Tick : effects.AdvancedTick;
 		NoteBlockedChange(
 			tags,
-			Math.Max(after, Math.Max(effects.LatestTick, BlockedChanges.Count > 0 ? BlockedChanges[^1].After : -1)));
+			effects.IsAdvancing ? effects.Tick : Math.Max(effects.AdvancedTick, _clock.Tick - 1));
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.
@@ -441,6 +441,10 @@ public sealed class ReplicatedEntity
 		{
 			return;
 		}
+
+		// One the entity made running ahead of the server's clock comes after the ones it follows, and so takes their
+		// place.
+		after = Math.Max(after, last?.After ?? after);
 
 		// Only the last change in a tick tells what the tick left, unless a send already took the one before.
 		if (last is not null && last.After == after && last.Stamp == Pending)

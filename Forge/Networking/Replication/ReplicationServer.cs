@@ -219,7 +219,7 @@ public sealed class ReplicationServer
 			sceneIndex,
 			owner,
 			_session.TagsManager,
-			_session.Clock.Tick,
+			_session.Clock,
 			BodySource(entity),
 			spawnKey);
 		_entities[entity.NetworkId] = replicated;
