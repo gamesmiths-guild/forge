@@ -721,6 +721,47 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_that_comes_and_goes_after_a_restore_refuses_a_press_the_server_refused()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash).Should().BeTrue();
+
+		EntitySnapshot free = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.Idle(10);
+
+		// The restore puts the entity's ticks back before the last send's, and the block goes before the next send.
+		rig.Server.Replication!.SendInterval = 1000;
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, free);
+		ActiveEffectHandle? stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		long pressed = rig.Client.Clock.Tick;
+		rig.Press("dash");
+
+		dash!.IsActive.Should().BeTrue("the owner never heard of the block");
+
+		for (int i = 0; i < 60 && rig.Server.Clock.Tick <= pressed; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Tags.AllTags.HasTag(rig.ServerAssets.Tag("state.dashing")).Should().BeFalse(
+			"the server refused the press");
+		rig.ServerPlayer.EffectsManager.RemoveEffect(stun!);
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		long corrections = rig.Mirror.Corrections;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		dash.IsActive.Should().BeFalse("the replay meets the press with the block, as the server did");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_as_it_lifts_a_block_goes_in_with_the_block_gone()
 	{
 		var rig = new Rig(NetworkConditions.Good);
