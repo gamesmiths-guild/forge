@@ -614,6 +614,397 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_from_an_effect_the_owner_hears_of_ends_with_the_effect()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Daze, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue();
+
+		rig.Idle(40);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse("the block went with the effect");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "taking the effect in is the only correction");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_a_restore_brings_back_on_the_server_reaches_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		EntitySnapshot stunned = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.Idle(40);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse();
+
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, stunned);
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue("the restore put the block back");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_a_restore_takes_away_on_the_server_leaves_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+
+		EntitySnapshot free = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.Idle(10);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue();
+
+		// The restore puts the entity's ticks back before the block's, though it takes the block away now, and a block
+		// that comes and goes before the next tick has the server look at the tags then.
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, free);
+		ActiveEffectHandle? daze = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Daze, new EffectOwnership(null, null)));
+		rig.ServerPlayer.EffectsManager.RemoveEffect(daze!);
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse("the restore took the block away");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_a_restore_takes_away_stays_on_the_ticks_the_server_had_it()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash).Should().BeTrue();
+
+		EntitySnapshot free = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(4);
+		long pressed = rig.Client.Clock.Tick;
+		rig.Press("dash");
+
+		dash!.IsActive.Should().BeFalse("the owner heard of the block");
+
+		for (int i = 0; i < 60 && rig.Server.Clock.Tick <= pressed; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.ServerAssets.Tag("ability.dash")).Should()
+			.BeTrue("the server refused the press");
+		long corrections = rig.Mirror.Corrections;
+
+		// The restore puts the entity's ticks back before the block's, and the block comes and goes again before the
+		// next tick, so the server hears of the tags it ends with while the entity's ticks are still back.
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, free);
+		ActiveEffectHandle? stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.ServerPlayer.EffectsManager.RemoveEffect(stun!);
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		dash.IsActive.Should().BeFalse("the replay meets the press with the block, as the server did");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_that_comes_and_goes_after_a_restore_refuses_a_press_the_server_refused()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash).Should().BeTrue();
+
+		EntitySnapshot free = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.Idle(10);
+
+		// The restore puts the entity's ticks back before the last send's, and the block goes before the next send.
+		rig.Server.Replication!.SendInterval = 1000;
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, free);
+		ActiveEffectHandle? stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		long pressed = rig.Client.Clock.Tick;
+		rig.Press("dash");
+
+		dash!.IsActive.Should().BeTrue("the owner never heard of the block");
+
+		for (int i = 0; i < 60 && rig.Server.Clock.Tick <= pressed; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Tags.AllTags.HasTag(rig.ServerAssets.Tag("state.dashing")).Should().BeFalse(
+			"the server refused the press");
+		rig.ServerPlayer.EffectsManager.RemoveEffect(stun!);
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		long corrections = rig.Mirror.Corrections;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		dash.IsActive.Should().BeFalse("the replay meets the press with the block, as the server did");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_on_an_entity_run_ahead_of_the_server_goes_with_a_restore()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		Tag dash = rig.Assets.Tag("ability.dash");
+
+		// The entity runs ticks past the server's, takes a block, and is put back.
+		EntitySnapshot free = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		EntitySimulation.Tick(rig.ServerPlayer, rig.Server.Clock.Tick + 30, TickLength);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(4);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeTrue();
+
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, free);
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(dash).Should().BeFalse("the restore took the block away");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_change_before_a_reused_entity_s_first_tick_stays_in_the_session_s_ticks()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash).Should().BeTrue();
+		rig.Press("dash");
+		long corrections = rig.Mirror.Corrections;
+
+		// As an entity an earlier session ran, with a clock further on, before this session advances it.
+		EntitySimulation.Tick(rig.ServerPlayer, rig.Server.Clock.Tick + 1000, TickLength);
+		ActiveEffectHandle? stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.ServerPlayer.EffectsManager.RemoveEffect(stun!);
+
+		for (int i = 0; i < 10 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		dash!.IsActive.Should().BeTrue("the correction ran no ticks past the server's");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void More_block_changes_than_are_kept_between_sends_all_reach_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		rig.JoinWithPlayer();
+		rig.Idle(10);
+
+		rig.Server.Replication!.SendInterval = 1000;
+		rig.Idle(5);
+		long first = rig.Server.Clock.Tick - 1;
+		ActiveEffectHandle? stun = null;
+
+		for (int i = 0; i < 20; i++)
+		{
+			if (stun is null)
+			{
+				stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+					new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+			}
+			else
+			{
+				rig.ServerPlayer.EffectsManager.RemoveEffect(stun);
+				stun = null;
+			}
+
+			rig.Idle(1);
+		}
+
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		long corrections = rig.Mirror.Corrections;
+		long simulated = rig.Client.Clock.Tick - 1;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			simulated = rig.Client.Clock.Tick - 1;
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		(simulated - rig.Mirror.LastCorrectionTicks).Should().Be(
+			first,
+			"the correction goes back to the first change the owner hadn't heard of");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void More_block_changes_between_sends_than_a_packet_carries_still_reach_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+
+		rig.Server.Replication!.SendInterval = 10000;
+		ActiveEffectHandle? stun = null;
+
+		// One more change than the 4096 of anything a packet may carry, and the last leaves a block.
+		for (int i = 0; i <= 4096; i++)
+		{
+			if (stun is null)
+			{
+				stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+					new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+			}
+			else
+			{
+				rig.ServerPlayer.EffectsManager.RemoveEffect(stun);
+				stun = null;
+			}
+
+			rig.Idle(1);
+		}
+
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeTrue(
+			"the owner read the send that left the entity blocked");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_as_it_lifts_a_block_goes_in_with_the_block_gone()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		ActiveEffectHandle? stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeTrue();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(stun!);
+		rig.ServerPlayer.Events.Raise(new EventData
+		{
+			EventTags = new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag("event.hit")]),
+			Target = rig.ServerPlayer,
+		});
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		player.Abilities.TryGetAbility(rig.Assets.Flinch, out AbilityHandle? flinch).Should().BeTrue();
+		flinch!.IsActive.Should().BeTrue("the run went in once the block was gone, as on the server");
+
+		rig.Idle(10);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_that_came_and_went_between_sends_refuses_a_press_the_server_refused()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag serverDash = rig.ServerAssets.Tag("ability.dash");
+
+		rig.Server.Replication!.SendInterval = 1000;
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		long ends = rig.Server.Clock.Tick + 30;
+
+		for (int i = 0; i < 60 && rig.Client.Clock.Tick < ends - 2; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Press("dash");
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeTrue("the owner never heard of the block");
+
+		for (int i = 0; i < 60 && rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash); i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash).Should().BeFalse();
+		rig.ServerPlayer.Tags.AllTags.HasTag(rig.ServerAssets.Tag("state.dashing")).Should().BeFalse();
+		long corrections = rig.Mirror.Corrections;
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeFalse(
+			"the replay meets the press with the block, as the server did");
+
+		rig.Idle(60);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the owner's refusal went as the server's did");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_block_change_a_correction_cannot_match_is_not_corrected_again_every_packet()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+
+		// The mark refuses the dash on the server, and the owner hears of it only at a packet's tick: its dash, and the
+		// block the dash gives, stay in the ticks before.
+		rig.Server.Replication!.SendInterval = 1000;
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Mark, new EffectOwnership(null, null)));
+		long pressed = rig.Client.Clock.Tick;
+		rig.Press("dash");
+
+		for (int i = 0; i < 30 && rig.Server.Clock.Tick <= pressed; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Server.Clock.Tick.Should().BeGreaterThan(pressed);
+		rig.ServerPlayer.Tags.AllTags.HasTag(rig.ServerAssets.Tag("state.dashing")).Should().BeFalse();
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+
+		for (int i = 0; i < 30 && rig.Server.Clock.Tick <= pressed + 20; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		rig.Idle(20);
+
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "a change once put in has nothing more to put right");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_press_submitted_in_a_step_the_clock_waited_through_survives_a_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -813,13 +1204,14 @@ public class PredictionTests
 		// For good: -1 to the health every three ticks, so its periods fall on the ticks of both kinds of send.
 		public EffectData Pulse { get; }
 
-		// Bound to dash: dashes, with the cue.dash executed as it starts.
+		// Bound to dash: dashes, with the cue.dash executed as it starts, blocking state.slowed while it runs; the
+		// state.marked tag refuses it.
 		public AbilityData Dash { get; }
 
 		// Bound to chant, for the server alone: glows for half a second.
 		public AbilityData Chant { get; }
 
-		// Triggered by event.hit: glows for half a second.
+		// Triggered by event.hit: glows for half a second. A block on ability.dash refuses it too.
 		public AbilityData Flinch { get; }
 
 		// Bound to spark: sparks once, summons something only the server may, then waits half a second, with a glow
@@ -831,6 +1223,9 @@ public class PredictionTests
 
 		// Half a second, for the server alone to know of: blocks the dash.
 		public EffectData Stun { get; }
+
+		// Half a second, listed for the owner to hear of: blocks the dash.
+		public EffectData Daze { get; }
 
 		// Bound to guard: sparks at every event.blow from then on.
 		public AbilityData Guard { get; }
@@ -912,9 +1307,18 @@ public class PredictionTests
 				effectComponents: [new BlockAbilityTagsEffectComponent(Container("ability.dash"))],
 				visibility: EffectVisibility.ServerOnly);
 
+			Daze = new EffectData(
+				"Daze",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(0.5f))),
+				effectComponents: [new BlockAbilityTagsEffectComponent(Container("ability.dash"))]);
+
 			Dash = new AbilityData(
 				"Dash",
 				abilityTags: Container("ability.dash"),
+				blockAbilitiesWithTag: Container("state.slowed"),
+				activationBlockedTags: Container("state.marked"),
 				behaviorFactory: () => new DashBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("dash"));
 
@@ -926,6 +1330,7 @@ public class PredictionTests
 				serverOnly: true);
 			Flinch = new AbilityData(
 				"Flinch",
+				abilityTags: Container("ability.dash"),
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.hit")),
 				behaviorFactory: () => new GraphAbilityBehavior(glow));
 
@@ -967,6 +1372,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://dashing", Dashing);
 			Registry.Register(AssetKind.Effect, "uid://burning", Burning);
 			Registry.Register(AssetKind.Effect, "uid://pulse", Pulse);
+			Registry.Register(AssetKind.Effect, "uid://daze", Daze);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
 			Registry.Register(AssetKind.Ability, "uid://chant", Chant);
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);

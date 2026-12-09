@@ -219,7 +219,7 @@ public sealed class ReplicationServer
 			sceneIndex,
 			owner,
 			_session.TagsManager,
-			_session.Clock.Tick,
+			_session.Clock,
 			BodySource(entity),
 			spawnKey);
 		_entities[entity.NetworkId] = replicated;
@@ -645,7 +645,7 @@ public sealed class ReplicationServer
 			}
 		}
 
-		if (view.IsOwner && entity.BlockedStamp > acked)
+		if (view.IsOwner && entity.BlockedChanges.Count > 0 && entity.BlockedChanges[^1].Stamp > acked)
 		{
 			return true;
 		}
@@ -1121,27 +1121,38 @@ public sealed class ReplicationServer
 		}
 	}
 
-	// The owner gets the whole set again whenever it changed since what it acknowledged: it's a few tags at most, with
-	// how many ticks before the packet's it changed after.
+	// The owner gets every change since what it acknowledged, each the whole set, a few tags at most, with how many
+	// ticks before the packet's it came after.
 	private void WriteBlockedTags(EntityView view, long tick)
 	{
-		ReplicatedEntity entity = view.Entity;
-		bool changed = view.IsOwner && entity.BlockedStamp > view.Acked;
-		_entry.WriteBool(changed);
+		List<ReplicatedEntity.BlockedChange> changes = view.Entity.BlockedChanges;
+		int first = changes.Count;
 
-		if (!changed)
+		while (view.IsOwner && first > 0 && changes[first - 1].Stamp > view.Acked)
+		{
+			first--;
+		}
+
+		_entry.WriteBool(first < changes.Count);
+
+		if (first == changes.Count)
 		{
 			return;
 		}
 
-		_entry.WriteVarUInt((ulong)entity.BlockedTags.Count);
+		_entry.WriteVarUInt((ulong)(changes.Count - first));
 
-		foreach (ushort index in entity.BlockedTags)
+		for (int i = first; i < changes.Count; i++)
 		{
-			WriteTag(index);
-		}
+			// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
+			_entry.WriteVarInt(Math.Max(tick - changes[i].After, 0));
+			_entry.WriteVarUInt((ulong)changes[i].Tags.Length);
 
-		_entry.WriteVarInt(tick - entity.BlockedAfter);
+			foreach (ushort index in changes[i].Tags)
+			{
+				WriteTag(index);
+			}
+		}
 	}
 
 	// The owner of an entity it predicts shows the cues it predicts itself, so it gets only the others.

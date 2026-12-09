@@ -67,8 +67,13 @@ internal sealed class Prediction(
 	// The tags the server says block the entity's abilities.
 	public HashSet<Tag> BlockedAbilityTags { get; } = [];
 
-	// The tick the server's blocked tags changed after, which a correction puts them in at; -1 before any.
-	public long BlockedAfter { get; set; } = -1;
+	// The server's changes to those tags the timeline can still go back to, oldest first, which a correction puts in
+	// at the tick each came after.
+	public List<BlockedChange> BlockedChanges { get; } = [];
+
+	// The oldest tick among the changes heard of since the last check: a correction put the ones before in already,
+	// and what it couldn't put right there, checking them again won't.
+	public long BlockedCheckFrom { get; set; } = long.MaxValue;
 
 	// The effects the server says are on the entity, by instance, for the ones it heard of.
 	public Dictionary<uint, ServerEffect> Effects { get; } = [];
@@ -94,6 +99,36 @@ internal sealed class Prediction(
 	// The newest tick the server agreed with, or -1 before any.
 	public long ConfirmedTick { get; set; } = -1;
 
+	// A change sent again, or one after the same tick, takes the place of the one held for that tick.
+	public void NoteBlocked(BlockedChange change)
+	{
+		int at = BlockedChanges.Count;
+
+		while (at > 0 && BlockedChanges[at - 1].After >= change.After)
+		{
+			at--;
+		}
+
+		if (at < BlockedChanges.Count && BlockedChanges[at].After == change.After)
+		{
+			if (BlockedChanges[at].Tags.SetEquals(change.Tags))
+			{
+				return;
+			}
+
+			BlockedChanges[at] = change;
+		}
+		else
+		{
+			BlockedChanges.Insert(at, change);
+		}
+
+		BlockedCheckFrom = Math.Min(BlockedCheckFrom, change.After);
+
+		BlockedAbilityTags.Clear();
+		BlockedAbilityTags.UnionWith(BlockedChanges[^1].Tags);
+	}
+
 	// Whether a rollback to the tick has it come back as the tick left it.
 	public bool WasIn(long tick)
 	{
@@ -105,6 +140,9 @@ internal sealed class Prediction(
 	}
 
 	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);
+
+	// The tags blocking the entity's abilities as a change on the server left them, after the tick it came after.
+	public readonly record struct BlockedChange(long After, HashSet<Tag> Tags);
 
 	// A run the server started from outside the entity's ticks, after the tick it started after.
 	public readonly record struct ServerRun(
