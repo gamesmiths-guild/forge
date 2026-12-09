@@ -854,6 +854,41 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void More_block_changes_between_sends_than_a_packet_carries_still_reach_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+
+		rig.Server.Replication!.SendInterval = 10000;
+		ActiveEffectHandle? stun = null;
+
+		// One more change than the 4096 of anything a packet may carry, and the last leaves a block.
+		for (int i = 0; i <= 4096; i++)
+		{
+			if (stun is null)
+			{
+				stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+					new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+			}
+			else
+			{
+				rig.ServerPlayer.EffectsManager.RemoveEffect(stun);
+				stun = null;
+			}
+
+			rig.Idle(1);
+		}
+
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		rig.Idle(10);
+
+		player.Abilities.BlockedAbilityTags.AllTags.HasTag(rig.Assets.Tag("ability.dash")).Should().BeTrue(
+			"the owner read the send that left the entity blocked");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_as_it_lifts_a_block_goes_in_with_the_block_gone()
 	{
 		var rig = new Rig(NetworkConditions.Good);

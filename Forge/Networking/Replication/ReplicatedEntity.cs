@@ -21,7 +21,8 @@ public sealed class ReplicatedEntity
 	internal const long Pending = long.MaxValue;
 
 	// How many changes to the blocked tags are kept for an owner that hasn't heard of them, far more than a round trip
-	// sees; past it, the oldest a send took go.
+	// sees; past it, the oldest a send took go, and past what a packet carries, the oldest of any, far older than an
+	// owner can go back to.
 	private const int MaxBlockedChanges = 16;
 
 	private readonly TagsManager _tagsManager;
@@ -457,7 +458,8 @@ public sealed class ReplicatedEntity
 
 		BlockedChanges.Add(new BlockedChange(after, [.. _scratch]));
 
-		while (BlockedChanges.Count > MaxBlockedChanges && BlockedChanges[0].Stamp != Pending)
+		while (BlockedChanges.Count > MaxBlockedChanges
+			&& (BlockedChanges[0].Stamp != Pending || BlockedChanges.Count > ReplicationCodec.MaxCount))
 		{
 			BlockedChanges.RemoveAt(0);
 		}
