@@ -809,6 +809,51 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void More_block_changes_than_are_kept_between_sends_all_reach_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		rig.JoinWithPlayer();
+		rig.Idle(10);
+
+		rig.Server.Replication!.SendInterval = 1000;
+		rig.Idle(5);
+		long first = rig.Server.Clock.Tick - 1;
+		ActiveEffectHandle? stun = null;
+
+		for (int i = 0; i < 20; i++)
+		{
+			if (stun is null)
+			{
+				stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+					new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+			}
+			else
+			{
+				rig.ServerPlayer.EffectsManager.RemoveEffect(stun);
+				stun = null;
+			}
+
+			rig.Idle(1);
+		}
+
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		long corrections = rig.Mirror.Corrections;
+		long simulated = rig.Client.Clock.Tick - 1;
+
+		for (int i = 0; i < 30 && rig.Mirror.Corrections == corrections; i++)
+		{
+			simulated = rig.Client.Clock.Tick - 1;
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		(simulated - rig.Mirror.LastCorrectionTicks).Should().Be(
+			first,
+			"the correction goes back to the first change the owner hadn't heard of");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_as_it_lifts_a_block_goes_in_with_the_block_gone()
 	{
 		var rig = new Rig(NetworkConditions.Good);
