@@ -784,6 +784,31 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_block_change_before_a_reused_entity_s_first_tick_stays_in_the_session_s_ticks()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash).Should().BeTrue();
+		rig.Press("dash");
+		long corrections = rig.Mirror.Corrections;
+
+		// As an entity an earlier session ran, with a clock further on, before this session advances it.
+		EntitySimulation.Tick(rig.ServerPlayer, rig.Server.Clock.Tick + 1000, TickLength);
+		ActiveEffectHandle? stun = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Stun, new EffectOwnership(null, null)));
+		rig.ServerPlayer.EffectsManager.RemoveEffect(stun!);
+
+		for (int i = 0; i < 10 && rig.Mirror.Corrections == corrections; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		dash!.IsActive.Should().BeTrue("the correction ran no ticks past the server's");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_as_it_lifts_a_block_goes_in_with_the_block_gone()
 	{
 		var rig = new Rig(NetworkConditions.Good);

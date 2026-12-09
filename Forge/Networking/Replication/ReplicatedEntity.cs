@@ -213,13 +213,16 @@ public sealed class ReplicatedEntity
 
 	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
 	// tick made it too; one from outside lands after the tick the entity last advanced through, or the server's clock
-	// did, since a restore puts the entity's ticks back and not the server's.
+	// did, since a restore puts the entity's ticks back and not the server's. None comes after the server's clock: an
+	// entity can carry ticks from ahead of it, or from an earlier session.
 	internal void NoteBlockedChange(TagContainer tags)
 	{
 		EffectsManager effects = Entity.EffectsManager;
 		NoteBlockedChange(
 			tags,
-			effects.IsAdvancing ? effects.Tick : Math.Max(effects.AdvancedTick, _clock.Tick - 1));
+			Math.Min(
+				effects.IsAdvancing ? effects.Tick : Math.Max(effects.AdvancedTick, _clock.Tick - 1),
+				_clock.Tick));
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.

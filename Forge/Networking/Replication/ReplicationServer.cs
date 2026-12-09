@@ -1144,7 +1144,8 @@ public sealed class ReplicationServer
 
 		for (int i = first; i < changes.Count; i++)
 		{
-			_entry.WriteVarInt(tick - changes[i].After);
+			// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
+			_entry.WriteVarInt(Math.Max(tick - changes[i].After, 0));
 			_entry.WriteVarUInt((ulong)changes[i].Tags.Length);
 
 			foreach (ushort index in changes[i].Tags)
