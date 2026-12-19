@@ -38,6 +38,10 @@ public static class Protocol
 	/// to <see cref="NetworkSession.GamePacketReceived"/>, so a game can send its own traffic over the session's
 	/// transport.
 	/// </summary>
+	/// <remarks>
+	/// How many channels from here up a game can use is the transport's limit: an ENet-based one opens only as many as
+	/// it asks for when it connects.
+	/// </remarks>
 	public const byte FirstGameChannel = 3;
 
 	/// <summary>
