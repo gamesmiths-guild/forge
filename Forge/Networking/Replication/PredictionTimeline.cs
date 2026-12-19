@@ -1,4 +1,4 @@
-﻿// Copyright © Gamesmiths Guild.
+// Copyright © Gamesmiths Guild.
 
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
