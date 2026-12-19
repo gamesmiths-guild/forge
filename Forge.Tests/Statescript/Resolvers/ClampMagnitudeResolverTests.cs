@@ -18,7 +18,7 @@ public class ClampMagnitudeResolverTests
 			new VariantResolver(new Variant128(Vector2.One), typeof(Vector2)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]
@@ -29,7 +29,7 @@ public class ClampMagnitudeResolverTests
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]
@@ -40,7 +40,7 @@ public class ClampMagnitudeResolverTests
 			new VariantResolver(new Variant128(Vector4.One), typeof(Vector4)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector4));
+		resolver.ValueType.Should().Be<Vector4>();
 	}
 
 	[Fact]

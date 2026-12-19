@@ -18,7 +18,7 @@ public class ModuloResolverTests
 			new VariantResolver(new Variant128(10), typeof(int)),
 			new VariantResolver(new Variant128(3), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -29,7 +29,7 @@ public class ModuloResolverTests
 			new VariantResolver(new Variant128(10), typeof(int)),
 			new VariantResolver(new Variant128(3.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]

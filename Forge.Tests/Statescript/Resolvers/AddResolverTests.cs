@@ -18,7 +18,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1), typeof(int)),
 			new VariantResolver(new Variant128(2), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -29,7 +29,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1.0f), typeof(float)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -40,7 +40,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1.0), typeof(double)),
 			new VariantResolver(new Variant128(2.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -51,7 +51,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(Vector2.One), typeof(Vector2)),
 			new VariantResolver(new Variant128(Vector2.One), typeof(Vector2)));
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]
@@ -62,7 +62,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]
@@ -73,7 +73,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(Vector4.One), typeof(Vector4)),
 			new VariantResolver(new Variant128(Vector4.One), typeof(Vector4)));
 
-		resolver.ValueType.Should().Be(typeof(Vector4));
+		resolver.ValueType.Should().Be<Vector4>();
 	}
 
 	[Fact]
@@ -84,7 +84,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)),
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]
@@ -95,7 +95,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1), typeof(int)),
 			new VariantResolver(new Variant128(2.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -106,7 +106,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1), typeof(int)),
 			new VariantResolver(new Variant128(2.5), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -117,7 +117,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1.0f), typeof(float)),
 			new VariantResolver(new Variant128(2.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -128,7 +128,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128((byte)1), typeof(byte)),
 			new VariantResolver(new Variant128((short)2), typeof(short)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -139,7 +139,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1), typeof(int)),
 			new VariantResolver(new Variant128(2u), typeof(uint)));
 
-		resolver.ValueType.Should().Be(typeof(long));
+		resolver.ValueType.Should().Be<long>();
 	}
 
 	[Fact]
@@ -150,7 +150,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1L), typeof(long)),
 			new VariantResolver(new Variant128(2L), typeof(long)));
 
-		resolver.ValueType.Should().Be(typeof(long));
+		resolver.ValueType.Should().Be<long>();
 	}
 
 	[Fact]
@@ -161,7 +161,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1UL), typeof(ulong)),
 			new VariantResolver(new Variant128(2), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -172,7 +172,7 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(1.0m), typeof(decimal)),
 			new VariantResolver(new Variant128(2), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(decimal));
+		resolver.ValueType.Should().Be<decimal>();
 	}
 
 	[Fact]
@@ -554,13 +554,13 @@ public class AddResolverTests
 			new VariantResolver(new Variant128(10), typeof(int)),
 			new VariantResolver(new Variant128(2.5f), typeof(float)));
 
-		innerAdd.ValueType.Should().Be(typeof(float));
+		innerAdd.ValueType.Should().Be<float>();
 
 		var outerAdd = new AddResolver(
 			innerAdd,
 			new VariantResolver(new Variant128(1.0), typeof(double)));
 
-		outerAdd.ValueType.Should().Be(typeof(double));
+		outerAdd.ValueType.Should().Be<double>();
 
 		var context = new GraphContext();
 

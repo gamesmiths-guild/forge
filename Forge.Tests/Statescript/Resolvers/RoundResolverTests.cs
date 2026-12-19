@@ -17,7 +17,7 @@ public class RoundResolverTests
 		var resolver = new RoundResolver(
 			new VariantResolver(new Variant128(2.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -27,7 +27,7 @@ public class RoundResolverTests
 		var resolver = new RoundResolver(
 			new VariantResolver(new Variant128(2.5), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -37,7 +37,7 @@ public class RoundResolverTests
 		var resolver = new RoundResolver(
 			new VariantResolver(new Variant128(2.5m), typeof(decimal)));
 
-		resolver.ValueType.Should().Be(typeof(decimal));
+		resolver.ValueType.Should().Be<decimal>();
 	}
 
 	[Fact]

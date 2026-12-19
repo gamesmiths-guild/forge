@@ -20,7 +20,7 @@ Follow the [Quick Start](https://github.com/gamesmiths-guild/forge/blob/main/doc
 
 Using Godot? [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot) adds nodes, Inspector resources and a visual Statescript editor.
 
-Forge targets **.NET Standard 2.1** (broad compatibility) and **.NET 8**. The package ships with Source Link and symbols.
+Forge targets **.NET Standard 2.1** (broad compatibility) and **.NET 10**. The package ships with Source Link and symbols.
 
 ## License
 

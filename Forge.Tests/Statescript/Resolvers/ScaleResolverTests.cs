@@ -17,7 +17,7 @@ public class ScaleResolverTests
 			new VariantResolver(new Variant128(Vector2.One), typeof(Vector2)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]
@@ -28,7 +28,7 @@ public class ScaleResolverTests
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

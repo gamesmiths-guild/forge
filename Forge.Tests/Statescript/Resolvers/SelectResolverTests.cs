@@ -73,6 +73,6 @@ public class SelectResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : IClass
 				ComparisonOperation.GreaterThan,
 				new VariantResolver(new Variant128(1), typeof(int))));
 
-		resolver.ElementType.Should().Be(typeof(bool));
+		resolver.ElementType.Should().Be<bool>();
 	}
 }

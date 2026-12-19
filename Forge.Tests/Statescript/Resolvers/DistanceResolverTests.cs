@@ -17,7 +17,7 @@ public class DistanceResolverTests
 			new VariantResolver(new Variant128(Vector3.Zero), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

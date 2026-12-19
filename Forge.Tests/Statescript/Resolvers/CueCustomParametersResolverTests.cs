@@ -73,7 +73,7 @@ public class CueCustomParametersResolverTests
 	{
 		var resolver = new CueCustomParametersResolver(new DamageParamsProvider());
 
-		resolver.ValueType.Should().Be(typeof(Dictionary<StringKey, object>));
+		resolver.ValueType.Should().Be<Dictionary<StringKey, object>>();
 	}
 
 	private sealed class DamageParamsProvider : CueCustomParametersProvider

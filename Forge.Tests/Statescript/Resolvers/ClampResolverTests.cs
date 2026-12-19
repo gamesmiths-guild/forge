@@ -18,7 +18,7 @@ public class ClampResolverTests
 			new VariantResolver(new Variant128(0), typeof(int)),
 			new VariantResolver(new Variant128(10), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -30,7 +30,7 @@ public class ClampResolverTests
 			new VariantResolver(new Variant128(0.0), typeof(double)),
 			new VariantResolver(new Variant128(10), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -188,7 +188,7 @@ public class ClampResolverTests
 			new VariantResolver(new Variant128(Vector3.Zero), typeof(Vector3)),
 			new VariantResolver(new Variant128(new Vector3(4.0f, 4.0f, 4.0f)), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

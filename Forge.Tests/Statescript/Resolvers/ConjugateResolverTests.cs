@@ -16,7 +16,7 @@ public class ConjugateResolverTests
 		var resolver = new ConjugateResolver(
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]

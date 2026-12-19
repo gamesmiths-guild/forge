@@ -143,7 +143,7 @@ public class SourceTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 			.Should().NotBeNull();
 	}
 
-	private static ActiveEffectHandle? ApplyTagEffect(IForgeEntity entity, TagContainer tags)
+	private static ActiveEffectHandle? ApplyTagEffect(TestEntity entity, TagContainer tags)
 	{
 		var tagEffectData = new EffectData(
 			"Tag Effect",

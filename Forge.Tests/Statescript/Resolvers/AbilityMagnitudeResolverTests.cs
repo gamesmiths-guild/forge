@@ -22,7 +22,7 @@ public class AbilityMagnitudeResolverTests(TagsAndCuesFixture tagsAndCuesFixture
 	{
 		var resolver = new AbilityMagnitudeResolver();
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

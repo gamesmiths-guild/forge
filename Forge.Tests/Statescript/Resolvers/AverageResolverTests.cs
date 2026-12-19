@@ -19,7 +19,7 @@ public class AverageResolverTests
 
 		var resolver = new AverageResolver(new ArrayVariableResolver("numbers", typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 		resolver.Resolve(context).AsDouble().Should().Be(2d);
 	}
 
@@ -34,7 +34,7 @@ public class AverageResolverTests
 
 		var resolver = new AverageResolver(new ArrayVariableResolver("numbers", typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 		resolver.Resolve(context).AsFloat().Should().Be(1.5f);
 	}
 

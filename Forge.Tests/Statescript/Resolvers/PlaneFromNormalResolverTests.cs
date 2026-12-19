@@ -17,7 +17,7 @@ public class PlaneFromNormalResolverTests
 			new VariantResolver(new Variant128(Vector3.UnitY), typeof(Vector3)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Plane));
+		resolver.ValueType.Should().Be<Plane>();
 	}
 
 	[Fact]

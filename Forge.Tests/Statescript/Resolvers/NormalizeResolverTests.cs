@@ -16,7 +16,7 @@ public class NormalizeResolverTests
 		var resolver = new NormalizeResolver(
 			new VariantResolver(new Variant128(new Vector3(3, 0, 0)), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]
@@ -62,7 +62,7 @@ public class NormalizeResolverTests
 		var resolver = new NormalizeResolver(
 			new VariantResolver(new Variant128(new Quaternion(1, 2, 3, 4)), typeof(Quaternion)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]
@@ -87,7 +87,7 @@ public class NormalizeResolverTests
 		var resolver = new NormalizeResolver(
 			new VariantResolver(new Variant128(new Plane(new Vector3(0, 2, 0), 4.0f)), typeof(Plane)));
 
-		resolver.ValueType.Should().Be(typeof(Plane));
+		resolver.ValueType.Should().Be<Plane>();
 	}
 
 	[Fact]

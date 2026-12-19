@@ -157,8 +157,10 @@ public class ForEachNode(bool restartOnRetrigger = false) : IterationNode<ForEac
 		}
 
 		// No element variable to type the read, or a value-typed one over an object-backed source: the loop still has
-		// an index to offer, so the source is iterated for its length alone.
+		// an index to offer, so the source is iterated for its length alone. The generic overload would copy the array.
+#pragma warning disable CA2263 // Prefer generic overload when type is known
 		if (graphContext.TryResolveObjectArray(sourceName, typeof(object), out object?[]? untypedValues))
+#pragma warning restore CA2263 // Prefer generic overload when type is known
 		{
 			nodeContext.ObjectValues = untypedValues;
 		}

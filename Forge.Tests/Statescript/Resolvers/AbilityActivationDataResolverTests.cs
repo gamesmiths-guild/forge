@@ -23,7 +23,7 @@ public class AbilityActivationDataResolverTests(TagsAndCuesFixture tagsAndCuesFi
 	{
 		var resolver = new AbilityActivationDataResolver(typeof(DamageData), nameof(DamageData.Multiplier));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]

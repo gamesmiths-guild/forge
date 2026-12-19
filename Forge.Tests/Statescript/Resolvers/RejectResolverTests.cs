@@ -17,7 +17,7 @@ public class RejectResolverTests
 			new VariantResolver(new Variant128(Vector2.One), typeof(Vector2)),
 			new VariantResolver(new Variant128(Vector2.UnitX), typeof(Vector2)));
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]

@@ -20,7 +20,7 @@ public class ElementAtResolverTests
 
 		var resolver = new ElementAtResolver(source, new VariantResolver(new Variant128(1), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 		resolver.Resolve(context).AsInt().Should().Be(1);
 	}
 

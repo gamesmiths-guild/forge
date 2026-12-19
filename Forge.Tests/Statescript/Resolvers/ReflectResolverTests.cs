@@ -17,7 +17,7 @@ public class ReflectResolverTests
 			new VariantResolver(new Variant128(Vector2.UnitX), typeof(Vector2)),
 			new VariantResolver(new Variant128(Vector2.UnitY), typeof(Vector2)));
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]
@@ -28,7 +28,7 @@ public class ReflectResolverTests
 			new VariantResolver(new Variant128(Vector3.UnitX), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.UnitY), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

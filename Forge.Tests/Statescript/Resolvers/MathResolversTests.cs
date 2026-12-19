@@ -263,7 +263,7 @@ public class MathResolversTests
 				new VariantResolver(new Variant128(2.5f), typeof(float))),
 			new VariantResolver(new Variant128(3.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 
 		var context = new GraphContext();
 

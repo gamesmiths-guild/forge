@@ -21,7 +21,7 @@ public class ElementValueResolverTests
 	[Trait("Resolver", "ElementValue")]
 	public void Element_value_resolver_reports_configured_value_type()
 	{
-		new ElementValueResolver(typeof(float)).ValueType.Should().Be(typeof(float));
+		new ElementValueResolver(typeof(float)).ValueType.Should().Be<float>();
 	}
 
 	[Fact]

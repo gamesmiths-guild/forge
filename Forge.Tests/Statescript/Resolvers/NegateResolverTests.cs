@@ -16,7 +16,7 @@ public class NegateResolverTests
 		var resolver = new NegateResolver(
 			new VariantResolver(new Variant128(5), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -26,7 +26,7 @@ public class NegateResolverTests
 		var resolver = new NegateResolver(
 			new VariantResolver(new Variant128(5.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -36,7 +36,7 @@ public class NegateResolverTests
 		var resolver = new NegateResolver(
 			new VariantResolver(new Variant128((byte)10), typeof(byte)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -46,7 +46,7 @@ public class NegateResolverTests
 		var resolver = new NegateResolver(
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

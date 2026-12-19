@@ -16,7 +16,7 @@ public class LengthResolverTests
 		var resolver = new LengthResolver(
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -62,7 +62,7 @@ public class LengthResolverTests
 		var resolver = new LengthResolver(
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

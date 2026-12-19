@@ -17,7 +17,7 @@ public class VectorFromValuesResolverTests
 			new VariantResolver(new Variant128(1.0f), typeof(float)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]
@@ -29,7 +29,7 @@ public class VectorFromValuesResolverTests
 			new VariantResolver(new Variant128(2.0f), typeof(float)),
 			new VariantResolver(new Variant128(3.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]
@@ -42,7 +42,7 @@ public class VectorFromValuesResolverTests
 			new VariantResolver(new Variant128(3.0f), typeof(float)),
 			new VariantResolver(new Variant128(4.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector4));
+		resolver.ValueType.Should().Be<Vector4>();
 	}
 
 	[Fact]

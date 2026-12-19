@@ -20,7 +20,7 @@ public class FirstResolverTests
 
 		var resolver = new FirstResolver(source);
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 		resolver.Resolve(context).AsInt().Should().Be(3);
 	}
 

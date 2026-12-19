@@ -17,7 +17,7 @@ public class VectorComponentResolverTests
 			new VariantResolver(new Variant128(new Vector3(1, 2, 3)), typeof(Vector3)),
 			VectorComponent.X);
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

@@ -16,7 +16,7 @@ public class RandomInsideSphereResolverTests
 	{
 		var resolver = new RandomInsideSphereResolver(new FixedRandom());
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

@@ -19,7 +19,7 @@ public class SumResolverTests
 
 		var resolver = new SumResolver(new ArrayVariableResolver("numbers", typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 		resolver.Resolve(context).AsInt().Should().Be(6);
 	}
 
@@ -34,7 +34,7 @@ public class SumResolverTests
 
 		var resolver = new SumResolver(new ArrayVariableResolver("numbers", typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 		resolver.Resolve(context).AsFloat().Should().Be(3.75f);
 	}
 

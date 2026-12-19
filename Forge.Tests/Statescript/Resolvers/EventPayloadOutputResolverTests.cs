@@ -54,7 +54,7 @@ public class EventPayloadOutputResolverTests
 			new TestEventPayloadProvider(),
 			new Dictionary<string, EventOutputBinding>());
 
-		resolver.ValueType.Should().Be(typeof(EventPayloadWriter));
+		resolver.ValueType.Should().Be<EventPayloadWriter>();
 	}
 
 	[Fact]

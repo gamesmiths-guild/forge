@@ -25,7 +25,7 @@ public class ComparisonResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 			ComparisonOperation.Equal,
 			new VariantResolver(new Variant128(0.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(bool));
+		resolver.ValueType.Should().Be<bool>();
 	}
 
 	[Fact]

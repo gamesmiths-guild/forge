@@ -17,7 +17,7 @@ public class QuaternionFromAxisAngleResolverTests
 			new VariantResolver(new Variant128(Vector3.UnitX), typeof(Vector3)),
 			new VariantResolver(new Variant128(0.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]

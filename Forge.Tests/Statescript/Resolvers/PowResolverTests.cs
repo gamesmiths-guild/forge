@@ -18,7 +18,7 @@ public class PowResolverTests
 			new VariantResolver(new Variant128(2.0f), typeof(float)),
 			new VariantResolver(new Variant128(3.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -29,7 +29,7 @@ public class PowResolverTests
 			new VariantResolver(new Variant128(2.0), typeof(double)),
 			new VariantResolver(new Variant128(3.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -40,7 +40,7 @@ public class PowResolverTests
 			new VariantResolver(new Variant128(2), typeof(int)),
 			new VariantResolver(new Variant128(3), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -51,7 +51,7 @@ public class PowResolverTests
 			new VariantResolver(new Variant128(2.0f), typeof(float)),
 			new VariantResolver(new Variant128(3.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -172,7 +172,7 @@ public class PowResolverTests
 			new VariantResolver(new Variant128(new Vector3(2.0f, 3.0f, 4.0f)), typeof(Vector3)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]
@@ -183,7 +183,7 @@ public class PowResolverTests
 			new VariantResolver(new Variant128(new Vector3(2.0f, 3.0f, 4.0f)), typeof(Vector3)),
 			new VariantResolver(new Variant128(2.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

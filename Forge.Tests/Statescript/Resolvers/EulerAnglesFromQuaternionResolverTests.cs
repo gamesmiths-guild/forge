@@ -17,7 +17,7 @@ public class EulerAnglesFromQuaternionResolverTests
 		var resolver = new EulerAnglesFromQuaternionResolver(
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

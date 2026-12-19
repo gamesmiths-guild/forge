@@ -19,7 +19,7 @@ public class RandomResolverTests
 			new VariantResolver(new Variant128(0), typeof(int)),
 			new VariantResolver(new Variant128(10), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -31,7 +31,7 @@ public class RandomResolverTests
 			new VariantResolver(new Variant128(0.0f), typeof(float)),
 			new VariantResolver(new Variant128(1.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -43,7 +43,7 @@ public class RandomResolverTests
 			new VariantResolver(new Variant128(0.0), typeof(double)),
 			new VariantResolver(new Variant128(1.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -55,7 +55,7 @@ public class RandomResolverTests
 			new VariantResolver(new Variant128(0), typeof(int)),
 			new VariantResolver(new Variant128(10.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

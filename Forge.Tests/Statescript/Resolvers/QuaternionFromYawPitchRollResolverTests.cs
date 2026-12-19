@@ -19,7 +19,7 @@ public class QuaternionFromYawPitchRollResolverTests
 			new VariantResolver(new Variant128(0.0f), typeof(float)),
 			new VariantResolver(new Variant128(0.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]

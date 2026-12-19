@@ -92,7 +92,7 @@ public class ArrayResolverTests
 	{
 		var resolver = new ArrayVariableResolver("anything", typeof(double));
 
-		resolver.ElementType.Should().Be(typeof(double));
+		resolver.ElementType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -116,8 +116,8 @@ public class ArrayResolverTests
 		var intResolver = new TestArrayPropertyResolver(typeof(int), [[]]);
 		var doubleResolver = new TestArrayPropertyResolver(typeof(double), [[]]);
 
-		intResolver.ElementType.Should().Be(typeof(int));
-		doubleResolver.ElementType.Should().Be(typeof(double));
+		intResolver.ElementType.Should().Be<int>();
+		doubleResolver.ElementType.Should().Be<double>();
 	}
 
 	[Fact]

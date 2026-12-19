@@ -19,7 +19,7 @@ public class RotateTowardsResolverTests
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)),
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]

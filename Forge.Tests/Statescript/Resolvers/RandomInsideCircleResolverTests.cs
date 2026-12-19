@@ -16,7 +16,7 @@ public class RandomInsideCircleResolverTests
 	{
 		var resolver = new RandomInsideCircleResolver(new FixedRandom());
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]

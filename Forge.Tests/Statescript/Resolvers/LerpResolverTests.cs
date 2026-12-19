@@ -19,7 +19,7 @@ public class LerpResolverTests
 			new VariantResolver(new Variant128(10.0f), typeof(float)),
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -31,7 +31,7 @@ public class LerpResolverTests
 			new VariantResolver(new Variant128(10.0), typeof(double)),
 			new VariantResolver(new Variant128(0.5), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -43,7 +43,7 @@ public class LerpResolverTests
 			new VariantResolver(new Variant128(10.0), typeof(double)),
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -55,7 +55,7 @@ public class LerpResolverTests
 			new VariantResolver(new Variant128(Vector2.One), typeof(Vector2)),
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]
@@ -67,7 +67,7 @@ public class LerpResolverTests
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)),
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]
@@ -79,7 +79,7 @@ public class LerpResolverTests
 			new VariantResolver(new Variant128(Vector4.One), typeof(Vector4)),
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Vector4));
+		resolver.ValueType.Should().Be<Vector4>();
 	}
 
 	[Fact]
@@ -91,7 +91,7 @@ public class LerpResolverTests
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)),
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]
