@@ -18,6 +18,25 @@ Time is a fixed tick, the same rate on every machine. The server's clock is the 
 
 Channels (`Protocol`): `ControlChannel` for the handshake and pings, `InputChannel` for clients' input, `StateChannel` for the server's state.
 
+Every channel from `Protocol.FirstGameChannel` up is the game's own, for traffic Forge doesn't carry, such as a swarm of simple enemies the game replicates itself. How many of them a game can use is the transport's limit: Forge's Godot and Unity transports open only `FirstGameChannel` itself. The game sends on it through the session's `Transport`, and the session hands what arrives there to `GamePacketReceived` as `Update` takes it, in order with its own packets. The payload is valid only during the call, as a transport's is until its next receive, so a handler that keeps it copies it. On the server a packet comes only from a client the session holds, joined or still in its handshake; on a client it comes in any state, since one the server sends as a client joins can overtake the welcome on its own channel. A handler that can't read a packet throws `MalformedPacketException`, and the session drops it and counts it as it does its own.
+
+```csharp
+const byte SwarmChannel = Protocol.FirstGameChannel;
+
+server.GamePacketReceived += (from, channel, payload) =>
+{
+    if (channel == SwarmChannel && server.FindPeer(from) is { IsReady: true } peer)
+    {
+        swarm.ReadAck(peer, payload.Span);
+    }
+};
+
+foreach (NetworkPeer client in server.Peers)
+{
+    server.Transport.Send(client.Id, SwarmChannel, reliable: false, swarm.Write(client));
+}
+```
+
 `LoopbackNetwork` is a whole session in one process, for tests and for a listen host's own connection. `ConditionedTransport` wraps any transport and treats what it sends the way a real link would: it holds packets for a latency plus jitter, loses a share of the unreliable ones, and keeps reliable ones in order. It takes time from the host and draws from an `IRandom`, so a run under loss repeats with a seed. `NetworkConditions.Poor` is 200 ms each way, 50 ms of jitter and 5% loss.
 
 ## Encoding
