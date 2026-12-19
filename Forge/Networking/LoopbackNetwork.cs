@@ -74,6 +74,10 @@ public sealed class LoopbackNetwork
 
 	private sealed class Endpoint(LoopbackNetwork network, PeerId localPeer) : INetworkTransport
 	{
+		// Enough for the packets a steady session has in flight; the rest of a burst is left to the collector, so a
+		// backlog holds no memory once drained and a rent searches a short list.
+		private const int FreeBuffersKept = 32;
+
 		private readonly Queue<TransportEvent> _inbox = new();
 		private readonly HashSet<PeerId> _peers = [];
 
@@ -102,7 +106,11 @@ public sealed class LoopbackNetwork
 		{
 			if (_handedOut is not null)
 			{
-				_free.Add(_handedOut);
+				if (_free.Count < FreeBuffersKept)
+				{
+					_free.Add(_handedOut);
+				}
+
 				_handedOut = null;
 			}
 
