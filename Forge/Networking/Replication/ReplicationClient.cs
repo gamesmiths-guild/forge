@@ -68,6 +68,10 @@ public sealed class ReplicationClient
 	private readonly Dictionary<NetworkEntityId, RemoteBody> _pendingBodies = [];
 	private readonly BitReader _heldReader = new(ReadOnlyMemory<byte>.Empty);
 	private readonly List<Prediction> _toReconcile = [];
+
+	// The predictions a packet checks, kept between packets so a check allocates no list of its own.
+	private readonly List<Prediction> _checks = [];
+
 	private readonly List<Prediction> _unjoined = [];
 	private readonly List<Prediction> _rejoining = [];
 	private readonly List<Prediction> _correcting = [];
@@ -77,6 +81,7 @@ public sealed class ReplicationClient
 	private readonly List<PredictedCue> _predictedCues = [];
 	private readonly MirrorPresenter _presenter;
 	private PredictionTimeline? _timeline;
+	private PredictionScope? _predictionScope;
 	private long _shownTick = -1;
 	private uint _ackMask;
 	private bool _ackPending;
@@ -503,7 +508,7 @@ public sealed class ReplicationClient
 	/// </returns>
 	public bool PredictDespawn(IForgeEntity entity)
 	{
-		if (_timeline?.Members.FirstOrDefault(x => ReferenceEquals(x.Entity, entity)) is not Prediction prediction)
+		if (_timeline?.Members.Find(x => ReferenceEquals(x.Entity, entity)) is not Prediction prediction)
 		{
 			return false;
 		}
@@ -525,7 +530,7 @@ public sealed class ReplicationClient
 		// A bound one may not have joined the timeline yet, as when its setup frees it as it spawns.
 		Prediction? prediction = _byEntity.TryGetValue(entity, out Mirror? mirror)
 			? mirror.Prediction
-			: _timeline?.Members.FirstOrDefault(x => ReferenceEquals(x.Entity, entity));
+			: _timeline?.Members.Find(x => ReferenceEquals(x.Entity, entity));
 
 		if (prediction is null)
 		{
@@ -1023,7 +1028,7 @@ public sealed class ReplicationClient
 
 		// One this client made ahead of the server is bound, rather than made again.
 		Prediction? made = Owns(fields) && fields.Key is SpawnKey key
-			? _timeline?.Members.FirstOrDefault(x => x.Key == key && !x.IsBound)
+			? _timeline?.Members.Find(x => x.Key == key && !x.IsBound)
 			: null;
 		made?.Bind?.Invoke(id);
 
@@ -1865,7 +1870,28 @@ public sealed class ReplicationClient
 		// timeline can't go back that far for starts at the oldest tick it can, rolling as the server's did there. One
 		// a graph spawned starts at the tick it was made in, as the server made it then, once the others joined, so the
 		// timeline can go back to it.
-		foreach (Prediction prediction in _unjoined.OrderBy(x => x.Key is not null).ToList())
+		List<Prediction> joining = _checks;
+		joining.Clear();
+
+#pragma warning disable S3267 // Loops should be simplified with "LINQ" expressions
+		foreach (Prediction prediction in _unjoined)
+		{
+			if (prediction.Key is null)
+			{
+				joining.Add(prediction);
+			}
+		}
+
+		foreach (Prediction prediction in _unjoined)
+		{
+			if (prediction.Key is not null)
+			{
+				joining.Add(prediction);
+			}
+		}
+#pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
+
+		foreach (Prediction prediction in joining)
 		{
 			long start = prediction.Key?.Tick ?? prediction.StartTick ?? tick;
 			long join = Math.Max(start, Floor(timeline) ?? start);
@@ -1887,8 +1913,13 @@ public sealed class ReplicationClient
 		_unjoined.Clear();
 		long floor = Floor(timeline)!.Value;
 
-		foreach (Prediction prediction in _rejoining.Where(x => timeline.Members.Contains(x)))
+		foreach (Prediction prediction in _rejoining)
 		{
+			if (!timeline.Members.Contains(prediction))
+			{
+				continue;
+			}
+
 			prediction.Unconfirmed = false;
 
 			// One whose ticks the timeline can't go back to anymore, as after a spawn of the server's joined it since,
@@ -1909,7 +1940,16 @@ public sealed class ReplicationClient
 			return;
 		}
 
-		var checks = _toReconcile.Where(x => timeline.Members.Contains(x) && x.WasIn(tick)).ToList();
+		List<Prediction> checks = _checks;
+		checks.Clear();
+
+		foreach (Prediction prediction in _toReconcile)
+		{
+			if (timeline.Members.Contains(prediction) && prediction.WasIn(tick))
+			{
+				checks.Add(prediction);
+			}
+		}
 
 		foreach (Prediction prediction in checks)
 		{
@@ -1995,7 +2035,7 @@ public sealed class ReplicationClient
 			}
 		}
 
-		if (!correct && checks.TrueForAll(x => Agrees(x, x.History.SnapshotAt(tick))))
+		if (!correct && AllAgree(checks, tick))
 		{
 			foreach (Prediction prediction in checks)
 			{
@@ -2042,6 +2082,20 @@ public sealed class ReplicationClient
 		return _blocked.SetEquals(server);
 	}
 
+	// Whether every entity checked agrees with the server at the tick.
+	private bool AllAgree(List<Prediction> checks, long tick)
+	{
+		foreach (Prediction prediction in checks)
+		{
+			if (!Agrees(prediction, prediction.History.SnapshotAt(tick)))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	// Whether the entity as a tick left it here is what the server said of that tick: the checksum of what the server
 	// sends, and the body within a step.
 	private bool Agrees(Prediction prediction, EntitySnapshot snapshot)
@@ -2054,8 +2108,8 @@ public sealed class ReplicationClient
 			return false;
 		}
 
-		return EntitySimulation.PredictionChecksum(snapshot, new PredictionScope(HeardByOwner, _session.Clock.TickRate))
-			== prediction.Checksum;
+		_predictionScope ??= new PredictionScope(HeardByOwner, _session.Clock.TickRate);
+		return EntitySimulation.PredictionChecksum(snapshot, _predictionScope) == prediction.Checksum;
 	}
 
 	// Whether the server tells this client of an effect on the client's own entity, as ReplicationServer decides it.
@@ -2251,9 +2305,24 @@ public sealed class ReplicationClient
 	// made there: it goes to limbo, where the server's spawn of it, arriving late, finds it.
 	private void ShelveUnconfirmed(long tick)
 	{
-		foreach (Prediction prediction in _timeline!.Members
-			.Where(x => !x.IsBound && !x.Unconfirmed && x.Key?.Tick <= tick)
-			.ToList())
+		// Made only when one goes, and its own, so a callback that comes back in can't change it under the loop.
+		List<Prediction>? shelved = null;
+
+		foreach (Prediction prediction in _timeline!.Members)
+		{
+			if (!prediction.IsBound && !prediction.Unconfirmed && prediction.Key?.Tick <= tick)
+			{
+				shelved ??= [];
+				shelved.Add(prediction);
+			}
+		}
+
+		if (shelved is null)
+		{
+			return;
+		}
+
+		foreach (Prediction prediction in shelved)
 		{
 			_timeline.Shelve(prediction);
 		}
@@ -2268,20 +2337,52 @@ public sealed class ReplicationClient
 			return;
 		}
 
-		foreach (Prediction prediction in _timeline.Members
-			.Where(x => x.Unconfirmed && !x.IsBound && x.JoinTick < oldest)
-			.ToList())
+		// Made only when one goes, and its own, so a callback that comes back in can't change it under the loop.
+		List<Prediction>? unreachable = null;
+
+		foreach (Prediction prediction in _timeline.Members)
 		{
-			Release(prediction);
+			if (prediction.Unconfirmed && !prediction.IsBound && prediction.JoinTick < oldest)
+			{
+				unreachable ??= [];
+				unreachable.Add(prediction);
+			}
 		}
 
-		_ended.RemoveWhere(x => x.Tick < oldest);
+		if (unreachable is not null)
+		{
+			foreach (Prediction prediction in unreachable)
+			{
+				Release(prediction);
+			}
+		}
+
+		ForgetEndedBefore(oldest);
 		_spawnKeys.ForgetBefore(oldest);
 
 		foreach (Prediction prediction in _timeline.Members)
 		{
 			prediction.Entity.Shots?.ForgetConfirmedBefore(oldest);
 		}
+	}
+
+	// Forgets the keys of despawned spawns made before the tick. Apart from the method that calls it, so the lambda's
+	// closure is made only when there is a key to forget.
+	private void ForgetEndedBefore(long oldest)
+	{
+		foreach (SpawnKey key in _ended)
+		{
+			if (key.Tick < oldest)
+			{
+				RemoveEndedBefore(oldest);
+				return;
+			}
+		}
+	}
+
+	private void RemoveEndedBefore(long oldest)
+	{
+		_ended.RemoveWhere(x => x.Tick < oldest);
 	}
 
 	// Hands an entity the timeline lets go of to the host to take away.
@@ -2734,6 +2835,21 @@ public sealed class ReplicationClient
 	private ExceptionDispatchInfo? ExpirePredictedCues(double shownTick)
 	{
 		double expired = shownTick - _session.Clock.TicksIn(PredictedCueMarginSeconds);
+
+		foreach (PredictedCue cue in _predictedCues)
+		{
+			if (cue.Tick < expired)
+			{
+				return WithdrawBefore(expired);
+			}
+		}
+
+		return null;
+	}
+
+	// Apart from the method that calls it, so the lambda's closure is made only when there is a cue to withdraw.
+	private ExceptionDispatchInfo? WithdrawBefore(double expired)
+	{
 		return Withdraw([.. _predictedCues.Where(x => x.Tick < expired)]);
 	}
 

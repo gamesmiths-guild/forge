@@ -13,8 +13,10 @@ namespace Gamesmiths.Forge.Networking.Replication;
 // tick it was in, or a run of the tick it was made in, brings it back.
 internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 {
-	private readonly List<Prediction> _members = [];
 	private readonly List<Prediction> _joining = [];
+
+	// What a tick's record captured, kept between ticks so recording allocates no list of its own.
+	private readonly List<Recorded> _recorded = [];
 	private IForgeEntity[] _live = [];
 	private long _newestTick;
 	private int _count;
@@ -29,8 +31,9 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 	public double FixedDeltaTime { get; } = fixedDeltaTime;
 
-	// Every member, in the order they joined, the ones in limbo too.
-	public IReadOnlyList<Prediction> Members => _members;
+	// Every member, in the order they joined, the ones in limbo too. The list itself, so walking it every packet boxes
+	// no enumerator; only the timeline changes it.
+	public List<Prediction> Members { get; } = [];
 
 	// The members advancing with the timeline, in the order they joined.
 	public IReadOnlyList<IForgeEntity> Live => _live;
@@ -49,7 +52,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// it, since it was made part way through it; one added between ticks joins at the tick given.
 	public void Join(Prediction member, long tick)
 	{
-		_members.Add(member);
+		Members.Add(member);
 
 		if (Advancing is not null)
 		{
@@ -84,7 +87,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// Takes a member off the timeline for good.
 	public void Remove(Prediction member)
 	{
-		_members.Remove(member);
+		Members.Remove(member);
 		_joining.Remove(member);
 		RefreshLive();
 	}
@@ -142,8 +145,8 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// they left since, and the others go to limbo.
 	public void Rollback(long tick)
 	{
-		var detaching = _members.Where(x => x.State != PredictionState.Limbo).Select(x => x.Entity).ToList();
-		var restored = _members.Where(x => x.WasIn(tick)).ToList();
+		var detaching = Members.Where(x => x.State != PredictionState.Limbo).Select(x => x.Entity).ToList();
+		var restored = Members.Where(x => x.WasIn(tick)).ToList();
 		List<EntitySnapshot> snapshots = restored.ConvertAll(x => x.History.SnapshotAt(tick));
 		EntitySimulation.ThrowIfCannotRestore(detaching, snapshots);
 
@@ -156,7 +159,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		List<IForgeEntity> entered = [];
 
 		// The ticks after it run again, so a member that left in them is in until it leaves again.
-		foreach (Prediction member in _members)
+		foreach (Prediction member in Members)
 		{
 			if (member.LeaveTick > tick)
 			{
@@ -195,11 +198,16 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 		for (long tick = CurrentTick + 1; tick <= toTick; tick++)
 		{
-			foreach (Prediction member in InWorld())
+#pragma warning disable S3267 // Loops should be simplified with "LINQ" expressions
+			foreach (Prediction member in Members)
 			{
-				member.Entity
-					.Input?.SubmitForReplay(member.History.Holds(tick) ? member.History.InputAt(tick) : default);
+				if (IsInWorld(member))
+				{
+					member.Entity
+						.Input?.SubmitForReplay(member.History.Holds(tick) ? member.History.InputAt(tick) : default);
+				}
 			}
+#pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
 
 			Advance(tick, FixedDeltaTime);
 			Record(tick, again: true);
@@ -209,10 +217,14 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// Records the tick the members are at anew, as it leaves the ones in the world now.
 	public void RecordAgain()
 	{
-		foreach (Recorded recorded in Capture(InWorld()))
+		Capture(inWorld: true);
+
+		foreach (Recorded recorded in _recorded)
 		{
 			Store(recorded.Member, CurrentTick, recorded.Snapshot, again: true);
 		}
+
+		_recorded.Clear();
 	}
 
 	// Brings back, as it was made, a member made under the key that a rollback went back to before, now that a run of
@@ -221,7 +233,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// key.
 	public Prediction? Remake(SpawnKey key, bool keptOut)
 	{
-		Prediction? member = _members.Find(x => x.Key == key);
+		Prediction? member = Members.Find(x => x.Key == key);
 
 		if (member?.State != PredictionState.Limbo || (keptOut && !member.IsBound))
 		{
@@ -269,18 +281,13 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// longer what this client predicts.
 	public void ForgetUnmade(long from)
 	{
-		foreach (Prediction member in _members)
+		foreach (Prediction member in Members)
 		{
 			if (member.State == PredictionState.Limbo && member.JoinTick > from && member.LeaveTick is null)
 			{
 				member.Unconfirmed = true;
 			}
 		}
-	}
-
-	private static List<Recorded> Capture(IEnumerable<Prediction> members)
-	{
-		return [.. members.Select(x => new Recorded(x, EntitySimulation.CaptureSnapshot(x.Entity)))];
 	}
 
 	private static void Store(Prediction member, long tick, EntitySnapshot snapshot, bool again)
@@ -292,6 +299,20 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		else
 		{
 			member.History.Record(tick, snapshot);
+		}
+	}
+
+	// Takes a snapshot of every member in the world, or of every member out of limbo, into the recorded list.
+	private void Capture(bool inWorld)
+	{
+		_recorded.Clear();
+
+		foreach (Prediction member in Members)
+		{
+			if (inWorld ? IsInWorld(member) : member.State != PredictionState.Limbo)
+			{
+				_recorded.Add(new Recorded(member, EntitySimulation.CaptureSnapshot(member.Entity)));
+			}
 		}
 	}
 
@@ -314,19 +335,36 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// a tick that can't be recorded changes nothing.
 	private void Record(long tick, bool again)
 	{
-		List<Recorded> recorded = Capture(_members.Where(x => x.State != PredictionState.Limbo));
-		var leaving = _members.Where(x => x.State == PredictionState.Leaving).ToList();
+		Capture(inWorld: false);
 
-		EntitySimulation.ThrowIfCannotRestore([.. leaving.Select(x => x.Entity)], []);
-		ExceptionDispatchInfo? failure = EntitySimulation.RestoreSnapshots([.. leaving.Select(x => x.Entity)], []);
+		// Most ticks no member leaves, and nothing has to let go.
+		List<Prediction>? leaving = null;
 
-		foreach (Prediction member in leaving)
+		foreach (Prediction member in Members)
 		{
-			member.State = PredictionState.Limbo;
-			member.LeaveTick = tick;
+			if (member.State == PredictionState.Leaving)
+			{
+				leaving ??= [];
+				leaving.Add(member);
+			}
 		}
 
-		foreach (Recorded member in recorded)
+		ExceptionDispatchInfo? failure = null;
+
+		if (leaving is not null)
+		{
+			IForgeEntity[] entities = [.. leaving.Select(x => x.Entity)];
+			EntitySimulation.ThrowIfCannotRestore(entities, []);
+			failure = EntitySimulation.RestoreSnapshots(entities, []);
+
+			foreach (Prediction member in leaving)
+			{
+				member.State = PredictionState.Limbo;
+				member.LeaveTick = tick;
+			}
+		}
+
+		foreach (Recorded member in _recorded)
 		{
 			if (_joining.Contains(member.Member))
 			{
@@ -336,6 +374,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			Store(member.Member, tick, member.Snapshot, again);
 		}
 
+		_recorded.Clear();
 		_joining.Clear();
 
 		if (!again)
@@ -348,22 +387,57 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		CurrentTick = tick;
 		RefreshLive();
 
-		foreach (Prediction member in leaving)
+		if (leaving is not null)
 		{
-			EnteredLimbo?.Invoke(member.Entity);
+			foreach (Prediction member in leaving)
+			{
+				EnteredLimbo?.Invoke(member.Entity);
+			}
 		}
 
 		failure?.Throw();
 	}
 
-	private List<Prediction> InWorld()
+	private bool IsInWorld(Prediction member)
 	{
-		return [.. _members.Where(x => x.State == PredictionState.InWorld && !_joining.Contains(x))];
+		return member.State == PredictionState.InWorld && !_joining.Contains(member);
 	}
 
+	// Makes a new array only when the members in the world changed: one being advanced through keeps going over the
+	// array it started with, and a tick that changes nothing allocates nothing.
 	private void RefreshLive()
 	{
-		_live = [.. InWorld().Select(x => x.Entity)];
+		int count = 0;
+		bool same = true;
+
+#pragma warning disable S3267 // Loops should be simplified with "LINQ" expressions
+		foreach (Prediction member in Members)
+		{
+			if (IsInWorld(member))
+			{
+				same &= count < _live.Length && ReferenceEquals(_live[count], member.Entity);
+				count++;
+			}
+		}
+
+		if (same && count == _live.Length)
+		{
+			return;
+		}
+
+		var live = new IForgeEntity[count];
+		int index = 0;
+
+		foreach (Prediction member in Members)
+		{
+			if (IsInWorld(member))
+			{
+				live[index++] = member.Entity;
+			}
+		}
+#pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
+
+		_live = live;
 	}
 
 	private readonly record struct Recorded(Prediction Member, EntitySnapshot Snapshot);

@@ -258,8 +258,7 @@ public sealed class LagCompensation
 		}
 
 		// An effect that ended before the furthest a hit reaches back can't count any more.
-		long oldest = tick - reach - 1;
-		tracked.Effects.RemoveAll(x => x.EndTick is long end && end < oldest);
+		ForgetEndedBefore(tracked.Effects, tick - reach - 1);
 	}
 
 	// The effects of an entity that count as the instigator saw them and changed since: added since, to leave out, and
@@ -290,6 +289,24 @@ public sealed class LagCompensation
 	internal bool WasThere(HeldEffect effect)
 	{
 		return effect.StartTick <= ShownTick && (effect.EndTick is null || effect.EndTick > ShownTick);
+	}
+
+	// Apart from the method that calls it, so the lambda's closure is made only when there is an effect to forget.
+	private static void ForgetEndedBefore(List<HeldEffect> effects, long oldest)
+	{
+		foreach (HeldEffect effect in effects)
+		{
+			if (effect.EndTick is long end && end < oldest)
+			{
+				RemoveEndedBefore(effects, oldest);
+				return;
+			}
+		}
+	}
+
+	private static void RemoveEndedBefore(List<HeldEffect> effects, long oldest)
+	{
+		effects.RemoveAll(x => x.EndTick is long end && end < oldest);
 	}
 
 	// An effect that counts as the instigator saw it, with what it grants for an application's checks: its tags and its

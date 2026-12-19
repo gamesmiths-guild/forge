@@ -173,6 +173,9 @@ public sealed class ReplicatedEntity
 	// or null when it couldn't be.
 	internal ulong? PredictionChecksum { get; set; }
 
+	// What the prediction checksum covers for the entity's owner, made once and kept for every send.
+	internal PredictionScope? PredictionScope { get; set; }
+
 	internal long BodyStamp { get; private set; } = -1;
 
 	internal ReplicatedEntity(

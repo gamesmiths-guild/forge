@@ -387,9 +387,10 @@ public sealed class ReplicationServer
 			// A coded behavior or a state hook that can't be captured costs its entity this send's check alone.
 			try
 			{
+				entity.PredictionScope ??= new PredictionScope(entity.HeardByOwner, _session.Clock.TickRate);
 				entity.PredictionChecksum = EntitySimulation.PredictionChecksum(
 					EntitySimulation.CaptureSnapshot(entity.Entity),
-					new PredictionScope(entity.HeardByOwner, _session.Clock.TickRate));
+					entity.PredictionScope);
 			}
 			catch (Exception exception)
 			{
@@ -402,10 +403,15 @@ public sealed class ReplicationServer
 			UpdateViews(client, tick);
 
 			// A despawn sent again, or to a client joining after a placed entity went, brings only what's still fresh.
-			foreach (EntityView view in client.Views.Values.Where(x => x.Entity.DespawnedAtTick is not null))
+#pragma warning disable S3267 // Loops should be simplified with "LINQ" expressions
+			foreach (EntityView view in client.Views.Values)
 			{
-				ExpireEvents(view.Entity, oldestEvent);
+				if (view.Entity.DespawnedAtTick is not null)
+				{
+					ExpireEvents(view.Entity, oldestEvent);
+				}
 			}
+#pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
 
 			SendTo(client, tick, ref failure);
 		}
@@ -858,6 +864,14 @@ public sealed class ReplicationServer
 		SentPacket packet = client.Sent[sequence % SentPacketsKept];
 		packet.Sequence = sequence;
 		packet.Entries.Clear();
+
+		// Room for the most entries a packet to the client has carried, so a slot grows on its next trip round the ring
+		// after a busier send, rather than whenever it first carries one.
+		if (packet.Entries.Capacity < client.MostEntries)
+		{
+			packet.Entries.Capacity = client.MostEntries;
+		}
+
 		_packet.Clear();
 		_packet.WriteVarUInt(sequence);
 		_packet.WriteVarInt(tick);
@@ -904,6 +918,7 @@ public sealed class ReplicationServer
 			packet.Entries.Add(new SentEntry(view, tick, maxEvent, view.Leaving));
 		}
 
+		client.MostEntries = Math.Max(client.MostEntries, packet.Entries.Count);
 		_packet.WriteVarUInt(0);
 		_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
 		PacketsSent++;
@@ -1872,6 +1887,8 @@ public sealed class ReplicationServer
 		public SentPacket[] Sent { get; } = new SentPacket[SentPacketsKept];
 
 		public uint NextSequence { get; set; }
+
+		public int MostEntries { get; set; }
 
 		public ClientState(NetworkPeer peer)
 		{
