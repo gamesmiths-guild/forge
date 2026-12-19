@@ -865,11 +865,11 @@ public sealed class ReplicationServer
 		packet.Sequence = sequence;
 		packet.Entries.Clear();
 
-		// Room for every view up front, so the slot grows the first time round the ring rather than whenever a busy
-		// send first carries more entries than it held before.
-		if (packet.Entries.Capacity < client.Views.Count)
+		// Room for the most entries a packet to the client has carried, so a slot grows on its next trip round the ring
+		// after a busier send, rather than whenever it first carries one.
+		if (packet.Entries.Capacity < client.MostEntries)
 		{
-			packet.Entries.Capacity = Math.Max(client.Views.Count, packet.Entries.Capacity * 2);
+			packet.Entries.Capacity = client.MostEntries;
 		}
 
 		_packet.Clear();
@@ -918,6 +918,7 @@ public sealed class ReplicationServer
 			packet.Entries.Add(new SentEntry(view, tick, maxEvent, view.Leaving));
 		}
 
+		client.MostEntries = Math.Max(client.MostEntries, packet.Entries.Count);
 		_packet.WriteVarUInt(0);
 		_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
 		PacketsSent++;
@@ -1886,6 +1887,8 @@ public sealed class ReplicationServer
 		public SentPacket[] Sent { get; } = new SentPacket[SentPacketsKept];
 
 		public uint NextSequence { get; set; }
+
+		public int MostEntries { get; set; }
 
 		public ClientState(NetworkPeer peer)
 		{

@@ -72,9 +72,6 @@ public sealed class ReplicationClient
 	// The predictions a packet checks, kept between packets so a check allocates no list of its own.
 	private readonly List<Prediction> _checks = [];
 
-	// What a released prediction is taken from, kept between packets for the same reason.
-	private readonly List<Prediction> _unreachable = [];
-
 	private readonly List<Prediction> _unjoined = [];
 	private readonly List<Prediction> _rejoining = [];
 	private readonly List<Prediction> _correcting = [];
@@ -2308,22 +2305,27 @@ public sealed class ReplicationClient
 	// made there: it goes to limbo, where the server's spawn of it, arriving late, finds it.
 	private void ShelveUnconfirmed(long tick)
 	{
-		_unreachable.Clear();
+		// Made only when one goes, and its own, so a callback that comes back in can't change it under the loop.
+		List<Prediction>? shelved = null;
 
 		foreach (Prediction prediction in _timeline!.Members)
 		{
 			if (!prediction.IsBound && !prediction.Unconfirmed && prediction.Key?.Tick <= tick)
 			{
-				_unreachable.Add(prediction);
+				shelved ??= [];
+				shelved.Add(prediction);
 			}
 		}
 
-		foreach (Prediction prediction in _unreachable)
+		if (shelved is null)
+		{
+			return;
+		}
+
+		foreach (Prediction prediction in shelved)
 		{
 			_timeline.Shelve(prediction);
 		}
-
-		_unreachable.Clear();
 	}
 
 	// Lets go for good of what no correction can reach anymore: a spawn this client made that the server didn't, once
@@ -2335,22 +2337,26 @@ public sealed class ReplicationClient
 			return;
 		}
 
-		_unreachable.Clear();
+		// Made only when one goes, and its own, so a callback that comes back in can't change it under the loop.
+		List<Prediction>? unreachable = null;
 
 		foreach (Prediction prediction in _timeline.Members)
 		{
 			if (prediction.Unconfirmed && !prediction.IsBound && prediction.JoinTick < oldest)
 			{
-				_unreachable.Add(prediction);
+				unreachable ??= [];
+				unreachable.Add(prediction);
 			}
 		}
 
-		foreach (Prediction prediction in _unreachable)
+		if (unreachable is not null)
 		{
-			Release(prediction);
+			foreach (Prediction prediction in unreachable)
+			{
+				Release(prediction);
+			}
 		}
 
-		_unreachable.Clear();
 		ForgetEndedBefore(oldest);
 		_spawnKeys.ForgetBefore(oldest);
 

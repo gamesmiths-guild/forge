@@ -157,12 +157,12 @@ public sealed class LoopbackNetwork
 
 			int size = 64;
 
-			while (size < length)
+			while (size < length && size <= int.MaxValue / 2)
 			{
 				size *= 2;
 			}
 
-			return new byte[size];
+			return new byte[Math.Max(size, length)];
 		}
 
 		internal void OnConnected(PeerId peer)
