@@ -31,7 +31,10 @@ server.GamePacketReceived += (from, channel, payload) =>
     }
 };
 
-server.Transport.Send(peer.Id, SwarmChannel, reliable: false, swarm.Write(peer));
+foreach (NetworkPeer client in server.Peers)
+{
+    server.Transport.Send(client.Id, SwarmChannel, reliable: false, swarm.Write(client));
+}
 ```
 
 `LoopbackNetwork` is a whole session in one process, for tests and for a listen host's own connection. `ConditionedTransport` wraps any transport and treats what it sends the way a real link would: it holds packets for a latency plus jitter, loses a share of the unreliable ones, and keeps reliable ones in order. It takes time from the host and draws from an `IRandom`, so a run under loss repeats with a seed. `NetworkConditions.Poor` is 200 ms each way, 50 ms of jitter and 5% loss.
