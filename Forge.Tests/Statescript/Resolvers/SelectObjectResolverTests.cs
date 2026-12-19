@@ -28,7 +28,7 @@ public class SelectObjectResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 			new EntityArrayVariableResolver("targets"),
 			new ElementEntityResolver());
 
-		resolver.ElementType.Should().Be(typeof(IForgeEntity));
+		resolver.ElementType.Should().Be<IForgeEntity>();
 		resolver.ResolveArray(context).Should().Equal(entity1, entity2);
 	}
 

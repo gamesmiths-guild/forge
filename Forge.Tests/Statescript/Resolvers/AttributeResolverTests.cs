@@ -147,7 +147,7 @@ public class AttributeResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 	{
 		var resolver = new AttributeResolver("TestAttributeSet.Attribute5");
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]

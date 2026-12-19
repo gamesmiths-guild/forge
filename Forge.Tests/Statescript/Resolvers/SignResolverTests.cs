@@ -22,9 +22,9 @@ public class SignResolverTests
 		var intResolver = new SignResolver(
 			new VariantResolver(new Variant128(1), typeof(int)));
 
-		floatResolver.ValueType.Should().Be(typeof(int));
-		doubleResolver.ValueType.Should().Be(typeof(int));
-		intResolver.ValueType.Should().Be(typeof(int));
+		floatResolver.ValueType.Should().Be<int>();
+		doubleResolver.ValueType.Should().Be<int>();
+		intResolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]

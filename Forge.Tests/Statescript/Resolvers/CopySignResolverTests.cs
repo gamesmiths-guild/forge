@@ -17,7 +17,7 @@ public class CopySignResolverTests
 			new VariantResolver(new Variant128(5.0f), typeof(float)),
 			new VariantResolver(new Variant128(-1.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -28,7 +28,7 @@ public class CopySignResolverTests
 			new VariantResolver(new Variant128(5.0), typeof(double)),
 			new VariantResolver(new Variant128(-1.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -39,7 +39,7 @@ public class CopySignResolverTests
 			new VariantResolver(new Variant128(5), typeof(int)),
 			new VariantResolver(new Variant128(-1), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]

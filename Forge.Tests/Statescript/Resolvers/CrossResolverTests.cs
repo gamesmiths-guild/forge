@@ -17,7 +17,7 @@ public class CrossResolverTests
 			new VariantResolver(new Variant128(Vector3.UnitX), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.UnitY), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

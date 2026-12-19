@@ -18,7 +18,7 @@ public class AngleResolverTests
 			new VariantResolver(new Variant128(Vector2.UnitX), typeof(Vector2)),
 			new VariantResolver(new Variant128(Vector2.UnitY), typeof(Vector2)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

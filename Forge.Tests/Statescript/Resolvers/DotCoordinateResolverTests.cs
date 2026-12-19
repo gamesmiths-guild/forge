@@ -17,7 +17,7 @@ public class DotCoordinateResolverTests
 			new VariantResolver(new Variant128(new Plane(1, 1, 1, 1)), typeof(Plane)),
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

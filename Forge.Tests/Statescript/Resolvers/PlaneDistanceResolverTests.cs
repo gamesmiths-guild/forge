@@ -16,7 +16,7 @@ public class PlaneDistanceResolverTests
 		var resolver = new PlaneDistanceResolver(
 			new VariantResolver(new Variant128(new Plane(Vector3.UnitY, 2.0f)), typeof(Plane)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

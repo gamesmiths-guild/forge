@@ -17,7 +17,7 @@ public class InverseResolverTests
 		var resolver = new InverseResolver(
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]

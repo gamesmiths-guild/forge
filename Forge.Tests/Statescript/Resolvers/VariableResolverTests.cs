@@ -110,6 +110,6 @@ public class VariableResolverTests
 	{
 		var resolver = new VariableResolver("anything", typeof(double));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 }

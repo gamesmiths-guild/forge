@@ -19,7 +19,7 @@ public class EventPayloadResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 	{
 		var resolver = new EventPayloadResolver(new TestEventPayloadProvider());
 
-		resolver.ValueType.Should().Be(typeof(EventPayloadRaiser));
+		resolver.ValueType.Should().Be<EventPayloadRaiser>();
 	}
 
 	[Fact]

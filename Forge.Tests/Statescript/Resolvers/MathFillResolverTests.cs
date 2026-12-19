@@ -59,7 +59,7 @@ public class MathFillResolverTests
 			Constant(0f),
 			Constant(100f));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 		resolver.Resolve(new GraphContext()).Get<double>().Should().BeApproximately(50, 0.0001);
 	}
 
@@ -82,7 +82,7 @@ public class MathFillResolverTests
 	{
 		var resolver = new SmoothStepResolver(ConstantDouble(0), ConstantDouble(10), ConstantDouble(2.5));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 		resolver.Resolve(new GraphContext()).Get<float>().Should().BeApproximately(0.15625f, 0.0001f);
 	}
 

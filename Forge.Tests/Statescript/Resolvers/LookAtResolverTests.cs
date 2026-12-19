@@ -19,7 +19,7 @@ public class LookAtResolverTests
 			new VariantResolver(new Variant128(Vector3.UnitZ), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.UnitY), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]

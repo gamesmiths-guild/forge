@@ -246,7 +246,7 @@ public class ImmunityComponentTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 		];
 	}
 
-	private static ActiveEffectHandle? Apply(IForgeEntity target, EffectData effectData)
+	private static ActiveEffectHandle? Apply(TestEntity target, EffectData effectData)
 	{
 		return target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(target, target)));
 	}

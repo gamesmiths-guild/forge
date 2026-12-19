@@ -16,7 +16,7 @@ public class TruncateResolverTests
 		var resolver = new TruncateResolver(
 			new VariantResolver(new Variant128(2.7f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -26,7 +26,7 @@ public class TruncateResolverTests
 		var resolver = new TruncateResolver(
 			new VariantResolver(new Variant128(2.7), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -36,7 +36,7 @@ public class TruncateResolverTests
 		var resolver = new TruncateResolver(
 			new VariantResolver(new Variant128(2.7m), typeof(decimal)));
 
-		resolver.ValueType.Should().Be(typeof(decimal));
+		resolver.ValueType.Should().Be<decimal>();
 	}
 
 	[Fact]

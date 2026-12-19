@@ -18,7 +18,7 @@ public class PlaneFromVerticesResolverTests
 			new VariantResolver(new Variant128(Vector3.UnitX), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.UnitY), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Plane));
+		resolver.ValueType.Should().Be<Plane>();
 	}
 
 	[Fact]

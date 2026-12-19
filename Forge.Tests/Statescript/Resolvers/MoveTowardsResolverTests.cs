@@ -18,7 +18,7 @@ public class MoveTowardsResolverTests
 			new VariantResolver(new Variant128(10.0f), typeof(float)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

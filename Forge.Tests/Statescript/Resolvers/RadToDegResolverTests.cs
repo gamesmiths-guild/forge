@@ -17,7 +17,7 @@ public class RadToDegResolverTests
 		var resolver = new RadToDegResolver(
 			new VariantResolver(new Variant128(1.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -27,7 +27,7 @@ public class RadToDegResolverTests
 		var resolver = new RadToDegResolver(
 			new VariantResolver(new Variant128(1.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -37,7 +37,7 @@ public class RadToDegResolverTests
 		var resolver = new RadToDegResolver(
 			new VariantResolver(new Variant128(1), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -158,7 +158,7 @@ public class RadToDegResolverTests
 			new VariantResolver(
 				new Variant128(new Vector3(MathF.PI / 2.0f, MathF.PI, 2.0f * MathF.PI)), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

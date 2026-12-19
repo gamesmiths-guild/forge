@@ -71,7 +71,7 @@ public class TagQueryResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : ICla
 		var query = TagQuery.MakeQueryMatchTag(Tag.RequestTag(_tagsManager, "enemy.undead.zombie"));
 		var resolver = new TagQueryResolver(query);
 
-		resolver.ValueType.Should().Be(typeof(bool));
+		resolver.ValueType.Should().Be<bool>();
 	}
 
 	[Fact]

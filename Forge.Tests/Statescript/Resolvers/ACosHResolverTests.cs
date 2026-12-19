@@ -17,7 +17,7 @@ public class ACosHResolverTests
 		var resolver = new ACosHResolver(
 			new VariantResolver(new Variant128(1.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -27,7 +27,7 @@ public class ACosHResolverTests
 		var resolver = new ACosHResolver(
 			new VariantResolver(new Variant128(1.0), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -37,7 +37,7 @@ public class ACosHResolverTests
 		var resolver = new ACosHResolver(
 			new VariantResolver(new Variant128(1), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]

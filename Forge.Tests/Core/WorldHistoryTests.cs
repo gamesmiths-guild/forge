@@ -529,17 +529,17 @@ public class WorldHistoryTests(TagsAndCuesFixture fixture) : IClassFixture<TagsA
 			entities.Select(x => EntityState.Describe(x)));
 	}
 
-	private static void Burn(IForgeEntity source, IForgeEntity target)
+	private static void Burn(TestEntity source, TestEntity target)
 	{
 		target.EffectsManager.ApplyEffect(new Effect(Burning(), new EffectOwnership(source, source)));
 	}
 
-	private static void Apply(IForgeEntity entity, EffectData effectData)
+	private static void Apply(TestEntity entity, EffectData effectData)
 	{
 		entity.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(entity, entity)));
 	}
 
-	private static AbilityHandle Grant(IForgeEntity entity, AbilityData abilityData)
+	private static AbilityHandle Grant(TestEntity entity, AbilityData abilityData)
 	{
 		return entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, entity);
 	}

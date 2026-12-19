@@ -15,7 +15,7 @@ public class PiResolverTests
 	{
 		var resolver = new PiResolver();
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -24,7 +24,7 @@ public class PiResolverTests
 	{
 		var resolver = new PiResolver(typeof(double));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -33,7 +33,7 @@ public class PiResolverTests
 	{
 		var resolver = new PiResolver(typeof(float));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]

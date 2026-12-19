@@ -18,7 +18,7 @@ public class DivideResolverTests
 			new VariantResolver(new Variant128(10), typeof(int)),
 			new VariantResolver(new Variant128(2), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -29,7 +29,7 @@ public class DivideResolverTests
 			new VariantResolver(new Variant128(10), typeof(int)),
 			new VariantResolver(new Variant128(3.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -40,7 +40,7 @@ public class DivideResolverTests
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]
@@ -225,7 +225,7 @@ public class DivideResolverTests
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)),
 			new VariantResolver(new Variant128(Quaternion.Identity), typeof(Quaternion)));
 
-		resolver.ValueType.Should().Be(typeof(Quaternion));
+		resolver.ValueType.Should().Be<Quaternion>();
 	}
 
 	[Fact]

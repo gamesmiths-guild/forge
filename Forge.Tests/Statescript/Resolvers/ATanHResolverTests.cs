@@ -17,7 +17,7 @@ public class ATanHResolverTests
 		var resolver = new ATanHResolver(
 			new VariantResolver(new Variant128(0.5f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -27,7 +27,7 @@ public class ATanHResolverTests
 		var resolver = new ATanHResolver(
 			new VariantResolver(new Variant128(0.5), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -37,7 +37,7 @@ public class ATanHResolverTests
 		var resolver = new ATanHResolver(
 			new VariantResolver(new Variant128(0), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]

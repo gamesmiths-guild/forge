@@ -16,7 +16,7 @@ public class RandomDirectionResolverTests
 	{
 		var resolver = new RandomDirectionResolver(new FixedRandom());
 
-		resolver.ValueType.Should().Be(typeof(Vector2));
+		resolver.ValueType.Should().Be<Vector2>();
 	}
 
 	[Fact]

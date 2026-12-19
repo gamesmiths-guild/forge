@@ -17,7 +17,7 @@ public class MultiplyResolverTests
 			new VariantResolver(new Variant128(3), typeof(int)),
 			new VariantResolver(new Variant128(4), typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 	}
 
 	[Fact]
@@ -28,7 +28,7 @@ public class MultiplyResolverTests
 			new VariantResolver(new Variant128(3), typeof(int)),
 			new VariantResolver(new Variant128(2.0f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -39,7 +39,7 @@ public class MultiplyResolverTests
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)),
 			new VariantResolver(new Variant128(Vector3.One), typeof(Vector3)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

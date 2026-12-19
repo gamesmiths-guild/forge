@@ -24,7 +24,7 @@ public class AbilityActivatorResolverTests(TagsAndCuesFixture tagsAndCuesFixture
 	{
 		var resolver = new AbilityActivatorResolver(new ShoutProvider());
 
-		resolver.ValueType.Should().Be(typeof(AbilityActivator));
+		resolver.ValueType.Should().Be<AbilityActivator>();
 	}
 
 	[Fact]
@@ -33,7 +33,7 @@ public class AbilityActivatorResolverTests(TagsAndCuesFixture tagsAndCuesFixture
 	{
 		var resolver = new AbilityActivatorResolver(new ShoutProvider());
 
-		resolver.Resolve(new GraphContext()).DataType.Should().Be(typeof(Shout));
+		resolver.Resolve(new GraphContext()).DataType.Should().Be<Shout>();
 	}
 
 	[Fact]
@@ -167,7 +167,7 @@ public class AbilityActivatorResolverTests(TagsAndCuesFixture tagsAndCuesFixture
 
 		members.Should().ContainSingle();
 		members[0].Name.Should().Be("Volume");
-		members[0].ValueType.Should().Be(typeof(int));
+		members[0].ValueType.Should().Be<int>();
 	}
 
 	private static AbilityHandle GrantTypedAbility(

@@ -76,7 +76,7 @@ public class EffectContextDataResolverTests
 	{
 		var resolver = new EffectContextDataResolver(new DamageContextProvider());
 
-		resolver.ValueType.Should().Be(typeof(EffectApplicationContext));
+		resolver.ValueType.Should().Be<EffectApplicationContext>();
 	}
 
 	private sealed record DamageContext(int Damage);

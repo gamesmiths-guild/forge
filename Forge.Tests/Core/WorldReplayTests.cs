@@ -271,7 +271,7 @@ public class WorldReplayTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAn
 	}
 
 	// Stacks up to three, a quarter of a second each, taking health every eighth of a second.
-	private static void Burn(IForgeEntity source, IForgeEntity target)
+	private static void Burn(IForgeEntity source, TestEntity target)
 	{
 		var burning = new EffectData(
 			"Burning",

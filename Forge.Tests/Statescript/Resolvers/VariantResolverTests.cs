@@ -43,8 +43,8 @@ public class VariantResolverTests
 		var boolResolver = new VariantResolver(new Variant128(false), typeof(bool));
 		var doubleResolver = new VariantResolver(new Variant128(0.0), typeof(double));
 
-		intResolver.ValueType.Should().Be(typeof(int));
-		boolResolver.ValueType.Should().Be(typeof(bool));
-		doubleResolver.ValueType.Should().Be(typeof(double));
+		intResolver.ValueType.Should().Be<int>();
+		boolResolver.ValueType.Should().Be<bool>();
+		doubleResolver.ValueType.Should().Be<double>();
 	}
 }

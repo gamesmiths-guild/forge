@@ -16,7 +16,7 @@ public class PlaneNormalResolverTests
 		var resolver = new PlaneNormalResolver(
 			new VariantResolver(new Variant128(new Plane(Vector3.UnitX, 1.0f)), typeof(Plane)));
 
-		resolver.ValueType.Should().Be(typeof(Vector3));
+		resolver.ValueType.Should().Be<Vector3>();
 	}
 
 	[Fact]

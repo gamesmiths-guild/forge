@@ -22,7 +22,7 @@ public class NodeParameterTests
 
 		node.InputProperties.Should().ContainSingle();
 		node.InputProperties[0].Label.Should().Be("Duration");
-		node.InputProperties[0].ExpectedType.Should().Be(typeof(double));
+		node.InputProperties[0].ExpectedType.Should().Be<double>();
 		node.OutputVariables.Should().BeEmpty();
 	}
 
@@ -34,7 +34,7 @@ public class NodeParameterTests
 
 		node.InputProperties.Should().ContainSingle();
 		node.InputProperties[0].Label.Should().Be("Condition");
-		node.InputProperties[0].ExpectedType.Should().Be(typeof(bool));
+		node.InputProperties[0].ExpectedType.Should().Be<bool>();
 		node.OutputVariables.Should().BeEmpty();
 	}
 
@@ -46,11 +46,11 @@ public class NodeParameterTests
 
 		node.InputProperties.Should().ContainSingle();
 		node.InputProperties[0].Label.Should().Be("Source");
-		node.InputProperties[0].ExpectedType.Should().Be(typeof(object));
+		node.InputProperties[0].ExpectedType.Should().Be<object>();
 
 		node.OutputVariables.Should().ContainSingle();
 		node.OutputVariables[0].Label.Should().Be("Target");
-		node.OutputVariables[0].ValueType.Should().Be(typeof(object));
+		node.OutputVariables[0].ValueType.Should().Be<object>();
 		node.OutputVariables[0].Scope.Should().Be(VariableScope.Graph);
 	}
 

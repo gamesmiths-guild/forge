@@ -33,7 +33,7 @@ public class ArrayCompositionResolverTests
 	{
 		var resolver = new ArrayResolver(new PiResolver(), new EResolver());
 
-		resolver.ElementType.Should().Be(typeof(double));
+		resolver.ElementType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -42,7 +42,7 @@ public class ArrayCompositionResolverTests
 	{
 		var resolver = new ArrayResolver(typeof(int));
 
-		resolver.ElementType.Should().Be(typeof(int));
+		resolver.ElementType.Should().Be<int>();
 		resolver.ResolveArray(new GraphContext()).Should().BeEmpty();
 	}
 

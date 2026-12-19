@@ -16,7 +16,7 @@ public class XorResolverTests
 			new VariantResolver(new Variant128(false), typeof(bool)),
 			new VariantResolver(new Variant128(true), typeof(bool)));
 
-		resolver.ValueType.Should().Be(typeof(bool));
+		resolver.ValueType.Should().Be<bool>();
 	}
 
 	[Fact]

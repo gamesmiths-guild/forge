@@ -19,7 +19,7 @@ public class MaxElementResolverTests
 
 		var resolver = new MaxElementResolver(new ArrayVariableResolver("numbers", typeof(int)));
 
-		resolver.ValueType.Should().Be(typeof(int));
+		resolver.ValueType.Should().Be<int>();
 		resolver.Resolve(context).AsInt().Should().Be(3);
 	}
 

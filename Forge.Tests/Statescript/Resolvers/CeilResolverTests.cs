@@ -16,7 +16,7 @@ public class CeilResolverTests
 		var resolver = new CeilResolver(
 			new VariantResolver(new Variant128(2.3f), typeof(float)));
 
-		resolver.ValueType.Should().Be(typeof(float));
+		resolver.ValueType.Should().Be<float>();
 	}
 
 	[Fact]
@@ -26,7 +26,7 @@ public class CeilResolverTests
 		var resolver = new CeilResolver(
 			new VariantResolver(new Variant128(2.3), typeof(double)));
 
-		resolver.ValueType.Should().Be(typeof(double));
+		resolver.ValueType.Should().Be<double>();
 	}
 
 	[Fact]
@@ -36,7 +36,7 @@ public class CeilResolverTests
 		var resolver = new CeilResolver(
 			new VariantResolver(new Variant128(2.3m), typeof(decimal)));
 
-		resolver.ValueType.Should().Be(typeof(decimal));
+		resolver.ValueType.Should().Be<decimal>();
 	}
 
 	[Fact]
