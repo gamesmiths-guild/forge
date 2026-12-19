@@ -1,4 +1,4 @@
-// Copyright © Gamesmiths Guild.
+﻿// Copyright © Gamesmiths Guild.
 
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
@@ -387,9 +387,10 @@ public sealed class ReplicationServer
 			// A coded behavior or a state hook that can't be captured costs its entity this send's check alone.
 			try
 			{
+				entity.PredictionScope ??= new PredictionScope(entity.HeardByOwner, _session.Clock.TickRate);
 				entity.PredictionChecksum = EntitySimulation.PredictionChecksum(
 					EntitySimulation.CaptureSnapshot(entity.Entity),
-					new PredictionScope(entity.HeardByOwner, _session.Clock.TickRate));
+					entity.PredictionScope);
 			}
 			catch (Exception exception)
 			{
@@ -402,10 +403,15 @@ public sealed class ReplicationServer
 			UpdateViews(client, tick);
 
 			// A despawn sent again, or to a client joining after a placed entity went, brings only what's still fresh.
-			foreach (EntityView view in client.Views.Values.Where(x => x.Entity.DespawnedAtTick is not null))
+#pragma warning disable S3267 // Loops should be simplified with "LINQ" expressions
+			foreach (EntityView view in client.Views.Values)
 			{
-				ExpireEvents(view.Entity, oldestEvent);
+				if (view.Entity.DespawnedAtTick is not null)
+				{
+					ExpireEvents(view.Entity, oldestEvent);
+				}
 			}
+#pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
 
 			SendTo(client, tick, ref failure);
 		}
@@ -858,6 +864,14 @@ public sealed class ReplicationServer
 		SentPacket packet = client.Sent[sequence % SentPacketsKept];
 		packet.Sequence = sequence;
 		packet.Entries.Clear();
+
+		// Room for every view up front, so the slot grows the first time round the ring rather than whenever a busy
+		// send first carries more entries than it held before.
+		if (packet.Entries.Capacity < client.Views.Count)
+		{
+			packet.Entries.Capacity = Math.Max(client.Views.Count, packet.Entries.Capacity * 2);
+		}
+
 		_packet.Clear();
 		_packet.WriteVarUInt(sequence);
 		_packet.WriteVarInt(tick);

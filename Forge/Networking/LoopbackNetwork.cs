@@ -1,5 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.InteropServices;
+
 namespace Gamesmiths.Forge.Networking;
 
 /// <summary>
@@ -54,7 +56,9 @@ public sealed class LoopbackNetwork
 			return;
 		}
 
-		endpoint.Enqueue(TransportEvent.PacketFrom(from, channel, payload.ToArray()));
+		byte[] buffer = endpoint.Rent(payload.Length);
+		payload.CopyTo(buffer);
+		endpoint.Enqueue(TransportEvent.PacketFrom(from, channel, new ReadOnlyMemory<byte>(buffer, 0, payload.Length)));
 	}
 
 	private void DisconnectClient(PeerId client)
@@ -72,6 +76,11 @@ public sealed class LoopbackNetwork
 	{
 		private readonly Queue<TransportEvent> _inbox = new();
 		private readonly HashSet<PeerId> _peers = [];
+
+		// Buffers for packets in the inbox come from here, and go back once the receiver is done with them: a payload
+		// is valid until the next TryReceive, so the one handed out last is free again then.
+		private readonly List<byte[]> _free = [];
+		private byte[]? _handedOut;
 
 		public PeerId LocalPeer { get; } = localPeer;
 
@@ -91,7 +100,24 @@ public sealed class LoopbackNetwork
 
 		public bool TryReceive(out TransportEvent transportEvent)
 		{
-			return _inbox.TryDequeue(out transportEvent);
+			if (_handedOut is not null)
+			{
+				_free.Add(_handedOut);
+				_handedOut = null;
+			}
+
+			if (!_inbox.TryDequeue(out transportEvent))
+			{
+				return false;
+			}
+
+			if (MemoryMarshal.TryGetArray(transportEvent.Payload, out ArraySegment<byte> segment)
+				&& segment.Array is { Length: > 0 } array)
+			{
+				_handedOut = array;
+			}
+
+			return true;
 		}
 
 		public void Disconnect(PeerId peer)
@@ -112,6 +138,31 @@ public sealed class LoopbackNetwork
 		internal void Enqueue(TransportEvent transportEvent)
 		{
 			_inbox.Enqueue(transportEvent);
+		}
+
+		// A free buffer at least as long as the packet, or a new one rounded up, so later packets of a similar size
+		// fit it.
+		internal byte[] Rent(int length)
+		{
+			for (int i = _free.Count - 1; i >= 0; i--)
+			{
+				byte[] buffer = _free[i];
+
+				if (buffer.Length >= length)
+				{
+					_free.RemoveAt(i);
+					return buffer;
+				}
+			}
+
+			int size = 64;
+
+			while (size < length)
+			{
+				size *= 2;
+			}
+
+			return new byte[size];
 		}
 
 		internal void OnConnected(PeerId peer)

@@ -54,7 +54,8 @@ public sealed class InputPlayoutBuffer(
 	/// </summary>
 	public const int DefaultMaxTicksAhead = 128;
 
-	private readonly SortedDictionary<long, InputCommand> _commands = [];
+	// By tick, oldest first. A handful of ticks at a time, so a sorted list is quick and allocates nothing once grown.
+	private readonly List<InputCommand> _commands = [];
 	private readonly List<InputCommand> _read = [];
 	private InputFrame _lastFrame;
 
@@ -134,10 +135,14 @@ public sealed class InputPlayoutBuffer(
 			return false;
 		}
 
-		if (!_commands.TryAdd(command.Tick, command))
+		int index = IndexOf(command.Tick);
+
+		if (index >= 0)
 		{
 			return false;
 		}
+
+		_commands.Insert(~index, command);
 
 		if (NewestTick is not long newest || command.Tick > newest)
 		{
@@ -157,23 +162,22 @@ public sealed class InputPlayoutBuffer(
 	public InputDelivery Take(long tick, out InputCommand command)
 	{
 		// Ticks skipped over are gone: the simulation never ran them.
-		while (_commands.Count > 0)
+		int skipped = 0;
+
+		while (skipped < _commands.Count && _commands[skipped].Tick < tick)
 		{
-			long oldest = FirstKey();
-
-			if (oldest >= tick)
-			{
-				break;
-			}
-
-			_commands.Remove(oldest);
+			skipped++;
 		}
+
+		_commands.RemoveRange(0, skipped);
 
 		LastTakenTick = tick;
 		_floor = tick;
 
-		if (_commands.Remove(tick, out command))
+		if (_commands.Count > 0 && _commands[0].Tick == tick)
 		{
+			command = _commands[0];
+			_commands.RemoveAt(0);
 			_lastFrame = command.Frame;
 			ReceivedTicks++;
 			return InputDelivery.Received;
@@ -214,9 +218,32 @@ public sealed class InputPlayoutBuffer(
 		_floor = tick - 1;
 	}
 
-	private long FirstKey()
+	// The index of the command for the tick, or the complement of where it would go, as List.BinarySearch gives it.
+	private int IndexOf(long tick)
 	{
-		using SortedDictionary<long, InputCommand>.KeyCollection.Enumerator keys = _commands.Keys.GetEnumerator();
-		return keys.MoveNext() ? keys.Current : long.MaxValue;
+		int low = 0;
+		int high = _commands.Count - 1;
+
+		while (low <= high)
+		{
+			int middle = low + ((high - low) / 2);
+			long found = _commands[middle].Tick;
+
+			if (found == tick)
+			{
+				return middle;
+			}
+
+			if (found < tick)
+			{
+				low = middle + 1;
+			}
+			else
+			{
+				high = middle - 1;
+			}
+		}
+
+		return ~low;
 	}
 }

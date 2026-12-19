@@ -39,6 +39,9 @@ namespace Gamesmiths.Forge.Core;
 /// </remarks>
 public static class EntitySimulation
 {
+	[ThreadStatic]
+	private static StateChecksum? _predictionChecksum;
+
 	/// <summary>
 	/// Advances the entity by one fixed tick.
 	/// </summary>
@@ -59,6 +62,38 @@ public static class EntitySimulation
 	/// <param name="fixedDeltaTime">The length of the fixed step, in seconds.</param>
 	public static void Tick(IReadOnlyList<IForgeEntity> entities, long tick, double fixedDeltaTime)
 	{
+		// An array or a list is walked without boxing an enumerator, as it is every tick; a list still throws if it
+		// changes while it's walked, as through the interface.
+		if (entities is IForgeEntity[] array)
+		{
+			foreach (IForgeEntity entity in array)
+			{
+				BeginTick(entity, tick);
+			}
+
+			foreach (IForgeEntity entity in array)
+			{
+				Advance(entity, fixedDeltaTime);
+			}
+
+			return;
+		}
+
+		if (entities is List<IForgeEntity> list)
+		{
+			foreach (IForgeEntity entity in list)
+			{
+				BeginTick(entity, tick);
+			}
+
+			foreach (IForgeEntity entity in list)
+			{
+				Advance(entity, fixedDeltaTime);
+			}
+
+			return;
+		}
+
 		foreach (IForgeEntity entity in entities)
 		{
 			BeginTick(entity, tick);
@@ -365,11 +400,17 @@ public static class EntitySimulation
 	// What a predicting client and the server compare of the entity, hashed the same way on both: see PredictionScope.
 	internal static ulong PredictionChecksum(EntitySnapshot snapshot, PredictionScope scope)
 	{
-		var checksum = new StateChecksum([]);
+		// Taken every tick on both machines, so one checksum per thread is reused. It's out of its slot while in use,
+		// so a checksum taken meanwhile makes its own.
+		StateChecksum checksum = _predictionChecksum ?? new StateChecksum([]);
+		_predictionChecksum = null;
+		checksum.Reset();
 		checksum.Open("Entity");
 		snapshot.Write(checksum, scope);
 		checksum.Close();
-		return checksum.Value;
+		ulong value = checksum.Value;
+		_predictionChecksum = checksum;
+		return value;
 	}
 
 	// The persistent cues the entity's effects and running Cue nodes hold applied.

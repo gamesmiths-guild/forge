@@ -19,6 +19,13 @@ internal sealed class StateChecksum(IReadOnlyList<IForgeEntity> world) : IStateW
 
 	public ulong Value => Avalanche(_frames[0].Hash);
 
+	// Starts again from nothing written, to hash another snapshot.
+	public void Reset()
+	{
+		_frames.Clear();
+		_frames.Add(new Frame(Offset, IsSet: false, 0, 0));
+	}
+
 	public void Open(string name)
 	{
 		_frames.Add(new Frame(HashOf(name), IsSet: false, 0, 0));

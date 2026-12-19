@@ -107,8 +107,9 @@ public sealed class InputWindow
 			return;
 		}
 
-		// The ticks are counted back from the newest, through the gaps between consecutive commands.
-		long[] gaps = new long[count];
+		// The ticks are counted back from the newest, through the gaps between consecutive commands. The count is four
+		// bits, so the gaps fit on the stack.
+		Span<long> gaps = stackalloc long[count];
 
 		for (int i = 1; i < count; i++)
 		{
