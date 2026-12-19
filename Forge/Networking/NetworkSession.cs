@@ -110,6 +110,20 @@ public sealed class NetworkSession
 	public event Action<NetworkPeer, InputCommand, InputDelivery>? InputTaken;
 
 	/// <summary>
+	/// Raised by <see cref="Update"/> for each packet on one of the game's own channels,
+	/// <see cref="Protocol.FirstGameChannel"/> and above, in the order it arrived among the session's own.
+	/// </summary>
+	/// <remarks>
+	/// <para>On the server it comes only from a client the session holds, joined or still in its handshake, and counts as
+	/// hearing from it. On a client it comes in any state: the transport orders a channel's reliable packets only with
+	/// each other, so one the server sends as a client joins can arrive before the welcome.</para>
+	/// <para>A handler that finds a packet makes no sense throws <see cref="MalformedPacketException"/>, and the packet
+	/// is dropped and counted in <see cref="MalformedPackets"/>, and the client's, like the session's own. Without a
+	/// handler, such packets are dropped.</para>
+	/// </remarks>
+	public event GamePacketHandler? GamePacketReceived;
+
+	/// <summary>
 	/// Gets the transport.
 	/// </summary>
 	public INetworkTransport Transport { get; }
@@ -483,11 +497,11 @@ public sealed class NetworkSession
 
 			if (IsServer)
 			{
-				OnServerPacket(received.Peer, received.Channel);
+				OnServerPacket(received);
 			}
 			else
 			{
-				OnClientPacket(received.Channel);
+				OnClientPacket(received);
 			}
 		}
 		catch (MalformedPacketException)
@@ -501,14 +515,21 @@ public sealed class NetworkSession
 		}
 	}
 
-	private void OnServerPacket(PeerId from, byte channel)
+	private void OnServerPacket(in TransportEvent received)
 	{
-		if (!_peers.TryGetValue(from, out NetworkPeer? peer))
+		if (!_peers.TryGetValue(received.Peer, out NetworkPeer? peer))
 		{
 			return;
 		}
 
 		peer.LastHeardAt = _localTime;
+		byte channel = received.Channel;
+
+		if (channel >= Protocol.FirstGameChannel)
+		{
+			GamePacketReceived?.Invoke(received.Peer, channel, received.Payload);
+			return;
+		}
 
 		if (channel == Protocol.InputChannel)
 		{
@@ -608,8 +629,16 @@ public sealed class NetworkSession
 		Transport.Send(peer.Id, Protocol.ControlChannel, reliable: false, _writer.WrittenBytes);
 	}
 
-	private void OnClientPacket(byte channel)
+	private void OnClientPacket(in TransportEvent received)
 	{
+		byte channel = received.Channel;
+
+		if (channel >= Protocol.FirstGameChannel)
+		{
+			GamePacketReceived?.Invoke(received.Peer, channel, received.Payload);
+			return;
+		}
+
 		if (channel == Protocol.StateChannel)
 		{
 			if (State == SessionState.Ready)

@@ -34,6 +34,13 @@ public static class Protocol
 	public const byte StateChannel = 2;
 
 	/// <summary>
+	/// The first of the game's own channels. Forge sends nothing on it or above, and a session hands what arrives there
+	/// to <see cref="NetworkSession.GamePacketReceived"/>, so a game can send its own traffic over the session's
+	/// transport.
+	/// </summary>
+	public const byte FirstGameChannel = 3;
+
+	/// <summary>
 	/// Hashes the tags in the order of their net indices, so a client whose project has other tags is refused rather
 	/// than having its input events read as other tags.
 	/// </summary>
