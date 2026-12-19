@@ -114,9 +114,9 @@ public sealed class NetworkSession
 	/// <see cref="Protocol.FirstGameChannel"/> and above, in the order it arrived among the session's own.
 	/// </summary>
 	/// <remarks>
-	/// <para>On the server it comes only from a client the session holds, joined or still in its handshake, and counts as
-	/// hearing from it. On a client it comes in any state: the transport orders a channel's reliable packets only with
-	/// each other, so one the server sends as a client joins can arrive before the welcome.</para>
+	/// <para>On the server it comes only from a client the session holds, joined or still in its handshake, and counts
+	/// as hearing from it. On a client it comes in any state: the transport orders a channel's reliable packets only
+	/// with each other, so one the server sends as a client joins can arrive before the welcome.</para>
 	/// <para>A handler that finds a packet makes no sense throws <see cref="MalformedPacketException"/>, and the packet
 	/// is dropped and counted in <see cref="MalformedPackets"/>, and the client's, like the session's own. Without a
 	/// handler, such packets are dropped.</para>

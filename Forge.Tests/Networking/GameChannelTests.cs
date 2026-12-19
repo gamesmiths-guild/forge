@@ -38,7 +38,7 @@ public class GameChannelTests
 		server.Update(0.1);
 
 		received.Select(x => (x.From, x.Channel)).Should().Equal(
-			[(client.LocalPeer, Protocol.FirstGameChannel), (client.LocalPeer, (byte)(Protocol.FirstGameChannel + 4))],
+			[(client.LocalPeer, Protocol.FirstGameChannel), (client.LocalPeer, Protocol.FirstGameChannel + 4)],
 			"the handshake, pings and input stay the session's own");
 		received.Select(x => x.Payload).Should().BeEquivalentTo(
 			[new byte[] { 1, 2, 3 }, [4]],
