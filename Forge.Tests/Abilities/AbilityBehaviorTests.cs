@@ -97,7 +97,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? blockedHandle = Grant(entity, blocked);
 
 		blockerHandle!.TryActivate(out _).Should().BeTrue();
-		blockerHandle!.TryActivate(out _).Should().BeTrue();
+		blockerHandle.TryActivate(out _).Should().BeTrue();
 
 		// While any blocker instance active, blocked ability cannot activate.
 		blockedHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeFalse();
@@ -140,8 +140,8 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, abilityWithOwned);
 
 		handle!.TryActivate(out _).Should().BeTrue();
-		handle!.TryActivate(out _).Should().BeTrue();
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		entity.Tags.AllTags.HasAll(ownedTags).Should().BeTrue();
 
@@ -274,7 +274,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		handle.Should().NotBeNull();
 
 		// Activation returns success (instance created then canceled).
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle!.TryActivate(out _).Should().BeTrue();
 		handle.IsActive.Should().BeFalse();
 		behavior.StartAttempts.Should().Be(1);
 	}
@@ -996,7 +996,8 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		TagContainer? activationOwnedTags = null,
 		AbilityTriggerData? abilityTriggerData = null)
 	{
-		EffectData[] cooldownEffectData = [new EffectData(
+		EffectData[] cooldownEffectData = [
+			new EffectData(
 			$"{name} Cooldown",
 			new DurationData(
 				DurationType.HasDuration,
@@ -1006,8 +1007,9 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 			effectComponents:
 			[
 				new ModifierTagsEffectComponent(
-					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, ["simple.tag"])))
-			])];
+					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, ["simple.tag"]))),
+			]),
+		];
 
 		var costEffectData = new EffectData(
 			$"{name} Cost",
@@ -1018,7 +1020,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						scalableFloatMagnitude: new ScalableFloat(costMagnitude)))
+						scalableFloatMagnitude: new ScalableFloat(costMagnitude))),
 			]);
 
 		return new AbilityData(

@@ -75,7 +75,7 @@ internal static class BenchmarkWorld
 							AttributeCalculationType.CurrentValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 	}
 

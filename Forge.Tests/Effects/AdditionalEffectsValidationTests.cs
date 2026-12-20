@@ -71,7 +71,7 @@ public sealed class AdditionalEffectsValidationTests : IDisposable
 			[
 				new ConditionalEffect(
 					CreateAppliedData(DurationType.Infinite),
-					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd)
+					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
 			]));
 
 		act.Should().Throw<ValidationException>();
@@ -87,7 +87,7 @@ public sealed class AdditionalEffectsValidationTests : IDisposable
 			[
 				new ConditionalEffect(
 					CreateAppliedData(DurationType.Instant),
-					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd)
+					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
 			]));
 
 		act.Should().Throw<ValidationException>();
@@ -116,7 +116,7 @@ public sealed class AdditionalEffectsValidationTests : IDisposable
 			[
 				new ConditionalEffect(
 					CreateAppliedData(durationType),
-					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd)
+					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
 			]));
 
 		act.Should().NotThrow();
@@ -144,7 +144,7 @@ public sealed class AdditionalEffectsValidationTests : IDisposable
 		[
 			new ConditionalEffect(
 				CreateAppliedData(DurationType.Infinite),
-				RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd)
+				RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
 		];
 
 		Action act = () => _ = CreateApplierData(
@@ -168,7 +168,7 @@ public sealed class AdditionalEffectsValidationTests : IDisposable
 				[
 					new ConditionalEffect(
 						CreateAppliedData(DurationType.Instant),
-						Target: EffectApplicationTarget.Source)
+						Target: EffectApplicationTarget.Source),
 				]));
 
 		act.Should().NotThrow();

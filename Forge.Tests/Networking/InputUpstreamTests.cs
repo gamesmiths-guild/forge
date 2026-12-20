@@ -23,11 +23,11 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 			"jump",
 			"dash",
 			"fire",
-			"menu"
+			"menu",
 		],
 		[
 			new InputVector("left", "right", "forward", "back"),
-			new InputVector("look_left", "look_right", "look_up", "look_down")
+			new InputVector("look_left", "look_right", "look_up", "look_down"),
 		]);
 
 	private readonly TagsManager _tagsManager = fixture.TagsManager;

@@ -942,7 +942,9 @@ internal sealed class ActiveEffect
 
 		foreach (KeyValuePair<Tag, float> setByCaller in setByCallers)
 		{
+#pragma warning disable S1244 // Copies of the same value, which match exactly or not at all.
 			if (!Effect.DataTag.TryGetValue(setByCaller.Key, out float value) || !value.Equals(setByCaller.Value))
+#pragma warning restore S1244 // Copies of the same value, which match exactly or not at all.
 			{
 				return false;
 			}

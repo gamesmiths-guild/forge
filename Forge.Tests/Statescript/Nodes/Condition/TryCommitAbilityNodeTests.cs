@@ -249,7 +249,7 @@ public class TryCommitAbilityNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(costMagnitude)))
+						new ScalableFloat(costMagnitude))),
 			]);
 
 		var cooldownEffect = new EffectData(

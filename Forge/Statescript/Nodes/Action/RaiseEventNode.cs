@@ -191,8 +191,8 @@ public class RaiseEventNode : ActionNode
 
 		return inputName != StringKey.Empty
 			&& graphContext.TryResolveObject(inputName, typeof(IForgeEntity), out object? resolved)
-			? resolved as IForgeEntity
-			: null;
+				? resolved as IForgeEntity
+				: null;
 	}
 
 	private float ResolveMagnitude(GraphContext graphContext)
@@ -214,7 +214,7 @@ public class RaiseEventNode : ActionNode
 
 		return inputName != StringKey.Empty
 			&& graphContext.TryResolveObject(inputName, typeof(EventPayloadRaiser), out object? resolved)
-			? resolved as EventPayloadRaiser
-			: null;
+				? resolved as EventPayloadRaiser
+				: null;
 	}
 }

@@ -34,7 +34,9 @@ public abstract class EntityInputResolver(IEntityResolver inputSource) : IProper
 	protected static IEntityResolver AbilityOwner { get; } = new AbilityOwnerResolver();
 
 	/// <inheritdoc/>
+#pragma warning disable SA1202 // Elements should be ordered by access
 	public Variant128 Resolve(GraphContext graphContext)
+#pragma warning restore SA1202 // Elements should be ordered by access
 	{
 		return _inputSource.Resolve(graphContext)?.Input is EntityInput input
 			? ResolveInput(input)

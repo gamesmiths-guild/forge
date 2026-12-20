@@ -21,9 +21,9 @@ public class TagsManagerTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAn
 			"item.consumable.potion.health", "item.consumable.potion.mana", "item.consumable.potion.stamina",
 			"item.consumable.food.apple", "item.consumable.food.bread",
 			"item.equipment.weapon.sword", "item.equipment.weapon.dagger", "item.equipment.weapon.axe",
-			"color.red", "color.green", "color.blue", "color.dark.red", "color.dark.green", "color.dark.blue"
+			"color.red", "color.green", "color.blue", "color.dark.red", "color.dark.green", "color.dark.blue",
 		],
-		[]
+		[],
 	];
 
 	private readonly TagsManager _tagsManagerWithAllTestTags = fixture.TagsManager;

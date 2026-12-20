@@ -22,6 +22,14 @@ internal sealed class Ability
 	internal record struct BehaviorBinding(IAbilityBehavior Behavior, AbilityBehaviorContext Context, long HoldOrder);
 
 	/// <summary>
+	/// A running instance's behavior, with what it was started with and its captured run.
+	/// </summary>
+	/// <param name="Instance">The running instance.</param>
+	/// <param name="Binding">The behavior the instance runs, with its context and when it took hold.</param>
+	/// <param name="State">The behavior's captured run.</param>
+	internal readonly record struct BehaviorSnapshot(AbilityInstance Instance, BehaviorBinding Binding, object? State);
+
+	/// <summary>
 	/// What applying the cost effect would do to one attribute: the net change it produces, and whether every step of
 	/// it lands inside the attribute's bounds.
 	/// </summary>
@@ -1298,12 +1306,4 @@ internal sealed class Ability
 		ActiveEffectHandle?[] CooldownHandles,
 		BehaviorSnapshot[] Behaviors,
 		Action<Ability>? OnAbilityDeactivated);
-
-	/// <summary>
-	/// A running instance's behavior, with what it was started with and its captured run.
-	/// </summary>
-	/// <param name="Instance">The running instance.</param>
-	/// <param name="Binding">The behavior the instance runs, with its context and when it took hold.</param>
-	/// <param name="State">The behavior's captured run.</param>
-	internal readonly record struct BehaviorSnapshot(AbilityInstance Instance, BehaviorBinding Binding, object? State);
 }

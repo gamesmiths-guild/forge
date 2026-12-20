@@ -3,6 +3,41 @@
 namespace Gamesmiths.Forge.Networking.Messages;
 
 /// <summary>
+/// The server refusing a client.
+/// </summary>
+/// <param name="Reason">Why.</param>
+public readonly record struct RefusedMessage(RefusalReason Reason)
+{
+	/// <summary>
+	/// Reads the message, after its <see cref="ControlMessage.Refused"/> byte.
+	/// </summary>
+	/// <param name="reader">Where to read.</param>
+	/// <returns>The message.</returns>
+	/// <exception cref="MalformedPacketException">Thrown when the reason isn't one.</exception>
+	public static RefusedMessage Read(BitReader reader)
+	{
+		byte reason = reader.ReadByte();
+
+		if (reason is < (byte)RefusalReason.ProtocolVersion or > (byte)RefusalReason.BodyPrecision)
+		{
+			throw new MalformedPacketException($"{reason} is not a refusal reason.");
+		}
+
+		return new RefusedMessage((RefusalReason)reason);
+	}
+
+	/// <summary>
+	/// Writes the message, after its <see cref="ControlMessage.Refused"/> byte.
+	/// </summary>
+	/// <param name="writer">Where to write.</param>
+	public void Write(BitWriter writer)
+	{
+		writer.WriteByte((byte)ControlMessage.Refused);
+		writer.WriteByte((byte)Reason);
+	}
+}
+
+/// <summary>
 /// Why the server refused a client.
 /// </summary>
 public enum RefusalReason : byte
@@ -36,39 +71,4 @@ public enum RefusalReason : byte
 	/// The client rounds body states to another precision than the server, so it would read bodies wrong.
 	/// </summary>
 	BodyPrecision = 6,
-}
-
-/// <summary>
-/// The server refusing a client.
-/// </summary>
-/// <param name="Reason">Why.</param>
-public readonly record struct RefusedMessage(RefusalReason Reason)
-{
-	/// <summary>
-	/// Writes the message, after its <see cref="ControlMessage.Refused"/> byte.
-	/// </summary>
-	/// <param name="writer">Where to write.</param>
-	public void Write(BitWriter writer)
-	{
-		writer.WriteByte((byte)ControlMessage.Refused);
-		writer.WriteByte((byte)Reason);
-	}
-
-	/// <summary>
-	/// Reads the message, after its <see cref="ControlMessage.Refused"/> byte.
-	/// </summary>
-	/// <param name="reader">Where to read.</param>
-	/// <returns>The message.</returns>
-	/// <exception cref="MalformedPacketException">Thrown when the reason isn't one.</exception>
-	public static RefusedMessage Read(BitReader reader)
-	{
-		byte reason = reader.ReadByte();
-
-		if (reason is < (byte)RefusalReason.ProtocolVersion or > (byte)RefusalReason.BodyPrecision)
-		{
-			throw new MalformedPacketException($"{reason} is not a refusal reason.");
-		}
-
-		return new RefusedMessage((RefusalReason)reason);
-	}
 }

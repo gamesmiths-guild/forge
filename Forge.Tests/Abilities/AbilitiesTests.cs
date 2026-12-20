@@ -1028,7 +1028,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			effectComponents:
 			[
 				new GrantAbilityEffectComponent([grantAbilityConfig]),
-				new TargetTagRequirementsEffectComponent(applicationTagRequirements: new TagRequirements(IgnoreTags: blockingTags))
+				new TargetTagRequirementsEffectComponent(applicationTagRequirements: new TagRequirements(IgnoreTags: blockingTags)),
 			]);
 
 		var grantAbilityEffect = new Effect(
@@ -1851,7 +1851,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		// With RemoveOnEnd policy, the ability is not inhibited while active.
 		abilityHandle.IsInhibited.Should().BeFalse();
 		abilityHandle.IsActive.Should().BeTrue();
-		abilityHandle2!.IsInhibited.Should().BeFalse();
+		abilityHandle2.IsInhibited.Should().BeFalse();
 		abilityHandle2.IsActive.Should().BeTrue();
 
 		// Inhibit the second granting effect with CancelImmediately policy.
@@ -2044,17 +2044,17 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.TryCommitCooldown();
 		abilityHandle.Cancel();
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.Cooldown);
 
 		entity.EffectsManager.UpdateEffects(2f);
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.Cooldown);
 
 		entity.EffectsManager.UpdateEffects(1f);
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 	}
 
@@ -2084,17 +2084,17 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.TryCommitCooldown();
 		abilityHandle.Cancel();
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.Cooldown);
 
 		entity.EffectsManager.UpdateEffects(2f);
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.Cooldown);
 
 		entity.EffectsManager.UpdateEffects(1f);
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 	}
 
@@ -2141,7 +2141,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.TryCommitCooldown();
 		abilityHandle.Cancel();
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.Cooldown);
 
 		cooldownData = abilityHandle.GetCooldownData()!;
@@ -2160,7 +2160,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		entity.EffectsManager.UpdateEffects(0.5f);
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.Cooldown);
 
 		cooldownData = abilityHandle.GetCooldownData()!;
@@ -2209,7 +2209,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.GetRemainingCooldownTime(simpleTag).Should().Be(0f);
 		abilityHandle.GetRemainingCooldownTime(tag).Should().Be(0f);
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 	}
 
@@ -2241,7 +2241,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.TryCommitCost();
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.InsufficientResources);
 	}
 
@@ -2701,9 +2701,9 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		failureFlags.Should().Be(AbilityActivationFailures.BlockedByTags);
 		blockedAbilityHandle.IsActive.Should().BeFalse();
 
-		blockerAbilityHandle!.Cancel();
+		blockerAbilityHandle.Cancel();
 
-		blockedAbilityHandle!.TryActivate(out failureFlags).Should().BeTrue();
+		blockedAbilityHandle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		blockedAbilityHandle.IsActive.Should().BeTrue();
 	}
@@ -2731,7 +2731,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		handle.IsActive.Should().BeTrue();
 
 		// No retrigger, single instance.
-		handle!.TryActivate(out failureFlags).Should().BeFalse();
+		handle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.PersistentInstanceActive);
 		handle.IsActive.Should().BeTrue();
 
@@ -2762,7 +2762,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		handle.IsActive.Should().BeTrue();
 
 		// Retrigger replaces the running instance.
-		handle!.TryActivate(out AbilityActivationFailures failureFlags2).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags2).Should().BeTrue();
 		failureFlags2.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -2792,11 +2792,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -2826,7 +2826,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -2856,11 +2856,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -3131,7 +3131,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		blockerHandle.IsActive.Should().BeTrue();
 
-		blockerHandle!.TryActivate(out failureFlags).Should().BeTrue();
+		blockerHandle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		blockerHandle.IsActive.Should().BeTrue();
 
@@ -3197,11 +3197,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -3285,7 +3285,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		// Activate twice to simulate two instances.
 		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
-		handle!.TryActivate(out failureFlags).Should().BeTrue();
+		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		// Remove grant; ability should not be removed until all instances end.
@@ -3424,7 +3424,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"TestAttributeSet.Attribute90",
 					operation,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(magnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(magnitude))),
 			]);
 
 		AbilityData abilityData = new("Fireball", costEffectData);
@@ -3441,7 +3441,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		CostData[]? costData = abilityHandle!.GetCostData();
 		costData.Should().ContainSingle();
 		costData![0].Attribute.Should().Be("TestAttributeSet.Attribute90");
-		costData![0].Cost.Should().Be(expectedCost);
+		costData[0].Cost.Should().Be(expectedCost);
 
 		abilityHandle.GetCostForAttribute("TestAttributeSet.Attribute90").Should().Be(expectedCost);
 
@@ -3471,7 +3471,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"TestAttributeSet.Attribute90",
 					operation,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(magnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(magnitude))),
 			]);
 
 		AbilityData abilityData = new("Fireball", costEffectData);
@@ -3506,7 +3506,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"TestAttributeSet.Attribute100",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(200)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(200))),
 			]);
 
 		entity.EffectsManager.ApplyEffect(new Effect(buffEffectData, new EffectOwnership(entity, entity)));
@@ -3521,7 +3521,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"TestAttributeSet.Attribute100",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-150)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-150))),
 			]);
 
 		AbilityData abilityData = new("Fireball", costEffectData);
@@ -3558,7 +3558,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"TestAttributeSet.Attribute90",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10))),
 			]);
 
 		AbilityData abilityData = new("Fireball", costEffectData);
@@ -3598,7 +3598,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"MissingAttributeSet.Mana",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10))),
 			]);
 
 		AbilityData abilityData = new("Fireball", costEffectData);
@@ -3638,7 +3638,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"TestAttributeSet.Attribute90",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-50)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-50))),
 			]);
 
 		AbilityData abilityData = new("Fireball", costEffectData);
@@ -3675,7 +3675,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					"TestAttributeSet.Attribute90",
 					ModifierOperation.PercentBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-0.1f)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-0.1f))),
 			]);
 
 		AbilityData abilityData = new("Fireball", costEffectData);
@@ -3692,7 +3692,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		CostData[]? costData = abilityHandle!.GetCostData();
 		costData.Should().ContainSingle();
 		costData![0].Attribute.Should().Be("TestAttributeSet.Attribute90");
-		costData![0].Cost.Should().Be(-9);
+		costData[0].Cost.Should().Be(-9);
 
 		abilityHandle.GetCostForAttribute("TestAttributeSet.Attribute90").Should().Be(-9);
 
@@ -3743,7 +3743,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.IsActive.Should().BeTrue();
 
 		abilityHandle.Cancel();
-		abilityHandle!.IsActive.Should().BeFalse();
+		abilityHandle.IsActive.Should().BeFalse();
 
 		entity.Events.Raise(in activatingEventData);
 		abilityHandle.IsActive.Should().BeTrue();
@@ -3776,7 +3776,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		CreateAndApplyTagEffect(entity, triggerTagContainer!);
 
-		abilityHandle!.IsActive.Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
 	}
 
 	[Fact]
@@ -3806,11 +3806,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		ActiveEffectHandle? effectHandle = CreateAndApplyTagEffect(entity, triggerTagContainer!);
 
-		abilityHandle!.IsActive.Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
 
 		entity.EffectsManager.RemoveEffect(effectHandle!);
 
-		abilityHandle!.IsActive.Should().BeFalse();
+		abilityHandle.IsActive.Should().BeFalse();
 	}
 
 	[Fact]
@@ -3845,7 +3845,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		};
 
 		// Activate the ability
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle!.TryActivate(out _).Should().BeTrue();
 		abilityHandle.Cancel();
 
 		// Verify the event was fired exactly once, with the canceled flag set.
@@ -3996,7 +3996,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.TryCommitAbility();
 
-		abilityHandle!.TryActivate(out failureFlags).Should().BeFalse();
+		abilityHandle.TryActivate(out failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.InsufficientResources |
 			AbilityActivationFailures.Cooldown);
 	}
@@ -4373,7 +4373,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.EffectsManager.RemoveEffect(tagEffectHandle!);
 
 		// Remove the granting effect (removes the ability)
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 		abilityHandle.IsValid.Should().BeFalse();
 
 		// Add tag again, this should NOT trigger the ability since it's been removed
@@ -4432,7 +4432,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.EffectsManager.RemoveEffect(tagEffectHandle!);
 
 		// Remove the granting effect (removes the ability)
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 		abilityHandle.IsValid.Should().BeFalse();
 
 		// Add tag again, this should NOT trigger the ability since it's been removed
@@ -4484,7 +4484,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		activationCount.Should().Be(1);
 
 		// Remove the granting effect (removes the ability)
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 		abilityHandle.IsValid.Should().BeFalse();
 
 		// Raise event again, this should NOT trigger the ability since it's been removed
@@ -4543,7 +4543,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		activationCount.Should().Be(1);
 
 		// Remove the granting effect (removes the ability)
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 		abilityHandle.IsValid.Should().BeFalse();
 
 		// Raise typed event again, this should NOT trigger the ability since it's been removed
@@ -4701,7 +4701,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				effectComponents:
 				[
 					new ModifierTagsEffectComponent(
-						new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, [cooldownTags[i]])))
+						new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, [cooldownTags[i]]))),
 				]);
 		}
 
@@ -4712,7 +4712,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 				new Modifier(
 					costAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, costAmount))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, costAmount)),
 			]);
 
 		return new(

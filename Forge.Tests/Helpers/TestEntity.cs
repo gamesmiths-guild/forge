@@ -42,7 +42,7 @@ public class TestEntity : IForgeEntity
 			tagsManager,
 			[
 				Tag.RequestTag(tagsManager, "enemy.undead.zombie"),
-				Tag.RequestTag(tagsManager, "color.green")
+				Tag.RequestTag(tagsManager, "color.green"),
 			]);
 
 		EffectsManager = new(this, cuesManager);

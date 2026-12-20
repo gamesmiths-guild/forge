@@ -170,7 +170,7 @@ public class SourceTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 					applicationTagRequirements,
 					removalTagRequirements,
 					ongoingTagRequirements,
-					ownershipEntity)
+					ownershipEntity),
 			]);
 
 		return new Effect(effectData, ownership);

@@ -14,19 +14,6 @@ namespace Gamesmiths.Forge.Networking.Messages;
 public readonly record struct PongMessage(ushort Sequence, long ServerTick, long AckedInputTick, int InputDepth)
 {
 	/// <summary>
-	/// Writes the message, after its <see cref="ControlMessage.Pong"/> byte.
-	/// </summary>
-	/// <param name="writer">Where to write.</param>
-	public void Write(BitWriter writer)
-	{
-		writer.WriteByte((byte)ControlMessage.Pong);
-		writer.WriteUInt16(Sequence);
-		writer.WriteVarInt(ServerTick);
-		writer.WriteVarInt(AckedInputTick);
-		writer.WriteVarUInt((ulong)Math.Clamp(InputDepth, 0, byte.MaxValue));
-	}
-
-	/// <summary>
 	/// Reads the message, after its <see cref="ControlMessage.Pong"/> byte.
 	/// </summary>
 	/// <param name="reader">Where to read.</param>
@@ -38,5 +25,18 @@ public readonly record struct PongMessage(ushort Sequence, long ServerTick, long
 			reader.ReadVarInt(),
 			reader.ReadVarInt(),
 			(int)Math.Min(reader.ReadVarUInt(), byte.MaxValue));
+	}
+
+	/// <summary>
+	/// Writes the message, after its <see cref="ControlMessage.Pong"/> byte.
+	/// </summary>
+	/// <param name="writer">Where to write.</param>
+	public void Write(BitWriter writer)
+	{
+		writer.WriteByte((byte)ControlMessage.Pong);
+		writer.WriteUInt16(Sequence);
+		writer.WriteVarInt(ServerTick);
+		writer.WriteVarInt(AckedInputTick);
+		writer.WriteVarUInt((ulong)Math.Clamp(InputDepth, 0, byte.MaxValue));
 	}
 }

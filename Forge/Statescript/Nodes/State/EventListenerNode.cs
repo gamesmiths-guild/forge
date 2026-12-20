@@ -266,8 +266,8 @@ public class EventListenerNode(bool deactivateOnEvent = false) : StateNode<Event
 		return inputName != StringKey.Empty
 			&& graphContext.TryResolveObject(inputName, typeof(IForgeEntity), out object? resolved)
 			&& resolved is IForgeEntity entity
-			? entity.Events
-			: null;
+				? entity.Events
+				: null;
 	}
 
 	private List<Tag> ResolveEventTags(GraphContext graphContext)
@@ -300,7 +300,7 @@ public class EventListenerNode(bool deactivateOnEvent = false) : StateNode<Event
 
 		return inputName != StringKey.Empty
 			&& graphContext.TryResolveObject(inputName, typeof(EventPayloadWriter), out object? resolved)
-			? resolved as EventPayloadWriter
-			: null;
+				? resolved as EventPayloadWriter
+				: null;
 	}
 }

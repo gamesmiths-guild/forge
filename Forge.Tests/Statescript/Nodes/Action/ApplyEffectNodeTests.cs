@@ -396,7 +396,7 @@ public class ApplyEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(magnitude)))
+						new ScalableFloat(magnitude))),
 			]);
 	}
 

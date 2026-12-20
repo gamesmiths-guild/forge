@@ -245,9 +245,11 @@ public class StateNodeRetriggerTests
 	[Trait("Graph", "Retrigger")]
 	public void Every_state_node_that_can_restart_offers_the_choice_in_its_constructor_and_no_other_does()
 	{
-		string[] mismatched = [.. ConcreteStateNodeTypes()
+		string[] mismatched = [
+			.. ConcreteStateNodeTypes()
 			.Where(x => OverridesRestart(x) != TakesRestartChoice(x))
-			.Select(x => x.FullName!)];
+			.Select(x => x.FullName!),
+		];
 
 		mismatched.Should().BeEmpty(
 			"a node that overrides OnRestart has to let an editor ask for it through a '{0}' constructor parameter, " +
@@ -259,10 +261,12 @@ public class StateNodeRetriggerTests
 	[Trait("Graph", "Retrigger")]
 	public void Every_restart_choice_reaches_the_base_node()
 	{
-		string[] dropped = [.. ConcreteStateNodeTypes()
+		string[] dropped = [
+			.. ConcreteStateNodeTypes()
 			.Where(TakesRestartChoice)
 			.Where(x => !BuildsRestarting(x))
-			.Select(x => x.FullName!)];
+			.Select(x => x.FullName!),
+		];
 
 		dropped.Should().BeEmpty("the choice only works when the node passes it on to the base constructor");
 	}

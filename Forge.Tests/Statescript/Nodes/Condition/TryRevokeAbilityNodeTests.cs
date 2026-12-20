@@ -244,8 +244,8 @@ public class TryRevokeAbilityNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 						abilityData,
 						new ScalableInt(1),
 						AbilityDeactivationPolicy.CancelImmediately,
-						AbilityDeactivationPolicy.CancelImmediately)
-				])
+						AbilityDeactivationPolicy.CancelImmediately),
+				]),
 			]);
 
 		return entity.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(entity, entity)));

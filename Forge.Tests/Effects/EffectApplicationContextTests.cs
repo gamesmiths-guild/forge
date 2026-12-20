@@ -121,7 +121,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculator,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -157,7 +157,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculator,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -193,7 +193,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculator,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -390,7 +390,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 				new ModifierEvaluatedData(
 					attribute,
 					ModifierOperation.FlatBonus,
-					totalDamage)
+					totalDamage),
 			];
 		}
 	}

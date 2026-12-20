@@ -43,7 +43,7 @@ public class EffectInstanceReuseTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 						[
 							new CurveKey(1, 1),
 							new CurveKey(2, 2),
-						]))))
+						])))),
 			],
 			snapshotLevel: false);
 

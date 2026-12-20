@@ -88,7 +88,7 @@ public class EntityTeardownTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 			new DurationData(DurationType.Infinite),
 			effectComponents:
 			[
-				new AdditionalEffectsEffectComponent(onCompletePrematurely: [new ConditionalEffect(aftermath)])
+				new AdditionalEffectsEffectComponent(onCompletePrematurely: [new ConditionalEffect(aftermath)]),
 			]);
 
 		Apply(entity, entity, curse);
@@ -223,7 +223,7 @@ public class EntityTeardownTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
 			]);
 	}
 

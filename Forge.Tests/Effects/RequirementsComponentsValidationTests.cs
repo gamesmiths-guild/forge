@@ -40,7 +40,7 @@ public sealed class RequirementsComponentsValidationTests : IDisposable
 		Action act = () => _ = CreateEffectData(
 		[
 			new AttributeRequirement(HealthAttribute, MaxValue: 50),
-			new AttributeRequirement("VitalAttributeSet.Vitality")
+			new AttributeRequirement("VitalAttributeSet.Vitality"),
 		]);
 
 		act.Should().Throw<ValidationException>();
@@ -96,7 +96,7 @@ public sealed class RequirementsComponentsValidationTests : IDisposable
 			effectComponents:
 			[
 				new AttributeRequirementsEffectComponent(
-					removalRequirements: [new AttributeRequirement(HealthAttribute)])
+					removalRequirements: [new AttributeRequirement(HealthAttribute)]),
 			]);
 
 		Action ongoing = () => _ = new EffectData(
@@ -105,7 +105,7 @@ public sealed class RequirementsComponentsValidationTests : IDisposable
 			effectComponents:
 			[
 				new AttributeRequirementsEffectComponent(
-					ongoingRequirements: [new AttributeRequirement(HealthAttribute)])
+					ongoingRequirements: [new AttributeRequirement(HealthAttribute)]),
 			]);
 
 		removal.Should().Throw<ValidationException>();
@@ -162,7 +162,7 @@ public sealed class RequirementsComponentsValidationTests : IDisposable
 				new SourceTagRequirementsEffectComponent(
 					ongoingTagRequirements: default(TagRequirements)),
 				new AttributeRequirementsEffectComponent(ongoingRequirements: []),
-				new SourceAttributeRequirementsEffectComponent(ongoingRequirements: [])
+				new SourceAttributeRequirementsEffectComponent(ongoingRequirements: []),
 			]);
 
 		act.Should().NotThrow();
@@ -178,7 +178,7 @@ public sealed class RequirementsComponentsValidationTests : IDisposable
 			effectComponents:
 			[
 				new AttributeRequirementsEffectComponent(
-					applicationRequirements: [new AttributeRequirement(HealthAttribute, MaxValue: 25)])
+					applicationRequirements: [new AttributeRequirement(HealthAttribute, MaxValue: 25)]),
 			]);
 
 		act.Should().NotThrow();

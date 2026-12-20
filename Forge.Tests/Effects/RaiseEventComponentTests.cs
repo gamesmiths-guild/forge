@@ -429,7 +429,7 @@ public class RaiseEventComponentTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-6)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-6))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(1), true, PeriodInhibitionRemovedPolicy.NeverReset),
 			effectComponents:
@@ -440,7 +440,7 @@ public class RaiseEventComponentTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 					EffectEventTrigger.Executed,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(tallyTag, false)))
+						setByCallerFloat: new SetByCallerFloat(tallyTag, false))),
 			]);
 
 		target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(target, target)));

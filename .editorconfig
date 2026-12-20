@@ -403,6 +403,10 @@ dotnet_diagnostic.SA1101.severity = none
 # SA1201: Elements should appear in the correct order
 dotnet_diagnostic.SA1201.severity = none
 
+# SA1504: All accessors should be single-line or multi-line
+# Conflicts with IDE0027, which wants a one-line expression-bodied getter beside a multi-line setter.
+dotnet_diagnostic.SA1504.severity = none
+
 # SA1601: Partial elements should be documented
 dotnet_diagnostic.SA1601.severity = none
 
@@ -416,6 +420,14 @@ dotnet_diagnostic.SA1600.severity = none
 dotnet_diagnostic.S1075.severity = none
 
 ### Sonar Analyzer ###
+
+# S125: Sections of code should not be commented out
+# Flags worked formulas in comments, such as "10 + Floor(Sqrt(25.0) * 3.0) = 25.0".
+dotnet_diagnostic.S125.severity = none
+
+# S3267: Loops should be simplified with LINQ expressions
+# LINQ allocates on every call, and these loops run every tick.
+dotnet_diagnostic.S3267.severity = none
 
 # T0004: Internal Stylyng Rule (Use SafeRegex)
 dotnet_diagnostic.T0004.severity = none

@@ -185,7 +185,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			]);
 	}
 
@@ -198,7 +198,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			]);
 	}
 
@@ -213,7 +213,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 	}
@@ -227,7 +227,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			],
 			new StackingData(
 				new ScalableInt(stackLimit),

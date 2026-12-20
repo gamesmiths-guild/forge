@@ -720,7 +720,7 @@ public class EventTests(TagsAndCuesFixture tagsAndCueFixture) : IClassFixture<Ta
 		bool catchAllFired = false;
 
 		catchAll = events.Subscribe(eventTag, _ => catchAllFired = true);
-		events.Subscribe<int>(eventTag, _ => events.Unsubscribe(catchAll!.Value));
+		events.Subscribe<int>(eventTag, _ => events.Unsubscribe(catchAll.Value));
 
 		events.Raise(new EventData<int> { EventTags = eventTag.GetSingleTagContainer()! });
 

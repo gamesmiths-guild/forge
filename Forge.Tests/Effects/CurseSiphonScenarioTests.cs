@@ -162,9 +162,9 @@ public class CurseSiphonScenarioTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 					[
 						new ConditionalEffect(
 							CreateSiphonData(damageDealtTag),
-							Target: EffectApplicationTarget.Source)
+							Target: EffectApplicationTarget.Source),
 					],
-					copyDataFromOriginalEffect: true)
+					copyDataFromOriginalEffect: true),
 			],
 			customExecutions: [new ResistedDamageExecution()]);
 
@@ -189,7 +189,7 @@ public class CurseSiphonScenarioTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(damageDealtTag)))
+						setByCallerFloat: new SetByCallerFloat(damageDealtTag))),
 			]);
 	}
 
@@ -206,7 +206,7 @@ public class CurseSiphonScenarioTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(-DamagePerTick)))
+						new ScalableFloat(-DamagePerTick))),
 			],
 			periodicData: new PeriodicData(
 				new ScalableFloat(1),
@@ -220,9 +220,9 @@ public class CurseSiphonScenarioTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 					[
 						new ConditionalEffect(
 							CreateSiphonData(damageDealtTag),
-							Target: EffectApplicationTarget.Source)
+							Target: EffectApplicationTarget.Source),
 					],
-					copyDataFromOriginalEffect: true)
+					copyDataFromOriginalEffect: true),
 			]);
 	}
 
@@ -255,7 +255,7 @@ public class CurseSiphonScenarioTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new ModifierEvaluatedData(
 					target.Attributes[VictimAttribute],
 					ModifierOperation.FlatBonus,
-					-7)
+					-7),
 			];
 		}
 	}

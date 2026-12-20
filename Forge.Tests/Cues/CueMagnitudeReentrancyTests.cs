@@ -341,7 +341,7 @@ public class CueMagnitudeReentrancyTests(TagsAndCuesFixture tagsAndCuesFixture) 
 			[CreateModifier(CueAttribute, -10)],
 			effectComponents:
 			[
-				new RaiseEventEffectComponent(EventTag().GetSingleTagContainer()!, EffectEventTrigger.Executed)
+				new RaiseEventEffectComponent(EventTag().GetSingleTagContainer()!, EffectEventTrigger.Executed),
 			],
 			cues: [.. new[] { CreateCue(), extraCue }.OfType<CueData>()]);
 

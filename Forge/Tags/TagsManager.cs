@@ -2,7 +2,6 @@
 
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using Gamesmiths.Forge.Core;
 
 namespace Gamesmiths.Forge.Tags;
@@ -93,11 +92,13 @@ public sealed class TagsManager
 	/// <returns>Each tag written at least once with how many times it was, most written first.</returns>
 	public IReadOnlyList<KeyValuePair<Tag, int>> GetNetworkUsage()
 	{
-		return [.. _tagNodeMap
+		return [
+			.. _tagNodeMap
 			.Where(x => x.Value.SentCount > 0)
 			.OrderByDescending(x => x.Value.SentCount)
 			.ThenBy(x => x.Value.NetIndex)
-			.Select(x => new KeyValuePair<Tag, int>(x.Key, x.Value.SentCount))];
+			.Select(x => new KeyValuePair<Tag, int>(x.Key, x.Value.SentCount)),
+		];
 	}
 
 	/// <summary>
@@ -294,10 +295,15 @@ public sealed class TagsManager
 			isValid = false;
 		}
 
-		if (Regex.IsMatch(fixedString, $"[{Regex.Escape(InvalidTagCharacters)}]"))
+		if (fixedString.AsSpan().IndexOfAny(InvalidTagCharacters) >= 0)
 		{
 			errorStringBuilder.AppendLine("Tag key has invalid characters");
-			fixedString = Regex.Replace(fixedString, $"[{Regex.Escape(InvalidTagCharacters)}]", "_");
+
+			foreach (char invalidCharacter in InvalidTagCharacters)
+			{
+				fixedString = fixedString.Replace(invalidCharacter, '_');
+			}
+
 			isValid = false;
 		}
 

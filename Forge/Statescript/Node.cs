@@ -126,7 +126,9 @@ public abstract class Node
 	/// <param name="propertyName">The name of the graph variable or property to bind to.</param>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown if <paramref name="index"/> is out of range.</exception>
 	/// <exception cref="ArgumentException"><paramref name="propertyName"/> is empty or default.</exception>
+#pragma warning disable SA1202 // Elements should be ordered by access
 	public void BindInput(byte index, StringKey propertyName)
+#pragma warning restore SA1202 // Elements should be ordered by access
 	{
 		if (propertyName == StringKey.Empty)
 		{

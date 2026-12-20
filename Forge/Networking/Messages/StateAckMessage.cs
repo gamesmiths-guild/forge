@@ -11,16 +11,6 @@ namespace Gamesmiths.Forge.Networking.Messages;
 public readonly record struct StateAckMessage(uint Latest, uint Mask)
 {
 	/// <summary>
-	/// Writes the message.
-	/// </summary>
-	/// <param name="writer">The writer.</param>
-	public void Write(BitWriter writer)
-	{
-		writer.WriteVarUInt(Latest);
-		writer.WriteUInt32(Mask);
-	}
-
-	/// <summary>
 	/// Reads a message.
 	/// </summary>
 	/// <param name="reader">The reader.</param>
@@ -36,6 +26,16 @@ public readonly record struct StateAckMessage(uint Latest, uint Mask)
 		}
 
 		return new StateAckMessage((uint)latest, reader.ReadUInt32());
+	}
+
+	/// <summary>
+	/// Writes the message.
+	/// </summary>
+	/// <param name="writer">The writer.</param>
+	public void Write(BitWriter writer)
+	{
+		writer.WriteVarUInt(Latest);
+		writer.WriteUInt32(Mask);
 	}
 
 	/// <summary>

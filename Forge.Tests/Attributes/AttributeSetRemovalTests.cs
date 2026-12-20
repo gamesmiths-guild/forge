@@ -212,7 +212,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 							AttributeCalculationType.CurrentValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		// This one is untouched by the change and must stay quiet.
@@ -223,7 +223,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					"TestAttributeSet.Attribute100",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			]);
 
 		ActiveEffectHandle? dependentHandle = entity.EffectsManager.ApplyEffect(
@@ -277,12 +277,12 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					KeptAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			],
 			effectComponents:
 			[
 				new AttributeRequirementsEffectComponent(
-					ongoingRequirements: [new AttributeRequirement(DepartingAttribute, MinValue: 1)])
+					ongoingRequirements: [new AttributeRequirement(DepartingAttribute, MinValue: 1)]),
 			]);
 
 		ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffect(
@@ -323,7 +323,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					DepartingAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10))),
 			],
 			periodicData: new PeriodicData(
 				new ScalableFloat(1),
@@ -331,7 +331,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				PeriodInhibitionRemovedPolicy.NeverReset),
 			effectComponents:
 			[
-				new AttributeAccumulatorEffectComponent(DepartingAttribute, tallyTag, AccumulationPolicy.Losses)
+				new AttributeAccumulatorEffectComponent(DepartingAttribute, tallyTag, AccumulationPolicy.Losses),
 			]);
 
 		ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffect(
@@ -378,7 +378,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					DepartingAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10))),
 			]);
 
 		var abilityData = new AbilityData("Bloodcast", costEffectData);
@@ -435,7 +435,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					KeptAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		entity.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(entity, entity)))
@@ -483,12 +483,12 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					KeptAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			],
 			effectComponents:
 			[
 				new AttributeRequirementsEffectComponent(
-					removalRequirements: [new AttributeRequirement(DepartingAttribute, MinValue: 1)])
+					removalRequirements: [new AttributeRequirement(DepartingAttribute, MinValue: 1)]),
 			]);
 
 		entity.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(entity, entity)))
@@ -531,7 +531,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 							AttributeCalculationType.CurrentValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(source, source)))
@@ -566,13 +566,13 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					KeptAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			],
 			effectComponents:
 			[
 				new SourceAttributeRequirementsEffectComponent(
 					ongoingRequirements: [new AttributeRequirement(DepartingAttribute, MinValue: 1)],
-					ownershipEntity: OwnershipEntity.Source)
+					ownershipEntity: OwnershipEntity.Source),
 			]);
 
 		ActiveEffectHandle? handle = target.EffectsManager.ApplyEffect(
@@ -617,13 +617,13 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					KeptAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			],
 			effectComponents:
 			[
 				new SourceAttributeRequirementsEffectComponent(
 					ongoingRequirements: [new AttributeRequirement(DepartingAttribute, MinValue: 1)],
-					ownershipEntity: OwnershipEntity.Source)
+					ownershipEntity: OwnershipEntity.Source),
 			]);
 
 		ActiveEffectHandle? handle = target.EffectsManager.ApplyEffect(
@@ -707,7 +707,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 							AttributeCalculationType.CurrentValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		ActiveEffectHandle? handle = target.EffectsManager.ApplyEffect(
@@ -750,7 +750,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					DepartingAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10))),
 			]);
 
 		return new Effect(effectData, new EffectOwnership(entity, entity));

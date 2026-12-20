@@ -188,7 +188,7 @@ public class EntitySimulationTests(TagsAndCuesFixture fixture) : IClassFixture<T
 				new Modifier(
 					Attribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		return new Effect(effectData, new EffectOwnership(entity, entity));

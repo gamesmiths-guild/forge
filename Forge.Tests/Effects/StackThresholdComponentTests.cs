@@ -183,7 +183,7 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 			2,
 			[
 				new ConditionalEffect(CreateTaggedData("color.dark.red")),
-				new ConditionalEffect(CreateTaggedData("color.red"))
+				new ConditionalEffect(CreateTaggedData("color.red")),
 			]);
 
 		ApplyStack(target, bleedData);
@@ -208,7 +208,7 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 				new ConditionalEffect(
 					CreateTaggedData("color.dark.red"),
 					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
-				new ConditionalEffect(CreateTaggedData("color.red"))
+				new ConditionalEffect(CreateTaggedData("color.red")),
 			]);
 
 		ApplyStack(target, bleedData);
@@ -237,7 +237,7 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 				new ConditionalEffect(
 					CreateTaggedData("color.dark.red"),
 					new TagRequirements(RequiredTags: Container("color.red"))),
-				new ConditionalEffect(CreateTaggedData("color.red"))
+				new ConditionalEffect(CreateTaggedData("color.red")),
 			]);
 
 		ApplyStack(target, bleedData);
@@ -289,7 +289,7 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 				new ConditionalEffect(
 					CreateStackableHemorrhageData(),
 					RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd,
-					StacksToRemove: 1)
+					StacksToRemove: 1),
 			]);
 
 		var bleedData = new EffectData(
@@ -411,7 +411,7 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 					hemorrhageData ?? CreateHemorrhageData(),
 					sourceRequirements,
 					policy,
-					Target: target)
+					Target: target),
 			],
 			copyDataFromOriginalEffect);
 
@@ -452,7 +452,7 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 			effectComponents:
 			[
 				new ModifierTagsEffectComponent(
-					new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "color.dark.red")]))
+					new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "color.dark.red")])),
 			]);
 	}
 
@@ -464,7 +464,7 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 			effectComponents:
 			[
 				new ModifierTagsEffectComponent(
-					new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "color.dark.red")]))
+					new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "color.dark.red")])),
 			]);
 	}
 
@@ -479,12 +479,12 @@ public class StackThresholdComponentTests(TagsAndCuesFixture tagsAndCuesFixture)
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(payloadTag)))
+						setByCallerFloat: new SetByCallerFloat(payloadTag))),
 			],
 			effectComponents:
 			[
 				new ModifierTagsEffectComponent(
-					new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "color.dark.red")]))
+					new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "color.dark.red")])),
 			]);
 	}
 

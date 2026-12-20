@@ -63,7 +63,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculatorClass,
 							new ScalableFloat(coefficient),
 							new ScalableFloat(preMultiplyAdditiveValue),
-							new ScalableFloat(postMultiplyAdditiveValue))))
+							new ScalableFloat(postMultiplyAdditiveValue)))),
 			]);
 
 		var effect = new Effect(
@@ -125,7 +125,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 									new CurveKey(6, 3),
 									new CurveKey(8, 2),
 									new CurveKey(11, 1),
-								]))))
+								])))),
 			]);
 
 		var effect = new Effect(
@@ -284,7 +284,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculatorClass,
 							new ScalableFloat(coefficient),
 							new ScalableFloat(preMultiplyAdditiveValue),
-							new ScalableFloat(postMultiplyAdditiveValue))))
+							new ScalableFloat(postMultiplyAdditiveValue)))),
 			]);
 
 		var effectData2 = new EffectData(
@@ -296,7 +296,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(effect2Magnitude)))
+						new ScalableFloat(effect2Magnitude))),
 			]);
 
 		var effect = new Effect(
@@ -340,7 +340,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Instant),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -381,7 +381,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 				new Modifier(
 					"TestAttributeSet.Attribute5",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(4)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(4))),
 			]);
 
 		weapon.EffectsManager.ApplyEffect(
@@ -406,7 +406,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculatorClass,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, weapon));
@@ -435,7 +435,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Instant),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -467,7 +467,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Infinite),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var backingAttributeEffectData = new EffectData(
@@ -479,7 +479,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(1)))
+						new ScalableFloat(1))),
 			]);
 
 		var effect = new Effect(
@@ -521,7 +521,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Infinite),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effectData2 = new EffectData(
@@ -533,7 +533,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(1)))
+						new ScalableFloat(1))),
 			]);
 
 		var effectData3 = new EffectData(
@@ -545,7 +545,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 						ModifierOperation.FlatBonus,
 						new ModifierMagnitude(
 							MagnitudeCalculationType.ScalableFloat,
-							new ScalableFloat(2)))
+							new ScalableFloat(2))),
 			]);
 
 		var effect = new Effect(
@@ -607,7 +607,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Instant),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -637,7 +637,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Instant),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -673,7 +673,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Instant),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -714,7 +714,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			],
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -780,7 +780,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			],
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -821,7 +821,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculatorClass,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		var effect = new Effect(
@@ -846,7 +846,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			new DurationData(DurationType.Instant),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -926,7 +926,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
 						new ScalableFloat(15)),
-					1)
+					1),
 			]);
 
 		var buffEffect = new Effect(buffEffectData, new EffectOwnership(owner, owner));
@@ -944,7 +944,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculatorClass,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -981,7 +981,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 							customCalculatorClass,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			],
 			snapshotLevel: false);
 
@@ -994,7 +994,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(1)))
+						new ScalableFloat(1))),
 			]);
 
 		var effect = new Effect(
@@ -1034,7 +1034,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			snapshotLevel: false,
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effectData2 = new EffectData(
@@ -1046,7 +1046,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(1)))
+						new ScalableFloat(1))),
 			]);
 
 		var effectData3 = new EffectData(
@@ -1058,7 +1058,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 						ModifierOperation.FlatBonus,
 						new ModifierMagnitude(
 							MagnitudeCalculationType.ScalableFloat,
-							new ScalableFloat(2)))
+							new ScalableFloat(2))),
 			]);
 
 		var effect = new Effect(
@@ -1129,7 +1129,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			periodicData: new PeriodicData(new ScalableFloat(1f), true, PeriodInhibitionRemovedPolicy.NeverReset),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -1184,12 +1184,12 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(5)))
+						new ScalableFloat(5))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(1f), true, PeriodInhibitionRemovedPolicy.NeverReset),
 			customExecutions:
 			[
-				customCalculatorClass
+				customCalculatorClass,
 			]);
 
 		var effect = new Effect(
@@ -1247,7 +1247,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			periodicData: new PeriodicData(new ScalableFloat(1f), true, PeriodInhibitionRemovedPolicy.NeverReset),
 			customExecutions:
 			[
-				eventFiringExecution
+				eventFiringExecution,
 			]);
 
 		var effect = new Effect(
@@ -1320,7 +1320,7 @@ public class CustomCalculatorsEffectsTests(TagsAndCuesFixture tagsAndCuesFixture
 			periodicData: new PeriodicData(new ScalableFloat(1f), false, PeriodInhibitionRemovedPolicy.NeverReset),
 			customExecutions:
 			[
-				eventFiringExecution
+				eventFiringExecution,
 			]);
 
 		var effect = new Effect(

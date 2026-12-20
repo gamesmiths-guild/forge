@@ -80,7 +80,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 
 		ConditionalEffect[] onApplication =
 		[
-			Conditional("color.red", new TagRequirements(RequiredTags: MakeContainer("enemy.beast.wolf")))
+			Conditional("color.red", new TagRequirements(RequiredTags: MakeContainer("enemy.beast.wolf"))),
 		];
 
 		ApplyFrom(target, plainAttacker, CreateApplierData(onApplication));
@@ -100,7 +100,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 		Apply(target, CreateApplierData(
 		[
 			Conditional("color.red", new TagRequirements(RequiredTags: MakeContainer("color.green"))),
-			Conditional("color.blue", new TagRequirements(IgnoreTags: MakeContainer("color.green")))
+			Conditional("color.blue", new TagRequirements(IgnoreTags: MakeContainer("color.green"))),
 		]));
 
 		HasEffect(target, "color.red").Should().BeTrue();
@@ -358,7 +358,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 
 		ConditionalEffect[] onCompleteAlways =
 		[
-			Conditional("color.red", new TagRequirements(RequiredTags: MakeContainer("enemy.beast.wolf")))
+			Conditional("color.red", new TagRequirements(RequiredTags: MakeContainer("enemy.beast.wolf"))),
 		];
 
 		ActiveEffectHandle plain = ApplyFrom(
@@ -395,7 +395,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 					Conditional(
 						"color.red",
 						applicationTarget: EffectApplicationTarget.Source,
-						setByCallerTag: magnitudeTag)
+						setByCallerTag: magnitudeTag),
 				],
 				copyDataFromOriginalEffect: true),
 			new EffectOwnership(caster, caster));
@@ -447,7 +447,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 		ActiveEffectHandle applier = Apply(target, CreateApplierData(
 		[
 			Conditional("color.red", removalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
-			Conditional("color.blue")
+			Conditional("color.blue"),
 		]))!;
 
 		HasEffect(target, "color.red").Should().BeTrue();
@@ -493,7 +493,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 			new ConditionalEffect(
 				stackableData,
 				RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd,
-				StacksToRemove: 2)
+				StacksToRemove: 2),
 		]))!;
 
 		// The applier's own application stacked onto what was already there.
@@ -517,7 +517,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 			Conditional(
 				"color.red",
 				removalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd,
-				applicationTarget: EffectApplicationTarget.Source)
+				applicationTarget: EffectApplicationTarget.Source),
 		]))!;
 
 		HasEffect(attacker, "color.red").Should().BeTrue();
@@ -537,7 +537,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 
 		ActiveEffectHandle applier = Apply(target, CreateApplierData(
 		[
-			new ConditionalEffect(appliedData, RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd)
+			new ConditionalEffect(appliedData, RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
 		]))!;
 
 		// The same effect, from somewhere else entirely.
@@ -612,7 +612,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(setByCallerTag.Value)))
+						setByCallerFloat: new SetByCallerFloat(setByCallerTag.Value))),
 			];
 		}
 
@@ -624,7 +624,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 			new Modifier(
 				TargetAttribute,
 				ModifierOperation.FlatBonus,
-				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5, scalingCurve)))
+				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5, scalingCurve))),
 		];
 	}
 
@@ -657,7 +657,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 					onCompleteAlways,
 					onCompleteNormal,
 					onCompletePrematurely,
-					copyDataFromOriginalEffect)
+					copyDataFromOriginalEffect),
 			]);
 	}
 

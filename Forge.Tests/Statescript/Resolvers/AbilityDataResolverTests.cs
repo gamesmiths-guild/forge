@@ -163,7 +163,7 @@ public class AbilityDataResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					CostAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5))),
 			]);
 
 		var cooldownEffect = new EffectData(

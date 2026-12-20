@@ -263,8 +263,8 @@ public sealed class ReplicationServer
 	{
 		return graphContext.TryGetActivationContext(out AbilityBehaviorContext? context)
 			&& context.Owner.Abilities.TracksPrediction
-			? _spawnKeys.Next(context, node)
-			: null;
+				? _spawnKeys.Next(context, node)
+				: null;
 	}
 
 	/// <summary>
@@ -451,8 +451,8 @@ public sealed class ReplicationServer
 
 		int contextCodec = activeEffect.EffectEvaluatedData.ApplicationContext is EffectApplicationContext context
 			&& _contextCodecs.TryGetValue(context.GetType(), out int codec)
-			? codec
-			: -1;
+				? codec
+				: -1;
 
 		return new ReplicatedEffect(instance, activeEffect, assetIndex, visibility, contextCodec);
 	}

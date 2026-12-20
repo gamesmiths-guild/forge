@@ -53,7 +53,7 @@ public class AttributeRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 				new AttributeRequirement(
 					HealthAttribute,
 					MaxValue: 50,
-					ThresholdType: AttributeThresholdType.PercentOfMax)
+					ThresholdType: AttributeThresholdType.PercentOfMax),
 			]);
 
 		entity.EffectsManager.ApplyEffect(gatedEffect).Should().BeNull();
@@ -89,7 +89,7 @@ public class AttributeRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 			applicationRequirements:
 			[
 				new AttributeRequirement(HealthAttribute, MaxValue: 50),
-				new AttributeRequirement("VitalAttributeSet.Vitality", MinValue: 10)
+				new AttributeRequirement("VitalAttributeSet.Vitality", MinValue: 10),
 			]);
 
 		ChangeHealth(entity, -60);
@@ -192,7 +192,7 @@ public class AttributeRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 				new Modifier(
 					attribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount))),
 			]);
 
 		entity.EffectsManager.ApplyEffect(
@@ -219,7 +219,7 @@ public class AttributeRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 				new AttributeRequirementsEffectComponent(
 					applicationRequirements,
 					removalRequirements,
-					ongoingRequirements)
+					ongoingRequirements),
 			]);
 
 		return new Effect(effectData, new EffectOwnership(entity, entity));

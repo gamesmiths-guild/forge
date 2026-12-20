@@ -44,7 +44,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(effectMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(effectMagnitude))),
 			]);
 
 		var effect = new Effect(
@@ -92,7 +92,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(coefficient),
 							new ScalableFloat(preMultiplyAdditiveValue),
-							new ScalableFloat(postMultiplyAdditiveValue))))
+							new ScalableFloat(postMultiplyAdditiveValue)))),
 			]);
 
 		var effect = new Effect(
@@ -133,7 +133,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		// The character owns the effect, the weapon is what caused it.
@@ -170,7 +170,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.CurrentValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 
 		var enchantmentData = new EffectData(
@@ -180,7 +180,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"TestAttributeSet.Attribute3",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			]);
 
 		target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(owner, weapon)));
@@ -222,7 +222,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(2))))
+							new ScalableFloat(2)))),
 			]);
 
 		// No sourcing object at all.
@@ -274,8 +274,8 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 								[
 									new CurveKey(6, 4),
 									new CurveKey(8, 3),
-									new CurveKey(14, 1)
-								]))))
+									new CurveKey(14, 1),
+								])))),
 			]);
 
 		var effect = new Effect(
@@ -304,7 +304,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
 						new ScalableFloat(-0.8f)),
-					1)
+					1),
 			]);
 
 		var effect = new Effect(
@@ -324,7 +324,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.Override,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(100)))
+						new ScalableFloat(100))),
 			]);
 
 		var effect2 = new Effect(
@@ -367,7 +367,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(firstEffectFlatMagnitude)))
+						new ScalableFloat(firstEffectFlatMagnitude))),
 			]);
 
 		var effect = new Effect(
@@ -387,7 +387,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.PercentBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(secondEffectPercentMagnitude)))
+						new ScalableFloat(secondEffectPercentMagnitude))),
 			]);
 
 		var effect2 = new Effect(
@@ -407,7 +407,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.PercentBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(thirdEffectPercentMagnitude)))
+						new ScalableFloat(thirdEffectPercentMagnitude))),
 			]);
 
 		var effect3 = new Effect(
@@ -427,7 +427,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.Override,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(fourthEffectOverrideMagnitude)))
+						new ScalableFloat(fourthEffectOverrideMagnitude))),
 			]);
 
 		var effect4 = new Effect(
@@ -471,7 +471,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							[
 								new CurveKey(1, modifierLevel1Multiplier),
 								new CurveKey(2, modifierLevel2Multiplier),
-							]))))
+							])))),
 			]);
 
 		var effect = new Effect(
@@ -517,7 +517,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(flatMagnitude)))
+						new ScalableFloat(flatMagnitude))),
 			]);
 
 		var overrideEffectData = new EffectData(
@@ -529,7 +529,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.Override,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(overrideMagnitude)))
+						new ScalableFloat(overrideMagnitude))),
 			]);
 
 		var effect1 = new Effect(
@@ -693,7 +693,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 						new ModifierMagnitude(
 							MagnitudeCalculationType.ScalableFloat,
 							new ScalableFloat(overrideMagnitude)),
-						channel)
+						channel),
 				]);
 		}
 	}
@@ -731,7 +731,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							[
 								new CurveKey(1, modifierLevel1Multiplier),
 								new CurveKey(2, modifierLevel2Multiplier),
-							]))))
+							])))),
 			],
 			snapshotLevel: false);
 
@@ -787,7 +787,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							[
 								new CurveKey(1, modifierLevel1Multiplier),
 								new CurveKey(2, modifierLevel2Multiplier),
-							]))))
+							])))),
 			],
 			periodicData: new PeriodicData(
 				new ScalableFloat(periodicBaseValue, new Curve(
@@ -844,7 +844,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(1)))
+						new ScalableFloat(1))),
 			],
 			periodicData: new PeriodicData(
 				new ScalableFloat(periodicBaseValue, new Curve(
@@ -897,7 +897,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(modifierBaseMagnitude)))
+						new ScalableFloat(modifierBaseMagnitude))),
 			]);
 
 		var effect = new Effect(
@@ -987,7 +987,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(firstEffectModifierBaseMagnitude)))
+						new ScalableFloat(firstEffectModifierBaseMagnitude))),
 			]);
 
 		var effect = new Effect(
@@ -1007,7 +1007,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.PercentBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(secondEffectModifierBaseMagnitude)))
+						new ScalableFloat(secondEffectModifierBaseMagnitude))),
 			]);
 
 		var effect2 = new Effect(
@@ -1027,7 +1027,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.PercentBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(thirdEffectModifierBaseMagnitude)))
+						new ScalableFloat(thirdEffectModifierBaseMagnitude))),
 			]);
 
 		var effect3 = new Effect(
@@ -1153,7 +1153,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
 						new ScalableFloat(thirdModifierBaseMagnitude)),
-					thirdChannel)
+					thirdChannel),
 			]);
 
 		var effect = new Effect(
@@ -1195,7 +1195,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
 			]);
 
 		var effect = new Effect(
@@ -1250,7 +1250,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 
@@ -1300,7 +1300,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 
@@ -1483,7 +1483,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(coefficient),
 							new ScalableFloat(preMultiplyAdditiveValue),
-							new ScalableFloat(postMultiplyAdditiveValue))))
+							new ScalableFloat(postMultiplyAdditiveValue)))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 
@@ -1508,7 +1508,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(ownerBonusEffectMagnitude)))
+						new ScalableFloat(ownerBonusEffectMagnitude))),
 			]);
 
 		var effect2 = new Effect(
@@ -1650,7 +1650,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(coefficient),
 							new ScalableFloat(preMultiplyAdditiveValue),
-							new ScalableFloat(postMultiplyAdditiveValue))))
+							new ScalableFloat(postMultiplyAdditiveValue)))),
 			]);
 
 		var effect = new Effect(
@@ -1670,7 +1670,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(ownerBonusEffectMagnitude)))
+						new ScalableFloat(ownerBonusEffectMagnitude))),
 			]);
 
 		var effect2 = new Effect(
@@ -1722,7 +1722,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 
@@ -1914,7 +1914,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
 			],
 			new StackingData(
 				new ScalableInt(stackLimit),
@@ -2162,8 +2162,8 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							[
 								new CurveKey(1, modifierLevelMultipliers[0]),
 								new CurveKey(2, modifierLevelMultipliers[1]),
-								new CurveKey(3, modifierLevelMultipliers[2])
-							]))))
+								new CurveKey(3, modifierLevelMultipliers[2]),
+							])))),
 			],
 			new StackingData(
 				new ScalableInt(stackLimit),
@@ -2412,7 +2412,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(backingAttributeMagnitudeChange)))
+						new ScalableFloat(backingAttributeMagnitudeChange))),
 			]);
 
 		var levelUpEffect = new Effect(
@@ -2439,7 +2439,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							attributeCalculationType,
 							new ScalableFloat(attributeBasedFloatFormulaParameters[0]),
 							new ScalableFloat(attributeBasedFloatFormulaParameters[1]),
-							new ScalableFloat(attributeBasedFloatFormulaParameters[2]))))
+							new ScalableFloat(attributeBasedFloatFormulaParameters[2])))),
 			],
 			new StackingData(
 				new ScalableInt(stackLimit),
@@ -2950,7 +2950,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(modifierMagnitude)))
+						new ScalableFloat(modifierMagnitude))),
 			],
 			new StackingData(
 				new ScalableInt(stackLimit),
@@ -3187,7 +3187,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(modifierMagnitude)))
+						new ScalableFloat(modifierMagnitude))),
 			],
 			new StackingData(
 				new ScalableInt(stackLimit),
@@ -3306,7 +3306,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(effectMagnitude)))
+						new ScalableFloat(effectMagnitude))),
 			]);
 
 		var effect = new Effect(
@@ -3374,7 +3374,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(setByCallerTag)))
+						setByCallerFloat: new SetByCallerFloat(setByCallerTag))),
 			]);
 
 		var effect = new Effect(
@@ -3403,7 +3403,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		var effect = new Effect(
@@ -3473,7 +3473,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -3511,7 +3511,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -3553,7 +3553,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -3594,7 +3594,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -3606,7 +3606,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					new Modifier(
 						"TestAttributeSet.Attribute5",
 						ModifierOperation.FlatBonus,
-						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 				]);
 
 		var buffEffect = new Effect(buffEffectData, new EffectOwnership(owner, owner));
@@ -3654,7 +3654,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
@@ -3666,7 +3666,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					new Modifier(
 						"TestAttributeSet.Attribute5",
 						ModifierOperation.FlatBonus,
-						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-3)))
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-3))),
 				]);
 
 		var debuffEffect = new Effect(buffEffectData, new EffectOwnership(owner, owner));
@@ -3701,7 +3701,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(setByCallerTag, false)))
+						setByCallerFloat: new SetByCallerFloat(setByCallerTag, false))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(1f), true, PeriodInhibitionRemovedPolicy.NeverReset),
 			snapshotLevel: false);
@@ -3746,7 +3746,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			],
 			snapshotLevel: false);
 
@@ -3767,7 +3767,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(2)))
+						new ScalableFloat(2))),
 			]);
 
 		var effect2 = new Effect(
@@ -3821,7 +3821,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			],
 			snapshotLevel: false);
 
@@ -3842,7 +3842,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(2)))
+						new ScalableFloat(2))),
 			]);
 
 		var effect2 = new Effect(
@@ -3880,7 +3880,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(setByCallerTag, true)))
+						setByCallerFloat: new SetByCallerFloat(setByCallerTag, true))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(1f), true, PeriodInhibitionRemovedPolicy.NeverReset),
 			snapshotLevel: false);
@@ -3919,7 +3919,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"VitalAttributeSet.Vitality",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5))),
 			]);
 
 		var effect = new Effect(
@@ -3956,7 +3956,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					"VitalAttributeSet.Vitality",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-8)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-8))),
 			]);
 
 		var effect = new Effect(
@@ -4006,7 +4006,7 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					attribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(value)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(value))),
 			]);
 
 		entity.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(entity, entity)));

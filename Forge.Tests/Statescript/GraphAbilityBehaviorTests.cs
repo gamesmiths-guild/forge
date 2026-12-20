@@ -536,7 +536,8 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		string name,
 		Func<IAbilityBehavior> behaviorFactory)
 	{
-		EffectData[] cooldownEffectData = [new EffectData(
+		EffectData[] cooldownEffectData = [
+			new EffectData(
 			$"{name} Cooldown",
 			new DurationData(
 				DurationType.HasDuration,
@@ -546,8 +547,9 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 			effectComponents:
 			[
 				new ModifierTagsEffectComponent(
-					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, ["simple.tag"])))
-			])];
+					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, ["simple.tag"]))),
+			]),
+		];
 
 		var costEffectData = new EffectData(
 			$"{name} Cost",
@@ -558,7 +560,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						scalableFloatMagnitude: new ScalableFloat(-1f)))
+						scalableFloatMagnitude: new ScalableFloat(-1f))),
 			]);
 
 		return new AbilityData(

@@ -229,7 +229,7 @@ public class ModifierAggregationTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 						new ModifierMagnitude(
 							MagnitudeCalculationType.ScalableFloat,
 							new ScalableFloat(10, new Curve([new CurveKey(1, 1), new CurveKey(2, 3)]))),
-						AggregationMode: AggregationMode.Max)
+						AggregationMode: AggregationMode.Max),
 				],
 				snapshotLevel: false),
 			CreateOwnership());
@@ -335,7 +335,7 @@ public class ModifierAggregationTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 					operation,
 					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(magnitude)),
 					channel,
-					aggregationMode)
+					aggregationMode),
 			]);
 	}
 

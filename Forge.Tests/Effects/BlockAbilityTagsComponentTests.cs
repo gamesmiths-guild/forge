@@ -211,7 +211,7 @@ public class BlockAbilityTagsComponentTests(TagsAndCuesFixture tagsAndCuesFixtur
 			[
 				new BlockAbilityTagsEffectComponent(TagsOf(blockedTagKeys)),
 				new TargetTagRequirementsEffectComponent(
-					ongoingTagRequirements: new TagRequirements(IgnoreTags: inhibitOnTags))
+					ongoingTagRequirements: new TagRequirements(IgnoreTags: inhibitOnTags)),
 			]);
 
 		return new Effect(effectData, new EffectOwnership(entity, entity));

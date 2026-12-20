@@ -100,7 +100,7 @@ public class EntityTagsEventTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 			effectComponents:
 			[
 				new ModifierTagsEffectComponent(
-					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, tagKeys)))
+					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, tagKeys))),
 			]);
 
 		return target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(target, target)));

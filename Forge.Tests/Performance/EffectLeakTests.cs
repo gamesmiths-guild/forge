@@ -290,7 +290,7 @@ public class EffectLeakTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAnd
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(1, new Curve([new CurveKey(1, 1), new CurveKey(2, 2)]))))
+						new ScalableFloat(1, new Curve([new CurveKey(1, 1), new CurveKey(2, 2)])))),
 			],
 			snapshotLevel: false);
 	}
@@ -314,7 +314,7 @@ public class EffectLeakTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAnd
 							AttributeCalculationType.CurrentValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			]);
 	}
 

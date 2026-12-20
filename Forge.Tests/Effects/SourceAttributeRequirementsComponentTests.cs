@@ -183,7 +183,7 @@ public class SourceAttributeRequirementsComponentTests(TagsAndCuesFixture tagsAn
 				new Modifier(
 					HealthAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount))),
 			]);
 
 		entity.EffectsManager.ApplyEffect(
@@ -206,7 +206,7 @@ public class SourceAttributeRequirementsComponentTests(TagsAndCuesFixture tagsAn
 					applicationRequirements,
 					removalRequirements,
 					ongoingRequirements,
-					ownershipEntity)
+					ownershipEntity),
 			]);
 
 		return new Effect(effectData, ownership);

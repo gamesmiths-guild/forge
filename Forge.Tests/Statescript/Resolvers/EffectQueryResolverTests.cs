@@ -238,7 +238,7 @@ public class EffectQueryResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			],
 			effectComponents: components,
 			effectTags: effectTagKeys is null ? null : MakeContainer(effectTagKeys));

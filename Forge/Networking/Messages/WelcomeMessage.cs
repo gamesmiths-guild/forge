@@ -11,18 +11,6 @@ namespace Gamesmiths.Forge.Networking.Messages;
 public readonly record struct WelcomeMessage(int TickRate, long ServerTick, ulong SessionSeed)
 {
 	/// <summary>
-	/// Writes the message, after its <see cref="ControlMessage.Welcome"/> byte.
-	/// </summary>
-	/// <param name="writer">Where to write.</param>
-	public void Write(BitWriter writer)
-	{
-		writer.WriteByte((byte)ControlMessage.Welcome);
-		writer.WriteVarUInt((ulong)TickRate);
-		writer.WriteVarInt(ServerTick);
-		writer.WriteUInt64(SessionSeed);
-	}
-
-	/// <summary>
 	/// Reads the message, after its <see cref="ControlMessage.Welcome"/> byte.
 	/// </summary>
 	/// <param name="reader">Where to read.</param>
@@ -38,5 +26,17 @@ public readonly record struct WelcomeMessage(int TickRate, long ServerTick, ulon
 		}
 
 		return new WelcomeMessage((int)tickRate, reader.ReadVarInt(), reader.ReadUInt64());
+	}
+
+	/// <summary>
+	/// Writes the message, after its <see cref="ControlMessage.Welcome"/> byte.
+	/// </summary>
+	/// <param name="writer">Where to write.</param>
+	public void Write(BitWriter writer)
+	{
+		writer.WriteByte((byte)ControlMessage.Welcome);
+		writer.WriteVarUInt((ulong)TickRate);
+		writer.WriteVarInt(ServerTick);
+		writer.WriteUInt64(SessionSeed);
 	}
 }

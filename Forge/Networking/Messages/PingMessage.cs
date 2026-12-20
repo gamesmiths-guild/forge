@@ -9,16 +9,6 @@ namespace Gamesmiths.Forge.Networking.Messages;
 public readonly record struct PingMessage(ushort Sequence)
 {
 	/// <summary>
-	/// Writes the message, after its <see cref="ControlMessage.Ping"/> byte.
-	/// </summary>
-	/// <param name="writer">Where to write.</param>
-	public void Write(BitWriter writer)
-	{
-		writer.WriteByte((byte)ControlMessage.Ping);
-		writer.WriteUInt16(Sequence);
-	}
-
-	/// <summary>
 	/// Reads the message, after its <see cref="ControlMessage.Ping"/> byte.
 	/// </summary>
 	/// <param name="reader">Where to read.</param>
@@ -26,5 +16,15 @@ public readonly record struct PingMessage(ushort Sequence)
 	public static PingMessage Read(BitReader reader)
 	{
 		return new PingMessage(reader.ReadUInt16());
+	}
+
+	/// <summary>
+	/// Writes the message, after its <see cref="ControlMessage.Ping"/> byte.
+	/// </summary>
+	/// <param name="writer">Where to write.</param>
+	public void Write(BitWriter writer)
+	{
+		writer.WriteByte((byte)ControlMessage.Ping);
+		writer.WriteUInt16(Sequence);
 	}
 }

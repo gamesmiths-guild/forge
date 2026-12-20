@@ -18,7 +18,9 @@ public sealed class SystemRandom : IRandom
 	/// </summary>
 	public SystemRandom()
 	{
+#pragma warning disable S2245 // Gameplay randomness, which must be reproducible from a seed rather than secure.
 		_random = new Random();
+#pragma warning restore S2245 // Gameplay randomness, which must be reproducible from a seed rather than secure.
 	}
 
 	/// <summary>
@@ -27,7 +29,9 @@ public sealed class SystemRandom : IRandom
 	/// <param name="seed">The seed for the random sequence.</param>
 	public SystemRandom(int seed)
 	{
+#pragma warning disable S2245 // Gameplay randomness, which must be reproducible from a seed rather than secure.
 		_random = new Random(seed);
+#pragma warning restore S2245 // Gameplay randomness, which must be reproducible from a seed rather than secure.
 	}
 
 	/// <inheritdoc/>

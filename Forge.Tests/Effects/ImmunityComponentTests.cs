@@ -242,7 +242,7 @@ public class ImmunityComponentTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 			new Modifier(
 				TargetAttribute,
 				ModifierOperation.FlatBonus,
-				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 		];
 	}
 
@@ -256,14 +256,17 @@ public class ImmunityComponentTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 		TagContainer? inhibitingTags = null,
 		float duration = 0f)
 	{
-		IEffectComponent[] components = inhibitingTags is null
-			? [new ImmunityEffectComponent(queries)]
-			:
+		IEffectComponent[] components = [new ImmunityEffectComponent(queries)];
+
+		if (inhibitingTags is not null)
+		{
+			components =
 			[
-				new ImmunityEffectComponent(queries),
+				.. components,
 				new TargetTagRequirementsEffectComponent(
-					ongoingTagRequirements: new TagRequirements(IgnoreTags: inhibitingTags))
+					ongoingTagRequirements: new TagRequirements(IgnoreTags: inhibitingTags)),
 			];
+		}
 
 		DurationData durationData = duration > 0f
 			? new DurationData(

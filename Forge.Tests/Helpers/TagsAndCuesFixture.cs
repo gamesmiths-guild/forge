@@ -46,7 +46,7 @@ public class TagsAndCuesFixture
 			"color.dark.blue",
 			"test.cue1",
 			"test.cue2",
-			"test.cue3"
+			"test.cue3",
 		]);
 
 		CuesManager = new CuesManager();

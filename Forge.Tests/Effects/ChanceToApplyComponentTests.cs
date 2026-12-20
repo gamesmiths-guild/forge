@@ -40,11 +40,13 @@ public class ChanceToApplyComponentTests(TagsAndCuesFixture tagsAndCuesFixture) 
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(effectMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(effectMagnitude))),
 			],
-			effectComponents: [new ChanceToApplyEffectComponent(
+			effectComponents: [
+				new ChanceToApplyEffectComponent(
 				new FixedRandomProvider(randomValues),
-				new ScalableFloat(chance))]);
+				new ScalableFloat(chance)),
+			]);
 
 		var effect = new Effect(
 			effectData,
@@ -100,9 +102,10 @@ public class ChanceToApplyComponentTests(TagsAndCuesFixture tagsAndCuesFixture) 
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(effectMagnitude)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(effectMagnitude))),
 			],
-			effectComponents: [new ChanceToApplyEffectComponent(
+			effectComponents: [
+				new ChanceToApplyEffectComponent(
 				new FixedRandomProvider(randomValues),
 				new ScalableFloat(
 					baseChance,
@@ -110,8 +113,9 @@ public class ChanceToApplyComponentTests(TagsAndCuesFixture tagsAndCuesFixture) 
 						[
 							new CurveKey(1, levelChanceMultipliers[0]),
 							new CurveKey(2, levelChanceMultipliers[1]),
-							new CurveKey(3, levelChanceMultipliers[2])
-						])))]);
+							new CurveKey(3, levelChanceMultipliers[2]),
+						]))),
+			]);
 
 		var effect = new Effect(
 			effectData,

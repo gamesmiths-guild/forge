@@ -174,7 +174,7 @@ public class AttributeResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
 						scalableFloatMagnitude: new ScalableFloat(value)),
-					channel)
+					channel),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(null, null));

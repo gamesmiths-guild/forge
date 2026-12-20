@@ -51,7 +51,7 @@ public class PredictionTests
 		"cue.fire",
 		"event.hit",
 		"event.shove",
-		"event.blow"
+		"event.blow",
 	];
 
 	private static readonly InputActionSet _actions =
@@ -1160,7 +1160,7 @@ public class PredictionTests
 					0,
 					10,
 					CueMagnitudeType.EffectLevel,
-					PredictOnOthers: prediction)
+					PredictOnOthers: prediction),
 			]);
 	}
 
@@ -1179,7 +1179,7 @@ public class PredictionTests
 					0,
 					1,
 					CueMagnitudeType.EffectLevel,
-					PredictOnOthers: CuePrediction.Always)
+					PredictOnOthers: CuePrediction.Always),
 			]);
 	}
 
