@@ -134,8 +134,8 @@ public class CueNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 
 		handler.ApplyCount.Should().Be(1);
 		handler.LastParameters.Should().NotBeNull();
-		handler.LastParameters!.Value.CustomParameters.Should().NotBeNull();
-		handler.LastParameters.Value.CustomParameters![TestCueCustomParametersProvider.PowerKey]
+		handler.LastParameters.Value.CustomParameters.Should().NotBeNull();
+		handler.LastParameters.Value.CustomParameters[TestCueCustomParametersProvider.PowerKey]
 			.Should().Be(TestCueCustomParametersProvider.PowerValue);
 	}
 

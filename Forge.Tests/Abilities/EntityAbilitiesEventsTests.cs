@@ -361,8 +361,8 @@ public class EntityAbilitiesEventsTests(TagsAndCuesFixture tagsAndCuesFixture) :
 					abilityData,
 					new ScalableInt(1),
 					AbilityDeactivationPolicy.CancelImmediately,
-					AbilityDeactivationPolicy.CancelImmediately)
-			])
+					AbilityDeactivationPolicy.CancelImmediately),
+			]),
 		];
 
 		if (extraComponent is not null)

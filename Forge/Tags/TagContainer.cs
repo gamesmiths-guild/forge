@@ -4,9 +4,6 @@ using System.Collections;
 using System.Globalization;
 using System.Runtime.Serialization;
 using System.Text;
-#if NETSTANDARD2_1
-using Gamesmiths.Forge.Compatibility;
-#endif
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Networking;
 
@@ -21,11 +18,7 @@ public sealed class TagContainer : IEnumerable<Tag>, IEquatable<TagContainer>
 	/// <summary>
 	/// Gets the set of <see cref="Tag"/>s in this container.
 	/// </summary>
-#if NETSTANDARD2_1
-	public IReadOnlySet<Tag> Tags => new ReadOnlySetWrapper<Tag>(InternalTags);
-#else
 	public IReadOnlySet<Tag> Tags => InternalTags;
-#endif
 
 	/// <summary>
 	/// Gets a set of all parent tags, along with the current <see cref="Tag"/>.
@@ -33,11 +26,7 @@ public sealed class TagContainer : IEnumerable<Tag>, IEquatable<TagContainer>
 	/// <remarks>
 	/// Used to optimize parent tag lookups.
 	/// </remarks>
-#if NETSTANDARD2_1
-	public IReadOnlySet<Tag> ParentTags => new ReadOnlySetWrapper<Tag>(InternalParentTags);
-#else
 	public IReadOnlySet<Tag> ParentTags => InternalParentTags;
-#endif
 
 	/// <summary>
 	/// Gets the number of explicitly added tags.

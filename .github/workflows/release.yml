@@ -15,12 +15,12 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6.0.2
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v5.2.0
+        uses: actions/setup-dotnet@v6.1.0
         with:
           dotnet-version: 10.0.x
 
@@ -48,15 +48,12 @@ jobs:
 
       - name: Rename DLLs for artifact upload
         run: |
-          mv Forge/bin/Release/netstandard2.1/Gamesmiths.Forge.dll ./artifacts/Gamesmiths.Forge.netstandard2.1.dll
-          mv Forge/bin/Release/netstandard2.1/Gamesmiths.Forge.pdb ./artifacts/Gamesmiths.Forge.netstandard2.1.pdb
-          mv Forge/bin/Release/netstandard2.1/Gamesmiths.Forge.xml ./artifacts/Gamesmiths.Forge.netstandard2.1.xml
           mv Forge/bin/Release/net10.0/Gamesmiths.Forge.dll ./artifacts/Gamesmiths.Forge.net10.0.dll
           mv Forge/bin/Release/net10.0/Gamesmiths.Forge.pdb ./artifacts/Gamesmiths.Forge.net10.0.pdb
           mv Forge/bin/Release/net10.0/Gamesmiths.Forge.xml ./artifacts/Gamesmiths.Forge.net10.0.xml
 
       - name: Publish Release
-        uses: softprops/action-gh-release@v3.0.0
+        uses: softprops/action-gh-release@v3.1.0
         with:
           files: |
             ./artifacts/*

@@ -404,7 +404,7 @@ public class EffectQueryTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFix
 			new Modifier(
 				TargetAttribute,
 				ModifierOperation.FlatBonus,
-				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 		];
 	}
 

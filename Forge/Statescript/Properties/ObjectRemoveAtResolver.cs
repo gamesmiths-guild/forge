@@ -18,7 +18,7 @@ public class ObjectRemoveAtResolver<T>(IObjectArrayResolver<T> source, IProperty
 	private readonly IObjectArrayResolver<T> _source = source;
 
 	private readonly IPropertyResolver _index =
-		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectRemoveAtResolver<T>), nameof(index), index);
+		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectRemoveAtResolver<>), nameof(index), index);
 
 	/// <inheritdoc/>
 	public override T[] ResolveArray(GraphContext graphContext)

@@ -84,7 +84,7 @@ public sealed class ModifierAggregationValidationTests : IDisposable
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)),
-					AggregationMode: aggregationMode)
+					AggregationMode: aggregationMode),
 			],
 			periodicData: periodicData);
 	}

@@ -14,8 +14,6 @@ public class TagNode : IComparable<TagNode>, IComparable
 	/// </summary>
 	public const ushort InvalidTagNetIndex = ushort.MaxValue;
 
-	private ushort _netIndex;
-
 	/// <summary>
 	/// Gets the key for this tag at current rank in the tree.
 	/// </summary>
@@ -28,11 +26,11 @@ public class TagNode : IComparable<TagNode>, IComparable
 	{
 		get
 		{
-			Validation.Assert(_netIndex != InvalidTagNetIndex, "NetIndex should never be invalid.");
-			return _netIndex;
+			Validation.Assert(field != InvalidTagNetIndex, "NetIndex should never be invalid.");
+			return field;
 		}
 
-		internal set => _netIndex = value;
+		internal set;
 	}
 
 	/// <summary>

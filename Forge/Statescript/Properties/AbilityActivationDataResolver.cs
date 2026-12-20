@@ -98,14 +98,7 @@ public class AbilityActivationDataResolver
 
 	private static void EnsureActivationDataType(Type activationDataType)
 	{
-#if NET8_0_OR_GREATER
 		ArgumentNullException.ThrowIfNull(activationDataType);
-#else
-		if (activationDataType is null)
-		{
-			throw new ArgumentNullException(nameof(activationDataType));
-		}
-#endif
 	}
 
 	private static MemberInfo FindMember(

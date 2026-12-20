@@ -964,7 +964,7 @@ public class EffectReplicationTests
 		return
 		[
 			.. entity.EffectsManager.GetActiveEffects()
-				.Select(x => $"{x.Effect!.EffectData.Name} x{x.StackCount} L{x.Level}")
+				.Select(x => $"{x.Effect!.EffectData.Name} x{x.StackCount} L{x.Level}"),
 		];
 	}
 

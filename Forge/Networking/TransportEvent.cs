@@ -3,28 +3,6 @@
 namespace Gamesmiths.Forge.Networking;
 
 /// <summary>
-/// What kind of thing a transport handed over.
-/// </summary>
-public enum TransportEventKind : byte
-{
-	/// <summary>
-	/// A peer connected. On the server, a client joined; on a client, the connection to the server is up, and
-	/// <see cref="TransportEvent.Peer"/> is <see cref="PeerId.Server"/>.
-	/// </summary>
-	PeerConnected = 0,
-
-	/// <summary>
-	/// A peer disconnected, or the connection to the server was lost.
-	/// </summary>
-	PeerDisconnected = 1,
-
-	/// <summary>
-	/// A packet arrived from <see cref="TransportEvent.Peer"/> on <see cref="TransportEvent.Channel"/>.
-	/// </summary>
-	Packet = 2,
-}
-
-/// <summary>
 /// One thing a transport received: a peer coming or going, or a packet. Taken from the transport in order with
 /// <see cref="INetworkTransport.TryReceive"/>.
 /// </summary>
@@ -70,4 +48,26 @@ public readonly record struct TransportEvent(
 	{
 		return new TransportEvent(TransportEventKind.Packet, peer, channel, payload);
 	}
+}
+
+/// <summary>
+/// What kind of thing a transport handed over.
+/// </summary>
+public enum TransportEventKind : byte
+{
+	/// <summary>
+	/// A peer connected. On the server, a client joined; on a client, the connection to the server is up, and
+	/// <see cref="TransportEvent.Peer"/> is <see cref="PeerId.Server"/>.
+	/// </summary>
+	PeerConnected = 0,
+
+	/// <summary>
+	/// A peer disconnected, or the connection to the server was lost.
+	/// </summary>
+	PeerDisconnected = 1,
+
+	/// <summary>
+	/// A packet arrived from <see cref="TransportEvent.Peer"/> on <see cref="TransportEvent.Channel"/>.
+	/// </summary>
+	Packet = 2,
 }

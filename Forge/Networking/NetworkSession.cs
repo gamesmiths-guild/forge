@@ -83,8 +83,6 @@ public sealed class NetworkSession
 	private readonly BitWriter _writer = new();
 	private readonly BitReader _reader = new(ReadOnlyMemory<byte>.Empty);
 	private readonly int _maxClients;
-
-	private BodyPrecision _bodyPrecision = BodyPrecision.Default;
 	private double _nextPingAt;
 	private double _localTime;
 
@@ -184,13 +182,13 @@ public sealed class NetworkSession
 	/// </summary>
 	public BodyPrecision BodyPrecision
 	{
-		get => _bodyPrecision;
+		get;
 		set
 		{
 			value.Validate();
-			_bodyPrecision = value;
+			field = value;
 		}
-	}
+	} = BodyPrecision.Default;
 
 	/// <summary>
 	/// Gets the seed the session's randomness derives from: the server's own, or the one a client was welcomed with.

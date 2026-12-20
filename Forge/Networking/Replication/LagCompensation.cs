@@ -371,10 +371,7 @@ public sealed class LagCompensation
 		{
 			HeldEffect? held = Effects.Find(x => x.Effect == handle.ActiveEffect && x.EndTick is null);
 
-			if (held is not null)
-			{
-				held.EndTick = _owner._clock.Tick;
-			}
+			held?.EndTick = _owner._clock.Tick;
 		}
 	}
 }

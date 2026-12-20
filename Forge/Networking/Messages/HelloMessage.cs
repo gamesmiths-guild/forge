@@ -21,22 +21,6 @@ public readonly record struct HelloMessage(
 	BodyPrecision BodyPrecision)
 {
 	/// <summary>
-	/// Writes the message, after its <see cref="ControlMessage.Hello"/> byte.
-	/// </summary>
-	/// <param name="writer">Where to write.</param>
-	public void Write(BitWriter writer)
-	{
-		writer.WriteByte((byte)ControlMessage.Hello);
-		writer.WriteUInt16(Version);
-		writer.WriteUInt64(RegistryHash);
-		writer.WriteUInt64(TagsHash);
-		writer.WriteUInt64(InputHash);
-		writer.WriteVarInt(BodyPrecision.PositionSteps);
-		writer.WriteVarInt(BodyPrecision.VelocitySteps);
-		writer.WriteVarInt(BodyPrecision.RotationBits);
-	}
-
-	/// <summary>
 	/// Reads the message, after its <see cref="ControlMessage.Hello"/> byte.
 	/// </summary>
 	/// <param name="reader">Where to read.</param>
@@ -57,5 +41,21 @@ public readonly record struct HelloMessage(
 			reader.ReadUInt64(),
 			reader.ReadUInt64(),
 			new BodyPrecision((int)reader.ReadVarInt(), (int)reader.ReadVarInt(), (int)reader.ReadVarInt()));
+	}
+
+	/// <summary>
+	/// Writes the message, after its <see cref="ControlMessage.Hello"/> byte.
+	/// </summary>
+	/// <param name="writer">Where to write.</param>
+	public void Write(BitWriter writer)
+	{
+		writer.WriteByte((byte)ControlMessage.Hello);
+		writer.WriteUInt16(Version);
+		writer.WriteUInt64(RegistryHash);
+		writer.WriteUInt64(TagsHash);
+		writer.WriteUInt64(InputHash);
+		writer.WriteVarInt(BodyPrecision.PositionSteps);
+		writer.WriteVarInt(BodyPrecision.VelocitySteps);
+		writer.WriteVarInt(BodyPrecision.RotationBits);
 	}
 }

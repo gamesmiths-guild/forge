@@ -5,22 +5,6 @@ using Gamesmiths.Forge.Core;
 namespace Gamesmiths.Forge.Statescript;
 
 /// <summary>
-/// Specifies which <see cref="Variables"/> bag an <see cref="OutputVariable"/> writes to at runtime.
-/// </summary>
-public enum VariableScope
-{
-	/// <summary>
-	/// The variable is written to the per-graph-instance <see cref="GraphContext.GraphVariables"/> bag.
-	/// </summary>
-	Graph = 0,
-
-	/// <summary>
-	/// The variable is written to the entity-level <see cref="GraphContext.SharedVariables"/> bag.
-	/// </summary>
-	Shared = 1,
-}
-
-/// <summary>
 /// Declares that a node writes a named variable at runtime. The actual name is bound after construction via
 /// <see cref="Node.BindOutput"/>.
 /// </summary>
@@ -36,4 +20,20 @@ public readonly record struct OutputVariable(string Label, Type ValueType, Varia
 	/// Before binding, this value is <see cref="StringKey.Empty"/>.
 	/// </summary>
 	public StringKey BoundName { get; internal init; } = StringKey.Empty;
+}
+
+/// <summary>
+/// Specifies which <see cref="Variables"/> bag an <see cref="OutputVariable"/> writes to at runtime.
+/// </summary>
+public enum VariableScope
+{
+	/// <summary>
+	/// The variable is written to the per-graph-instance <see cref="GraphContext.GraphVariables"/> bag.
+	/// </summary>
+	Graph = 0,
+
+	/// <summary>
+	/// The variable is written to the entity-level <see cref="GraphContext.SharedVariables"/> bag.
+	/// </summary>
+	Shared = 1,
 }

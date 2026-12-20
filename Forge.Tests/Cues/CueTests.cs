@@ -2316,26 +2316,28 @@ public class CueTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<Tag
 		EffectData effectData = CreateInstantEffectData(
 			CreateModifiers([new object[] { "TestAttributeSet.Attribute1", 3f }]),
 			CueTriggerRequirement.OnExecute,
-			[new CueData(
+			[
+				new CueData(
 				Tag.RequestTag(_tagsManager, "invalid.tag", false).GetSingleTagContainer(),
 				0,
 				10,
-				CueMagnitudeType.EffectLevel)]);
+				CueMagnitudeType.EffectLevel),
+			]);
 		var effect = new Effect(effectData, new EffectOwnership(entity, entity));
 
 		ResetCues();
 		entity.EffectsManager.ApplyEffect(effect);
 		TestCueExecutionData(TestCueExecutionType.Execution, [
 				new object[] { 0, 0, 0, 0f, false },
-				new object[] { 1, 0, 0, 0f, false }
-			]);
+				new object[] { 1, 0, 0, 0f, false },
+		]);
 
 		effect.LevelUp();
 		entity.EffectsManager.ApplyEffect(effect);
 		TestCueExecutionData(TestCueExecutionType.Execution, [
 				new object[] { 0, 0, 0, 0f, false },
-				new object[] { 1, 0, 0, 0f, false }
-			]);
+				new object[] { 1, 0, 0, 0f, false },
+		]);
 	}
 
 	[Fact]
@@ -2363,13 +2365,15 @@ public class CueTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<Tag
 							customCalculatorClass,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			],
-			cues: [new CueData(
+			cues: [
+				new CueData(
 				Tag.RequestTag(_tagsManager, "Test.Cue1").GetSingleTagContainer(),
 				0,
 				10,
-				CueMagnitudeType.EffectLevel)]);
+				CueMagnitudeType.EffectLevel),
+			]);
 
 		var effect = new Effect(
 			effectData,
@@ -2398,11 +2402,13 @@ public class CueTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<Tag
 			"Test Effect",
 			new DurationData(DurationType.Instant),
 			customExecutions: [customCalculatorClass],
-			cues: [new CueData(
+			cues: [
+				new CueData(
 				Tag.RequestTag(_tagsManager, "Test.Cue1").GetSingleTagContainer(),
 				0,
 				10,
-				CueMagnitudeType.EffectLevel)]);
+				CueMagnitudeType.EffectLevel),
+			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
 
@@ -2445,7 +2451,7 @@ public class CueTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<Tag
 			[
 				Tag.RequestTag(_tagsManager, "test.cue1"),
 				Tag.RequestTag(_tagsManager, "test.cue2"),
-				Tag.RequestTag(_tagsManager, "test.cue3")
+				Tag.RequestTag(_tagsManager, "test.cue3"),
 			]);
 
 		var entity = new TestEntity(_tagsManager, _cuesManager);
@@ -2491,14 +2497,16 @@ public class CueTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<Tag
 							customCalculatorClass,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
-							new ScalableFloat(0))))
+							new ScalableFloat(0)))),
 			],
 			snapshotLevel: false,
-			cues: [new CueData(
+			cues: [
+				new CueData(
 				Tag.RequestTag(_tagsManager, "Test.Cue1").GetSingleTagContainer(),
 				0,
 				10,
-				CueMagnitudeType.EffectLevel)]);
+				CueMagnitudeType.EffectLevel),
+			]);
 
 		var effect = new Effect(
 			effectData,
@@ -2536,11 +2544,13 @@ public class CueTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<Tag
 			new DurationData(DurationType.Infinite),
 			snapshotLevel: false,
 			customExecutions: [customCalculatorClass],
-			cues: [new CueData(
+			cues: [
+				new CueData(
 				Tag.RequestTag(_tagsManager, "Test.Cue1").GetSingleTagContainer(),
 				0,
 				10,
-				CueMagnitudeType.EffectLevel)]);
+				CueMagnitudeType.EffectLevel),
+			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(owner, owner));
 

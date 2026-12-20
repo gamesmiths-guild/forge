@@ -75,7 +75,6 @@ public sealed class ReplicationServer
 	private readonly CueObserver _cueObserver;
 	private readonly GraphObserver _graphObserver;
 	private readonly ShotObserver _shotObserver;
-	private EffectVisibility _defaultEffectVisibility = EffectVisibility.Public;
 	private uint _nextId = 1;
 
 	/// <summary>
@@ -126,11 +125,11 @@ public sealed class ReplicationServer
 	/// would say nothing.</exception>
 	public EffectVisibility DefaultEffectVisibility
 	{
-		get => _defaultEffectVisibility;
-		set => _defaultEffectVisibility = value != EffectVisibility.Default
+		get;
+		set => field = value != EffectVisibility.Default
 			? value
 			: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
-	}
+	} = EffectVisibility.Public;
 
 	/// <summary>
 	/// Gets the entities being replicated, in the order they were registered.
@@ -263,8 +262,8 @@ public sealed class ReplicationServer
 	{
 		return graphContext.TryGetActivationContext(out AbilityBehaviorContext? context)
 			&& context.Owner.Abilities.TracksPrediction
-			? _spawnKeys.Next(context, node)
-			: null;
+				? _spawnKeys.Next(context, node)
+				: null;
 	}
 
 	/// <summary>
@@ -451,8 +450,8 @@ public sealed class ReplicationServer
 
 		int contextCodec = activeEffect.EffectEvaluatedData.ApplicationContext is EffectApplicationContext context
 			&& _contextCodecs.TryGetValue(context.GetType(), out int codec)
-			? codec
-			: -1;
+				? codec
+				: -1;
 
 		return new ReplicatedEffect(instance, activeEffect, assetIndex, visibility, contextCodec);
 	}

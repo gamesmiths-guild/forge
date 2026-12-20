@@ -249,7 +249,7 @@ public sealed class EventsAndStackingValidationTests : IDisposable
 			[
 				new ConditionalEffect(
 					CreateData(thresholdDuration, RaiseEvent(EffectEventTrigger.Applied)),
-					RemovalPolicy: policy)
+					RemovalPolicy: policy),
 			]);
 	}
 

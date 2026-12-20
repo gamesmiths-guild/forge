@@ -113,14 +113,14 @@ public class AttributeAccumulatorComponentTests(TagsAndCuesFixture tagsAndCuesFi
 				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			[
 				Flat(FullAttribute, 7),
-				Flat(FullAttribute, -5)
+				Flat(FullAttribute, -5),
 			],
 			periodicData: Periodic,
 			effectComponents:
 			[
 				new AttributeAccumulatorEffectComponent(FullAttribute, lossesTag, AccumulationPolicy.Losses),
 				new AttributeAccumulatorEffectComponent(FullAttribute, gainsTag, AccumulationPolicy.Gains),
-				new AttributeAccumulatorEffectComponent(FullAttribute, netTag, AccumulationPolicy.Net)
+				new AttributeAccumulatorEffectComponent(FullAttribute, netTag, AccumulationPolicy.Net),
 			]);
 
 		ActiveEffectHandle handle = target.EffectsManager.ApplyEffect(

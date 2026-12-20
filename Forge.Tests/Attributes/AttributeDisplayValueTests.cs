@@ -146,7 +146,7 @@ public class AttributeDisplayValueTests(TagsAndCuesFixture tagsAndCuesFixture)
 				new Modifier(
 					SpeedAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(50)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(50))),
 			]);
 
 		target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(target, target)));

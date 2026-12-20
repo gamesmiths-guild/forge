@@ -133,7 +133,7 @@ public class CueReconciliationTests(TagsAndCuesFixture fixture) : IClassFixture<
 		EntitySimulation.RestoreSnapshot(entity, oneStack);
 
 		handler.UpdateCount.Should().Be(updates + 1);
-		handler.LastParameters!.Value.Magnitude.Should().Be(1, "the effect is back to one stack");
+		handler.LastParameters.Value.Magnitude.Should().Be(1, "the effect is back to one stack");
 		handler.ApplyCount.Should().Be(1);
 		handler.RemoveCount.Should().Be(0);
 	}

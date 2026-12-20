@@ -10,13 +10,10 @@ namespace Gamesmiths.Forge.Abilities;
 /// </summary>
 public class AbilityBehaviorContext
 {
-	private readonly IForgeEntity? _source;
-
 	// What the server said of its activation, for a graph a client runs for the server's entity. The source and target
 	// are found as they're read: the client may get them after the run starts.
 	private readonly Func<IForgeEntity?>? _remoteSource;
 	private readonly Func<IForgeEntity?>? _remoteTarget;
-	private readonly int _remoteLevel;
 
 	/// <summary>
 	/// Gets the owner of this ability.
@@ -26,7 +23,7 @@ public class AbilityBehaviorContext
 	/// <summary>
 	/// Gets the source entity that granted this ability.
 	/// </summary>
-	public IForgeEntity? Source => _remoteSource is null ? _source : _remoteSource();
+	public IForgeEntity? Source => _remoteSource is null ? field : _remoteSource();
 
 	/// <summary>
 	/// Gets the target entity of this ability instance.
@@ -36,7 +33,7 @@ public class AbilityBehaviorContext
 	/// <summary>
 	/// Gets the level of the ability at the time of execution.
 	/// </summary>
-	public int Level => AbilityHandle.IsValid ? AbilityHandle.Level : _remoteLevel;
+	public int Level => AbilityHandle.IsValid ? AbilityHandle.Level : field;
 
 	/// <summary>
 	/// Gets the ownership configuration derived from the current ability activation.
@@ -69,7 +66,7 @@ public class AbilityBehaviorContext
 		AbilityHandle = ability.Handle;
 		InstanceHandle = instance.Handle;
 		Owner = ability.Owner;
-		_source = ability.SourceEntity;
+		Source = ability.SourceEntity;
 		Magnitude = magnitude;
 	}
 
@@ -88,7 +85,7 @@ public class AbilityBehaviorContext
 		Magnitude = magnitude;
 		_remoteSource = source;
 		_remoteTarget = target;
-		_remoteLevel = level;
+		Level = level;
 	}
 
 	internal virtual TResult AcceptData<TResult>(IActivationDataVisitor<TResult> visitor)

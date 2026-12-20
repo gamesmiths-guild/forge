@@ -145,7 +145,7 @@ public class SetByCallerMagnitudeNodeTests(TagsAndCuesFixture tagsAndCuesFixture
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(identifierTag, snapshot)))
+						setByCallerFloat: new SetByCallerFloat(identifierTag, snapshot))),
 			]);
 	}
 

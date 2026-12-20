@@ -22,7 +22,7 @@ public class ObjectOrderByResolver<T>(
 	private readonly IObjectArrayResolver<T> _source = source;
 
 	private readonly IPropertyResolver _keySelector =
-		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectOrderByResolver<T>), nameof(keySelector), keySelector);
+		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectOrderByResolver<>), nameof(keySelector), keySelector);
 
 	private readonly SortDirection _direction = direction;
 

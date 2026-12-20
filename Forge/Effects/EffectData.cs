@@ -301,7 +301,7 @@ public readonly record struct EffectData
 				EffectComponents,
 				x => x is CancelAbilityTagsEffectComponent
 				{
-					Policy: CancelAbilityTagsPolicy.OnExecution
+					Policy: CancelAbilityTagsPolicy.OnExecution,
 				}) ||
 			DurationData.DurationType == DurationType.Instant ||
 			PeriodicData.HasValue,
@@ -431,7 +431,7 @@ public readonly record struct EffectData
 				EffectComponents,
 				x => x is RaiseEventEffectComponent { HasNoEventTags: true } or RaiseEventEffectComponent
 				{
-					HasNoTrigger: true
+					HasNoTrigger: true,
 				}),
 			$"{nameof(RaiseEventEffectComponent)} must carry at least one event tag and at least one trigger. " +
 			"Subscribers match on the tags, so an untagged event reaches nobody, and a component with no trigger " +

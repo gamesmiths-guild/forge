@@ -46,14 +46,7 @@ public class AppendResolver : IArrayPropertyResolver
 
 	private static void ValidateElements(Type elementType, IPropertyResolver[] elements)
 	{
-#if NET8_0_OR_GREATER
 		ArgumentNullException.ThrowIfNull(elements);
-#else
-		if (elements is null)
-		{
-			throw new ArgumentNullException(nameof(elements));
-		}
-#endif
 
 		for (int i = 0; i < elements.Length; i++)
 		{

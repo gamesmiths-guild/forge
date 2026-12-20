@@ -91,7 +91,7 @@ public class BlockAbilityTagsComponentTests(TagsAndCuesFixture tagsAndCuesFixtur
 			CreateInhibitableBlockingEffect(entity, ["item.equipment.weapon.axe"], TagsOf("color.red")));
 
 		blockingHandle.Should().NotBeNull();
-		blockingHandle!.IsInhibited.Should().BeFalse();
+		blockingHandle.IsInhibited.Should().BeFalse();
 		ability.CanActivate(out AbilityActivationFailures failureFlags).Should().BeFalse();
 		failureFlags.Should().HaveFlag(AbilityActivationFailures.BlockedByTags);
 
@@ -125,7 +125,7 @@ public class BlockAbilityTagsComponentTests(TagsAndCuesFixture tagsAndCuesFixtur
 			CreateInhibitableBlockingEffect(entity, ["item.equipment.weapon.axe"], TagsOf("color.red")));
 
 		blockingHandle.Should().NotBeNull();
-		blockingHandle!.IsInhibited.Should().BeTrue();
+		blockingHandle.IsInhibited.Should().BeTrue();
 		entity.Abilities.BlockedAbilityTags.AllTags.IsEmpty.Should().BeTrue();
 		ability.CanActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
@@ -211,7 +211,7 @@ public class BlockAbilityTagsComponentTests(TagsAndCuesFixture tagsAndCuesFixtur
 			[
 				new BlockAbilityTagsEffectComponent(TagsOf(blockedTagKeys)),
 				new TargetTagRequirementsEffectComponent(
-					ongoingTagRequirements: new TagRequirements(IgnoreTags: inhibitOnTags))
+					ongoingTagRequirements: new TagRequirements(IgnoreTags: inhibitOnTags)),
 			]);
 
 		return new Effect(effectData, new EffectOwnership(entity, entity));

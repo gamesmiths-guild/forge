@@ -218,7 +218,7 @@ public class SteadyStateAllocationTests(TagsAndCuesFixture fixture) : IClassFixt
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
 			]);
 
 		for (int i = 0; i < EffectsPerEntity; i++)

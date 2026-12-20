@@ -86,7 +86,6 @@ public sealed class ReplicationClient
 	private uint _ackMask;
 	private bool _ackPending;
 	private bool _effectOwnersStale;
-	private bool _holdsUntilShown;
 
 	/// <summary>
 	/// Raised when the server spawned an entity and the host made it, after it was bound.
@@ -229,11 +228,11 @@ public sealed class ReplicationClient
 	/// </remarks>
 	public bool HoldsUntilShown
 	{
-		get => _holdsUntilShown;
+		get;
 		set
 		{
-			bool releasing = _holdsUntilShown && !value;
-			_holdsUntilShown = value;
+			bool releasing = field && !value;
+			field = value;
 
 			if (releasing)
 			{
@@ -433,8 +432,8 @@ public sealed class ReplicationClient
 			&& graphContext.TryGetActivationContext(out AbilityBehaviorContext? context)
 			&& context.Owner.Abilities.IsPredicted
 			&& context.Owner.NetworkId.IsValid
-			? _spawnKeys.Next(context, node)
-			: null;
+				? _spawnKeys.Next(context, node)
+				: null;
 	}
 
 	/// <summary>
@@ -1434,8 +1433,10 @@ public sealed class ReplicationClient
 
 		foreach (KeyValuePair<Tag, float> setByCaller in _setByCallers)
 		{
+#pragma warning disable S1244 // Copies of the same value, which match exactly or not at all.
 			if (!effect.DataTag.TryGetValue(setByCaller.Key, out float value)
 				|| !value.Equals(setByCaller.Value))
+#pragma warning restore S1244 // Copies of the same value, which match exactly or not at all.
 			{
 				return false;
 			}
@@ -2414,12 +2415,15 @@ public sealed class ReplicationClient
 	// A run the server started from outside the entity's ticks, started here as the server did.
 	private AbilityInstance? TakeIn(IForgeEntity entity, Prediction.ServerRun server)
 	{
-		return entity.Abilities.TryGetAbility(
-				server.Data,
-				out AbilityHandle? handle,
-				_resolve(new NetworkEntityId(server.SourceId)))
-			? handle.Ability?.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude)
-			: null;
+		if (!entity.Abilities.TryGetAbility(
+			server.Data,
+			out AbilityHandle? handle,
+			_resolve(new NetworkEntityId(server.SourceId))))
+		{
+			return null;
+		}
+
+		return handle.Ability?.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude);
 	}
 
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its
@@ -2665,7 +2669,8 @@ public sealed class ReplicationClient
 			mirror.RemoveAllGraphs,
 			mirror.RemoveAllCues,
 			() => WithdrawPredictedCues(mirror.Entity),
-			mirror.RemoveAllEffects])
+			mirror.RemoveAllEffects,
+		])
 		{
 			try
 			{

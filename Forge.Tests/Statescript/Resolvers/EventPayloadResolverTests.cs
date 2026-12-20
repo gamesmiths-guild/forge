@@ -42,7 +42,7 @@ public class EventPayloadResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 		raiser.Raise(manager, eventTag.GetSingleTagContainer()!, null, null, 0f, context);
 
 		captured.Should().NotBeNull();
-		captured!.Amount.Should().Be(42);
+		captured.Amount.Should().Be(42);
 	}
 
 	[Fact]
@@ -60,6 +60,6 @@ public class EventPayloadResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 		raiser.Raise(manager, eventTag.GetSingleTagContainer()!, null, null, 0f, context);
 
 		captured.Should().NotBeNull();
-		captured!.Amount.Should().Be(0);
+		captured.Amount.Should().Be(0);
 	}
 }

@@ -238,7 +238,7 @@ public class EffectsManagerEventsTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 			effectComponents:
 			[
 				new TargetTagRequirementsEffectComponent(
-					applicationTagRequirements: new TagRequirements(RequiredTags: MakeContainer("color.red")))
+					applicationTagRequirements: new TagRequirements(RequiredTags: MakeContainer("color.red"))),
 			]);
 
 		target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(target, target)))
@@ -290,7 +290,7 @@ public class EffectsManagerEventsTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 			new Modifier(
 				TargetAttribute,
 				ModifierOperation.FlatBonus,
-				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 		];
 	}
 

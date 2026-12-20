@@ -39,9 +39,6 @@ public sealed class CuesManager
 	private readonly List<ICueHandler> _handlerBuffer = [];
 
 	private readonly List<ICueObserver> _observers = [];
-
-	private bool _presents = true;
-
 	private bool _presenting;
 
 	// While a predicting client puts its entity right and runs the entity's ticks again: see BeginCorrection.
@@ -72,17 +69,17 @@ public sealed class CuesManager
 	/// </summary>
 	public bool Presents
 	{
-		get => _presents;
+		get;
 		set
 		{
-			_presents = value;
+			field = value;
 
 			if (!value)
 			{
 				_pendingCues.Clear();
 			}
 		}
-	}
+	} = true;
 
 	/// <summary>
 	/// Registers a cue that can be triggered later.

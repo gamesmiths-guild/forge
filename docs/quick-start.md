@@ -27,7 +27,7 @@ flowchart LR
 dotnet add package Gamesmiths.Forge
 ```
 
-Forge targets .NET Standard 2.1 and .NET 10. See [Installation](../README.md#installation) for other options.
+Forge targets .NET 10. See [Installation](../README.md#installation) for other options.
 
 ## 2. Create the managers
 

@@ -346,7 +346,7 @@ public class TargetTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCueFi
 			new DurationData(DurationType.Infinite),
 			effectComponents:
 			[
-				new TargetTagRequirementsEffectComponent(new TagRequirements(TagQuery: query))
+				new TargetTagRequirementsEffectComponent(new TagRequirements(TagQuery: query)),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(entity, entity));
@@ -389,7 +389,7 @@ public class TargetTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCueFi
 			new DurationData(DurationType.Infinite),
 			effectComponents:
 			[
-				new TargetTagRequirementsEffectComponent(new TagRequirements(TagQuery: query))
+				new TargetTagRequirementsEffectComponent(new TagRequirements(TagQuery: query)),
 			]);
 
 		var effect = new Effect(effectData, new EffectOwnership(entity, entity));
@@ -924,7 +924,7 @@ public class TargetTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCueFi
 						new TagContainer(_tagsManager, ignoreApplicationTags)),
 					new TagRequirements(
 						new TagContainer(_tagsManager, requiredRemovalTags),
-						new TagContainer(_tagsManager, ignoreRemovalTags)))
+						new TagContainer(_tagsManager, ignoreRemovalTags))),
 			]);
 	}
 
@@ -943,14 +943,14 @@ public class TargetTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCueFi
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(10)))
+						new ScalableFloat(10))),
 			],
 			effectComponents:
 			[
 				new TargetTagRequirementsEffectComponent(
 					ongoingTagRequirements: new TagRequirements(
 						new TagContainer(_tagsManager, requiredOngoingTags),
-						new TagContainer(_tagsManager, ignoreOngoingTags)))
+						new TagContainer(_tagsManager, ignoreOngoingTags))),
 			]);
 	}
 
@@ -970,7 +970,7 @@ public class TargetTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCueFi
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(10)))
+						new ScalableFloat(10))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(1), true, periodInhibitionRemovedPolicy),
 			effectComponents:
@@ -978,7 +978,7 @@ public class TargetTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCueFi
 				new TargetTagRequirementsEffectComponent(
 					ongoingTagRequirements: new TagRequirements(
 						new TagContainer(_tagsManager, requiredOngoingTags),
-						new TagContainer(_tagsManager, ignoreOngoingTags)))
+						new TagContainer(_tagsManager, ignoreOngoingTags))),
 			]);
 	}
 
@@ -991,7 +991,7 @@ public class TargetTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCueFi
 			new DurationData(DurationType.Infinite),
 			effectComponents:
 			[
-				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags))
+				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags)),
 			]);
 	}
 }

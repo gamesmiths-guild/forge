@@ -19,7 +19,7 @@ public class ObjectElementAtResolver<T>(IObjectArrayResolver<T> source, IPropert
 	private readonly IObjectArrayResolver<T> _source = source;
 
 	private readonly IPropertyResolver _index =
-		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectElementAtResolver<T>), nameof(index), index);
+		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectElementAtResolver<>), nameof(index), index);
 
 	/// <inheritdoc/>
 	[return: MaybeNull]

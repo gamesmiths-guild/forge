@@ -49,7 +49,7 @@ public class RaiseEventNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClass
 		processor.StartGraph();
 
 		captured.Should().NotBeNull();
-		captured!.Value.EventTags.HasTag(eventTag).Should().BeTrue();
+		captured.Value.EventTags.HasTag(eventTag).Should().BeTrue();
 		captured.Value.Source.Should().BeSameAs(source);
 		captured.Value.Target.Should().BeSameAs(target);
 		captured.Value.EventMagnitude.Should().Be(25f);
@@ -81,7 +81,7 @@ public class RaiseEventNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClass
 		new GraphProcessor(graph).StartGraph();
 
 		captured.Should().NotBeNull();
-		captured!.Value.EventTags.HasTag(firstTag).Should().BeTrue();
+		captured.Value.EventTags.HasTag(firstTag).Should().BeTrue();
 		captured.Value.EventTags.HasTag(secondTag).Should().BeTrue();
 	}
 
@@ -149,6 +149,6 @@ public class RaiseEventNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClass
 		new GraphProcessor(graph).StartGraph();
 
 		captured.Should().NotBeNull();
-		captured!.Amount.Should().Be(42);
+		captured.Amount.Should().Be(42);
 	}
 }

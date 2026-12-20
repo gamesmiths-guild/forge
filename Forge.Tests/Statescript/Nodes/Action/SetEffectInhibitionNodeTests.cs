@@ -35,7 +35,7 @@ public class SetEffectInhibitionNodeTests(TagsAndCuesFixture tagsAndCuesFixture)
 		target.Attributes[TargetAttribute].CurrentValue.Should().Be(95);
 
 		var graph = new Graph();
-		graph.VariableDefinitions.DefineObjectVariable("handle", handle!);
+		graph.VariableDefinitions.DefineObjectVariable("handle", handle);
 		graph.VariableDefinitions.DefineVariable("inhibited", inhibited);
 
 		var inhibitionNode = new SetEffectInhibitionNode();
@@ -50,7 +50,7 @@ public class SetEffectInhibitionNodeTests(TagsAndCuesFixture tagsAndCuesFixture)
 		var processor = new GraphProcessor(graph);
 		processor.StartGraph();
 
-		handle!.IsInhibited.Should().Be(inhibited);
+		handle.IsInhibited.Should().Be(inhibited);
 		target.Attributes[TargetAttribute].CurrentValue.Should().Be(expectedAttributeValue);
 	}
 
@@ -63,7 +63,7 @@ public class SetEffectInhibitionNodeTests(TagsAndCuesFixture tagsAndCuesFixture)
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			]);
 	}
 }

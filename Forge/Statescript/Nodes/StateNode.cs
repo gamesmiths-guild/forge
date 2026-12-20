@@ -84,7 +84,9 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 	/// </summary>
 	/// <param name="deltaTime">The time elapsed since the last update, in seconds.</param>
 	/// <param name="graphContext">The graph's context.</param>
+#pragma warning disable SA1202 // Elements should be ordered by access
 	internal override void Update(double deltaTime, GraphContext graphContext)
+#pragma warning restore SA1202 // Elements should be ordered by access
 	{
 		StateNodeContext? nodeContext = ContextToUpdate(graphContext);
 

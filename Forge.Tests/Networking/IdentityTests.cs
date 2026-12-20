@@ -286,7 +286,7 @@ public class IdentityTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAndCu
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
 			]);
 	}
 

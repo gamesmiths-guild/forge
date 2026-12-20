@@ -173,7 +173,7 @@ public class ApplyEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 		processor.GraphContext.GraphVariables.TryGetObject("activeEffect", out ActiveEffectHandle? handle)
 			.Should().BeTrue();
 		handle.Should().NotBeNull();
-		handle!.IsValid.Should().BeTrue();
+		handle.IsValid.Should().BeTrue();
 	}
 
 	[Fact]
@@ -396,7 +396,7 @@ public class ApplyEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						new ScalableFloat(magnitude)))
+						new ScalableFloat(magnitude))),
 			]);
 	}
 

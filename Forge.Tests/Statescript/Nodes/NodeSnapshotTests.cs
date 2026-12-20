@@ -648,7 +648,7 @@ public class NodeSnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<TagsA
 				new Modifier(
 					"TestAttributeSet.Attribute1",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
 			]);
 	}
 
@@ -668,7 +668,7 @@ public class NodeSnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<TagsA
 				new Modifier(
 					"TestAttributeSet.Attribute90",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(change)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(change))),
 			]);
 
 		var source = new TestEntity(_tagsManager, _cuesManager);

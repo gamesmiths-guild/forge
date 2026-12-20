@@ -107,7 +107,7 @@ public sealed class UnsetSetByCallerTests(TagsAndCuesFixture tagsAndCuesFixture)
 			[
 				new AdditionalEffectsEffectComponent(
 					[new ConditionalEffect(CreateSetByCallerData(tallyTag))],
-					copyDataFromOriginalEffect: false)
+					copyDataFromOriginalEffect: false),
 			]);
 
 		var applier = new Effect(applierData, new EffectOwnership(target, target));
@@ -134,7 +134,7 @@ public sealed class UnsetSetByCallerTests(TagsAndCuesFixture tagsAndCuesFixture)
 			[
 				new AdditionalEffectsEffectComponent(
 					[new ConditionalEffect(CreateSetByCallerData(tallyTag))],
-					copyDataFromOriginalEffect: true)
+					copyDataFromOriginalEffect: true),
 			]);
 
 		var applier = new Effect(applierData, new EffectOwnership(target, target));
@@ -166,7 +166,7 @@ public sealed class UnsetSetByCallerTests(TagsAndCuesFixture tagsAndCuesFixture)
 				new AttributeAccumulatorEffectComponent(TargetAttribute, tallyTag),
 				new AdditionalEffectsEffectComponent(
 					onCompleteAlways: [new ConditionalEffect(CreateSetByCallerData(tallyTag))],
-					copyDataFromOriginalEffect: true)
+					copyDataFromOriginalEffect: true),
 			]);
 
 		ActiveEffectHandle handle = target.EffectsManager.ApplyEffect(
@@ -189,7 +189,7 @@ public sealed class UnsetSetByCallerTests(TagsAndCuesFixture tagsAndCuesFixture)
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(tag)))
+						setByCallerFloat: new SetByCallerFloat(tag))),
 			]);
 	}
 }

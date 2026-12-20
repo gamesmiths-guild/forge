@@ -552,7 +552,7 @@ public class ReplicationTests
 		rig.Step(8);
 		client.Hit.ExecuteCount.Should().Be(1);
 		client.Hit.LastParameters!.Value.Magnitude.Should().Be(25);
-		client.Hit.LastParameters!.Value.Position.Should().BeNull();
+		client.Hit.LastParameters.Value.Position.Should().BeNull();
 
 		rig.ServerLink!.Conditions = new NetworkConditions(0.01, 0, 1);
 		rig.ServerCues.ExecuteCue(rig.ServerTag("cue.hit"), entity, null);
@@ -579,7 +579,7 @@ public class ReplicationTests
 		rig.Step(8);
 
 		client.Hit.LastParameters!.Value.Position.Should().Be(new Vector3(1.5f, -2.25f, 1e5f));
-		client.Hit.LastParameters!.Value.Normal.Should().Be(Vector3.UnitY);
+		client.Hit.LastParameters.Value.Normal.Should().Be(Vector3.UnitY);
 	}
 
 	[Fact]
@@ -1325,7 +1325,7 @@ public class ReplicationTests
 			new DurationData(DurationType.Infinite),
 			effectComponents:
 			[
-				new AdditionalEffectsEffectComponent(onCompleteAlways: [new ConditionalEffect(Rig.Raise())])
+				new AdditionalEffectsEffectComponent(onCompleteAlways: [new ConditionalEffect(Rig.Raise())]),
 			]);
 		ActiveEffectHandle chain = Rig.Apply(target, chained)!;
 		rig.Step(10);
@@ -1462,13 +1462,13 @@ public class ReplicationTests
 				new Modifier(
 					"TestAttributeSet.Attribute100",
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-1)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-1))),
 			],
 			effectComponents:
 			[
 				new TargetTagRequirementsEffectComponent(
 					new TagRequirements(
-						IgnoreTags: new TagContainer(rig.ServerTagsManager, [rig.ServerTag("state.stunned")])))
+						IgnoreTags: new TagContainer(rig.ServerTagsManager, [rig.ServerTag("state.stunned")]))),
 			]);
 	}
 
@@ -1615,7 +1615,7 @@ public class ReplicationTests
 					new Modifier(
 						"TestAttributeSet.Attribute100",
 						ModifierOperation.FlatBonus,
-						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1)))
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
 				]);
 		}
 
@@ -1702,11 +1702,11 @@ public class ReplicationTests
 					new Modifier(
 						attribute,
 						ModifierOperation.FlatBonus,
-						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount)))
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount))),
 				],
 				effectComponents:
 				[
-					new ModifierTagsEffectComponent(new TagContainer(ServerTagsManager, [ServerTag(tag)]))
+					new ModifierTagsEffectComponent(new TagContainer(ServerTagsManager, [ServerTag(tag)])),
 				],
 				cues:
 				[
@@ -1714,7 +1714,7 @@ public class ReplicationTests
 						new TagContainer(ServerTagsManager, [ServerTag(cue)]),
 						0,
 						10,
-						CueMagnitudeType.EffectLevel)
+						CueMagnitudeType.EffectLevel),
 				]);
 		}
 	}

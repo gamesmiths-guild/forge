@@ -33,7 +33,7 @@ public class EntityArrayResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 
 		node.LastResolvedArray.Should().NotBeNull();
 		node.LastResolvedArray.Should().HaveCount(3);
-		node.LastResolvedArray![0].Should().BeSameAs(owner);
+		node.LastResolvedArray[0].Should().BeSameAs(owner);
 		node.LastResolvedArray[1].Should().BeSameAs(target);
 		node.LastResolvedArray[2].Should().BeSameAs(source);
 	}

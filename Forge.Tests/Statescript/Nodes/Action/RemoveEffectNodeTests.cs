@@ -67,8 +67,8 @@ public class RemoveEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : ICla
 
 		ActiveEffectHandle? handle = target.EffectsManager.ApplyEffect(effect);
 		handle.Should().NotBeNull();
-		target.EffectsManager.RemoveEffect(handle!, forceRemoval: true);
-		handle!.IsValid.Should().BeFalse();
+		target.EffectsManager.RemoveEffect(handle, forceRemoval: true);
+		handle.IsValid.Should().BeFalse();
 
 		var graph = new Graph();
 		graph.VariableDefinitions.DefineObjectVariable("handle", handle);
@@ -95,7 +95,7 @@ public class RemoveEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : ICla
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			]);
 	}
 }

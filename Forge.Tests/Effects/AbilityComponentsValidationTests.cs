@@ -64,7 +64,7 @@ public sealed class AbilityComponentsValidationTests : IClassFixture<TagsAndCues
 				new CancelAbilityTagsEffectComponent(
 					TagsOf("color.red"),
 					null,
-					CancelAbilityTagsPolicy.OnExecution)
+					CancelAbilityTagsPolicy.OnExecution),
 			]);
 
 		act.Should().Throw<ValidationException>();
@@ -83,7 +83,7 @@ public sealed class AbilityComponentsValidationTests : IClassFixture<TagsAndCues
 				new CancelAbilityTagsEffectComponent(
 					TagsOf("color.red"),
 					null,
-					CancelAbilityTagsPolicy.OnExecution)
+					CancelAbilityTagsPolicy.OnExecution),
 			]);
 
 		act.Should().NotThrow();
@@ -101,7 +101,7 @@ public sealed class AbilityComponentsValidationTests : IClassFixture<TagsAndCues
 				new CancelAbilityTagsEffectComponent(
 					TagsOf("color.red"),
 					null,
-					CancelAbilityTagsPolicy.OnExecution)
+					CancelAbilityTagsPolicy.OnExecution),
 			]);
 
 		act.Should().NotThrow();

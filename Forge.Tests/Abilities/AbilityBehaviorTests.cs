@@ -30,7 +30,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		behavior.StartCount.Should().Be(1);
 		behavior.EndCount.Should().Be(0);
@@ -58,7 +58,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 		handle.TryActivate(out _).Should().BeTrue();
 		handle.TryActivate(out _).Should().BeTrue();
 		behaviors.Should().HaveCount(3);
@@ -97,7 +97,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? blockedHandle = Grant(entity, blocked);
 
 		blockerHandle!.TryActivate(out _).Should().BeTrue();
-		blockerHandle!.TryActivate(out _).Should().BeTrue();
+		blockerHandle.TryActivate(out _).Should().BeTrue();
 
 		// While any blocker instance active, blocked ability cannot activate.
 		blockedHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeFalse();
@@ -140,8 +140,8 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, abilityWithOwned);
 
 		handle!.TryActivate(out _).Should().BeTrue();
-		handle!.TryActivate(out _).Should().BeTrue();
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		entity.Tags.AllTags.HasAll(ownedTags).Should().BeTrue();
 
@@ -182,7 +182,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		// Second activation retriggers: ability should call previous.OnEnded() before new.OnStarted().
 		handle.TryActivate(out _).Should().BeTrue();
@@ -203,10 +203,10 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(target, data, sourceEntity: source);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags, target).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags, target).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		captured.Should().NotBeNull();
-		captured!.Owner.Should().Be(target);
+		captured.Owner.Should().Be(target);
 		captured.Source.Should().Be(source);
 		captured.Target.Should().Be(target);
 		captured.Level.Should().Be(handle.Level);
@@ -225,7 +225,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeFalse();
 	}
@@ -247,7 +247,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		entity.Attributes["TestAttributeSet.Attribute90"].BaseValue.Should().Be(baseBefore - 5);
@@ -274,7 +274,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		handle.Should().NotBeNull();
 
 		// Activation returns success (instance created then canceled).
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 		handle.IsActive.Should().BeFalse();
 		behavior.StartAttempts.Should().Be(1);
 	}
@@ -290,7 +290,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 		handle.IsActive.Should().BeTrue();
 
 		handle.Cancel();
@@ -313,7 +313,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 		handle.IsActive.Should().BeTrue();
 
 		handle.Cancel();
@@ -333,7 +333,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityEndedData? capturedData = null;
 		entity.Abilities.OnAbilityEnded += x => { capturedData = x; };
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		behavior.StartCount.Should().Be(1);
 		behavior.EndCount.Should().Be(0);
@@ -344,7 +344,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 
 		// Verify event was fired
 		capturedData.Should().NotBeNull();
-		capturedData!.Value.Ability.Should().Be(handle);
+		capturedData.Value.Ability.Should().Be(handle);
 		capturedData.Value.WasCanceled.Should().BeFalse();
 	}
 
@@ -398,7 +398,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		capturedData.Should().NotBeNull();
-		capturedData!.StringValue.Should().Be("Proc");
+		capturedData.StringValue.Should().Be("Proc");
 		capturedData.IntValue.Should().Be(7);
 
 		// Transient grant: the behavior ends the instance, so the ability is removed again and the handle is freed
@@ -429,7 +429,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 			out _).Should().BeTrue();
 
 		capturedData.Should().NotBeNull();
-		capturedData!.StringValue.Should().Be("ByTag");
+		capturedData.StringValue.Should().Be("ByTag");
 		capturedData.IntValue.Should().Be(3);
 	}
 
@@ -485,13 +485,13 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		handle.Should().NotBeNull();
 
 		var activationData = new TestActivationData("TestValue", 42);
-		handle!.TryActivate(activationData, out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(activationData, out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		capturedContext.Should().NotBeNull();
 		capturedContext.Should().BeOfType<AbilityBehaviorContext<TestActivationData>>();
 
-		var typedContext = (AbilityBehaviorContext<TestActivationData>)capturedContext!;
+		var typedContext = (AbilityBehaviorContext<TestActivationData>)capturedContext;
 		typedContext.Data.StringValue.Should().Be("TestValue");
 		typedContext.Data.IntValue.Should().Be(42);
 	}
@@ -510,7 +510,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		capturedContext.Should().NotBeNull();
@@ -532,13 +532,13 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		handle.Should().NotBeNull();
 
 		var activationData = new ValueTypeActivationData(1.5f, 2.5f, 3.5f);
-		handle!.TryActivate(activationData, out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(activationData, out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		capturedContext.Should().NotBeNull();
 		capturedContext.Should().BeOfType<AbilityBehaviorContext<ValueTypeActivationData>>();
 
-		var typedContext = (AbilityBehaviorContext<ValueTypeActivationData>)capturedContext!;
+		var typedContext = (AbilityBehaviorContext<ValueTypeActivationData>)capturedContext;
 		typedContext.Data.X.Should().Be(1.5f);
 		typedContext.Data.Y.Should().Be(2.5f);
 		typedContext.Data.Z.Should().Be(3.5f);
@@ -562,7 +562,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		var activationData1 = new TestActivationData("First", 1);
 		var activationData2 = new TestActivationData("Second", 2);
 
-		handle!.TryActivate(activationData1, out _).Should().BeTrue();
+		handle.TryActivate(activationData1, out _).Should().BeTrue();
 		handle.TryActivate(activationData2, out _).Should().BeTrue();
 
 		capturedContexts.Should().HaveCount(2);
@@ -597,7 +597,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		var activationData1 = new TestActivationData("First", 1);
 		var activationData2 = new TestActivationData("Second", 2);
 
-		handle!.TryActivate(activationData1, out _).Should().BeTrue();
+		handle.TryActivate(activationData1, out _).Should().BeTrue();
 		handle.TryActivate(activationData2, out _).Should().BeTrue();
 
 		// Both activations should have succeeded with their own context data
@@ -635,7 +635,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		});
 
 		behavior.StartCount.Should().Be(1);
-		handle!.IsActive.Should().BeTrue();
+		handle.IsActive.Should().BeTrue();
 
 		handle.Cancel();
 		behavior.EndCount.Should().Be(1);
@@ -674,7 +674,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 
 		capturedContext.Should().NotBeNull();
 		capturedPayload.Should().NotBeNull();
-		capturedPayload!.Message.Should().Be("Damage received");
+		capturedPayload.Message.Should().Be("Damage received");
 		capturedPayload.Value.Should().Be(42);
 		capturedPayload.IsActive.Should().BeTrue();
 	}
@@ -732,7 +732,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 
 		// First event should activate
 		entity.Events.Raise(new EventData { EventTags = eventTag.GetSingleTagContainer()! });
-		handle!.IsActive.Should().BeTrue();
+		handle.IsActive.Should().BeTrue();
 		handle.Cancel();
 
 		// Second event should fail due to cooldown
@@ -784,11 +784,11 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags, magnitude: 75.5f).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags, magnitude: 75.5f).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		capturedContext.Should().NotBeNull();
-		capturedContext!.Magnitude.Should().Be(75.5f);
+		capturedContext.Magnitude.Should().Be(75.5f);
 	}
 
 	[Fact]
@@ -805,11 +805,11 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		capturedContext.Should().NotBeNull();
-		capturedContext!.Magnitude.Should().Be(0f);
+		capturedContext.Magnitude.Should().Be(0f);
 	}
 
 	[Fact]
@@ -838,7 +838,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		});
 
 		capturedMagnitude.Should().Be(123.5f);
-		handle!.Cancel();
+		handle.Cancel();
 	}
 
 	[Fact]
@@ -871,7 +871,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 
 		capturedMagnitude.Should().Be(50f);
 		capturedData.Should().NotBeNull();
-		capturedData!.Message.Should().Be("Test");
+		capturedData.Message.Should().Be("Test");
 		capturedData.Value.Should().Be(42);
 	}
 
@@ -890,13 +890,13 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		handle.Should().NotBeNull();
 
 		var activationData = new TestActivationData("TestValue", 42);
-		handle!.TryActivate(activationData, out AbilityActivationFailures failureFlags, magnitude: 100f).Should().BeTrue();
+		handle.TryActivate(activationData, out AbilityActivationFailures failureFlags, magnitude: 100f).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		capturedContext.Should().NotBeNull();
 		capturedContext.Should().BeOfType<AbilityBehaviorContext<TestActivationData>>();
 
-		var typedContext = (AbilityBehaviorContext<TestActivationData>)capturedContext!;
+		var typedContext = (AbilityBehaviorContext<TestActivationData>)capturedContext;
 		typedContext.Magnitude.Should().Be(100f);
 		typedContext.Data.StringValue.Should().Be("TestValue");
 		typedContext.Data.IntValue.Should().Be(42);
@@ -917,7 +917,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _, magnitude: 10f).Should().BeTrue();
+		handle.TryActivate(out _, magnitude: 10f).Should().BeTrue();
 		handle.TryActivate(out _, magnitude: 20f).Should().BeTrue();
 		handle.TryActivate(out _, magnitude: 30f).Should().BeTrue();
 
@@ -942,7 +942,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		AbilityHandle? handle = Grant(entity, data);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _, magnitude: 50f).Should().BeTrue();
+		handle.TryActivate(out _, magnitude: 50f).Should().BeTrue();
 		handle.TryActivate(out _, magnitude: 75f).Should().BeTrue();
 
 		capturedMagnitudes.Should().HaveCount(2);
@@ -996,7 +996,8 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		TagContainer? activationOwnedTags = null,
 		AbilityTriggerData? abilityTriggerData = null)
 	{
-		EffectData[] cooldownEffectData = [new EffectData(
+		EffectData[] cooldownEffectData = [
+			new EffectData(
 			$"{name} Cooldown",
 			new DurationData(
 				DurationType.HasDuration,
@@ -1006,8 +1007,9 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 			effectComponents:
 			[
 				new ModifierTagsEffectComponent(
-					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, ["simple.tag"])))
-			])];
+					new TagContainer(_tagsManager, TestUtils.StringToTag(_tagsManager, ["simple.tag"]))),
+			]),
+		];
 
 		var costEffectData = new EffectData(
 			$"{name} Cost",
@@ -1018,7 +1020,7 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(
 						MagnitudeCalculationType.ScalableFloat,
-						scalableFloatMagnitude: new ScalableFloat(costMagnitude)))
+						scalableFloatMagnitude: new ScalableFloat(costMagnitude))),
 			]);
 
 		return new AbilityData(

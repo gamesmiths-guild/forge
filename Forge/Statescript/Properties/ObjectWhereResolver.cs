@@ -20,7 +20,7 @@ public class ObjectWhereResolver<T>(IObjectArrayResolver<T> source, IPropertyRes
 	private readonly IObjectArrayResolver<T> _source = source;
 
 	private readonly IPropertyResolver _predicate =
-		BooleanTypeUtils.ValidateBoolOperand(nameof(ObjectWhereResolver<T>), nameof(predicate), predicate);
+		BooleanTypeUtils.ValidateBoolOperand(nameof(ObjectWhereResolver<>), nameof(predicate), predicate);
 
 	/// <inheritdoc/>
 	public override T[] ResolveArray(GraphContext graphContext)

@@ -163,7 +163,7 @@ public class AbilityDataResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					CostAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5))),
 			]);
 
 		var cooldownEffect = new EffectData(
@@ -188,6 +188,6 @@ public class AbilityDataResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		handle.TryActivate(out _).Should().BeTrue();
 		captureNode.CapturedGraphContext.Should().NotBeNull();
 
-		return (captureNode.CapturedGraphContext!, handle, owner);
+		return (captureNode.CapturedGraphContext, handle, owner);
 	}
 }

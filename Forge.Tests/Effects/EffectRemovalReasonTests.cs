@@ -170,9 +170,9 @@ public class EffectRemovalReasonTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 	private static RecordingEffectComponent ComponentInstance(ActiveEffectHandle? handle)
 	{
 		handle.Should().NotBeNull();
-		RecordingEffectComponent? instance = handle!.GetComponent<RecordingEffectComponent>();
+		RecordingEffectComponent? instance = handle.GetComponent<RecordingEffectComponent>();
 		instance.Should().NotBeNull();
-		return instance!;
+		return instance;
 	}
 
 	private static ActiveEffectHandle? ApplyEffect(TestEntity target, EffectData effectData)
@@ -200,7 +200,7 @@ public class EffectRemovalReasonTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			],
 			effectComponents: [component],
 			cues: [CreateCueData()]);
@@ -217,7 +217,7 @@ public class EffectRemovalReasonTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 				new Modifier(
 					TargetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5)))
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
 			],
 			new StackingData(
 				new ScalableInt(3),

@@ -22,7 +22,6 @@ internal struct ChannelData
 
 	private int _flatSum;
 	private double _percentSum;
-	private double _percentTotal;
 
 	/// <summary>
 	/// Gets or sets an override value at this channel.
@@ -40,7 +39,7 @@ internal struct ChannelData
 	/// <summary>
 	/// Gets the aggregated percent modifier for this channel, as a multiplier.
 	/// </summary>
-	public readonly double PercentModifier => 1 + _percentTotal;
+	public double PercentModifier { readonly get => 1 + field; private set; }
 
 	/// <summary>
 	/// Copies the channel with groups of its own, for an entity snapshot.
@@ -242,7 +241,7 @@ internal struct ChannelData
 
 	private void UpdatePercentTotal()
 	{
-		_percentTotal = _percentSum
+		PercentModifier = _percentSum
 			+ Extreme(_percentMaxGroup, null, AggregationMode.Max)
 			+ Extreme(_percentMinGroup, null, AggregationMode.Min);
 	}

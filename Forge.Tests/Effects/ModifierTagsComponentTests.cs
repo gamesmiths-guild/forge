@@ -301,7 +301,7 @@ public class ModifierTagsComponentTests(TagsAndCuesFixture tagsAndCuesFixture) :
 				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(duration))),
 			effectComponents:
 			[
-				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags))
+				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags)),
 			]);
 	}
 
@@ -314,7 +314,7 @@ public class ModifierTagsComponentTests(TagsAndCuesFixture tagsAndCuesFixture) :
 			new DurationData(DurationType.Infinite),
 			effectComponents:
 			[
-				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags))
+				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags)),
 			]);
 	}
 
@@ -335,7 +335,7 @@ public class ModifierTagsComponentTests(TagsAndCuesFixture tagsAndCuesFixture) :
 				StackExpirationPolicy.RemoveSingleStackAndRefreshDuration),
 			effectComponents:
 			[
-				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags))
+				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, tags)),
 			]);
 	}
 }

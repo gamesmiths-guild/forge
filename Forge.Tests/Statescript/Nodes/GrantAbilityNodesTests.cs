@@ -48,7 +48,7 @@ public class GrantAbilityNodesTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 
 		owner.Abilities.TryGetAbility(abilityData, out AbilityHandle? handle);
 		handle.Should().NotBeNull();
-		handle!.IsValid.Should().BeTrue();
+		handle.IsValid.Should().BeTrue();
 
 		processor.GraphContext.GraphVariables.TryGetObject("grantedAbility", out object? outputHandle)
 			.Should().BeTrue();
@@ -132,7 +132,7 @@ public class GrantAbilityNodesTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 
 		owner.Abilities.TryGetAbility(abilityData, out AbilityHandle? handle);
 		handle.Should().NotBeNull();
-		handle!.IsValid.Should().BeTrue();
+		handle.IsValid.Should().BeTrue();
 	}
 
 	[Fact]
