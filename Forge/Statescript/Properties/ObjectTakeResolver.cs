@@ -18,7 +18,7 @@ public class ObjectTakeResolver<T>(IObjectArrayResolver<T> source, IPropertyReso
 	private readonly IObjectArrayResolver<T> _source = source;
 
 	private readonly IPropertyResolver _count =
-		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectTakeResolver<T>), nameof(count), count);
+		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectTakeResolver<>), nameof(count), count);
 
 	/// <inheritdoc/>
 	public override T[] ResolveArray(GraphContext graphContext)

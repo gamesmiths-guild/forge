@@ -25,8 +25,6 @@ public class Graph
 	/// </summary>
 	private const byte DisableSubgraphEntry = byte.MaxValue;
 
-	private GraphNetworkTable? _networkTable;
-
 	/// <summary>
 	/// Gets the entry node of the graph.
 	/// </summary>
@@ -50,7 +48,7 @@ public class Graph
 	public GraphVariableDefinitions VariableDefinitions { get; }
 
 	// Worked out from the finished graph the first time a networked game or an editor asks.
-	internal GraphNetworkTable NetworkTable => _networkTable ??= new GraphNetworkTable(this);
+	internal GraphNetworkTable NetworkTable => field ??= new GraphNetworkTable(this);
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Graph"/> class.

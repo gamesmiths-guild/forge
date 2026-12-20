@@ -164,11 +164,8 @@ public class AttributeListenerNode(StringKey attributeKey) : StateNode<Attribute
 			return;
 		}
 
-		if (nodeContext.SubscribedAttribute is not null)
-		{
-			nodeContext.SubscribedAttribute.OnValueChanged -= nodeContext.Handler;
-			nodeContext.SubscribedAttribute = null;
-		}
+		nodeContext.SubscribedAttribute?.OnValueChanged -= nodeContext.Handler;
+		nodeContext.SubscribedAttribute = null;
 
 		if (nodeContext.WatchedEntity is null
 			|| !nodeContext.WatchedEntity.Attributes.TryGetAttribute(_attributeKey, out EntityAttribute? attribute))

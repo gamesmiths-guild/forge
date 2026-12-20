@@ -86,7 +86,6 @@ public sealed class ReplicationClient
 	private uint _ackMask;
 	private bool _ackPending;
 	private bool _effectOwnersStale;
-	private bool _holdsUntilShown;
 
 	/// <summary>
 	/// Raised when the server spawned an entity and the host made it, after it was bound.
@@ -229,11 +228,11 @@ public sealed class ReplicationClient
 	/// </remarks>
 	public bool HoldsUntilShown
 	{
-		get => _holdsUntilShown;
+		get;
 		set
 		{
-			bool releasing = _holdsUntilShown && !value;
-			_holdsUntilShown = value;
+			bool releasing = field && !value;
+			field = value;
 
 			if (releasing)
 			{

@@ -17,7 +17,7 @@ public class ObjectSkipResolver<T>(IObjectArrayResolver<T> source, IPropertyReso
 	private readonly IObjectArrayResolver<T> _source = source;
 
 	private readonly IPropertyResolver _count =
-		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectSkipResolver<T>), nameof(count), count);
+		ArrayResolverUtils.ValidateNumericOperand(nameof(ObjectSkipResolver<>), nameof(count), count);
 
 	/// <inheritdoc/>
 	public override T[] ResolveArray(GraphContext graphContext)

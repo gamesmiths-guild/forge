@@ -75,7 +75,6 @@ public sealed class ReplicationServer
 	private readonly CueObserver _cueObserver;
 	private readonly GraphObserver _graphObserver;
 	private readonly ShotObserver _shotObserver;
-	private EffectVisibility _defaultEffectVisibility = EffectVisibility.Public;
 	private uint _nextId = 1;
 
 	/// <summary>
@@ -126,11 +125,11 @@ public sealed class ReplicationServer
 	/// would say nothing.</exception>
 	public EffectVisibility DefaultEffectVisibility
 	{
-		get => _defaultEffectVisibility;
-		set => _defaultEffectVisibility = value != EffectVisibility.Default
+		get;
+		set => field = value != EffectVisibility.Default
 			? value
 			: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
-	}
+	} = EffectVisibility.Public;
 
 	/// <summary>
 	/// Gets the entities being replicated, in the order they were registered.
