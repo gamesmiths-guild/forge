@@ -60,13 +60,13 @@ After that: the [guides](docs/guides/README.md) for recipes and the [documentati
 
 ### Using an engine
 
-Forge runs anywhere .NET Standard 2.1 or .NET 10 runs. Implement `IForgeEntity` on your game objects and call two update methods from your loop.
+Forge runs anywhere .NET 10 runs. Implement `IForgeEntity` on your game objects and call two update methods from your loop.
 
 Using **Godot**? [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot) adds nodes, Inspector resources, a tags editor and a visual Statescript editor, plus playable samples.
 
 ## Installation
 
-Forge targets **.NET Standard 2.1**, for broad engine compatibility, and **.NET 10**.
+Forge targets **.NET 10**.
 
 - **NuGet (recommended):** `dotnet add package Gamesmiths.Forge`, or search for `Gamesmiths.Forge` in your IDE's package manager.
 - **Precompiled:** download the `.dll` from the [Releases](https://github.com/gamesmiths-guild/forge/releases) page.

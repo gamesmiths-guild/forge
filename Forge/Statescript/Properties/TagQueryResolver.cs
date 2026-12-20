@@ -53,8 +53,8 @@ public class TagQueryResolver : IPropertyResolver
 		IEntityResolver entityResolver,
 		TagQuerySource tagQuerySource = TagQuerySource.AllTags)
 	{
-		EnsureNotNull(query, nameof(query));
-		EnsureNotNull(entityResolver, nameof(entityResolver));
+		ArgumentNullException.ThrowIfNull(query);
+		ArgumentNullException.ThrowIfNull(entityResolver);
 
 		_entityResolver = entityResolver;
 		_query = query;
@@ -145,7 +145,7 @@ public class TagQueryResolver : IPropertyResolver
 
 	private static TagQuery BuildQuery(TagQueryExpression queryExpression)
 	{
-		EnsureNotNull(queryExpression, nameof(queryExpression));
+		ArgumentNullException.ThrowIfNull(queryExpression);
 
 		return TagQuery.BuildQuery(queryExpression);
 	}
@@ -164,19 +164,5 @@ public class TagQueryResolver : IPropertyResolver
 				tagQuerySource,
 				$"Unsupported {nameof(TagQuerySource)} value."),
 		};
-	}
-
-	private static void EnsureNotNull<T>(T value, string paramName)
-		where T : class
-	{
-#if NET8_0_OR_GREATER
-		_ = paramName;
-		ArgumentNullException.ThrowIfNull(value);
-#else
-		if (value is null)
-		{
-			throw new ArgumentNullException(paramName);
-		}
-#endif
 	}
 }

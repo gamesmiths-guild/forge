@@ -48,9 +48,6 @@ jobs:
 
       - name: Rename DLLs for artifact upload
         run: |
-          mv Forge/bin/Release/netstandard2.1/Gamesmiths.Forge.dll ./artifacts/Gamesmiths.Forge.netstandard2.1.dll
-          mv Forge/bin/Release/netstandard2.1/Gamesmiths.Forge.pdb ./artifacts/Gamesmiths.Forge.netstandard2.1.pdb
-          mv Forge/bin/Release/netstandard2.1/Gamesmiths.Forge.xml ./artifacts/Gamesmiths.Forge.netstandard2.1.xml
           mv Forge/bin/Release/net10.0/Gamesmiths.Forge.dll ./artifacts/Gamesmiths.Forge.net10.0.dll
           mv Forge/bin/Release/net10.0/Gamesmiths.Forge.pdb ./artifacts/Gamesmiths.Forge.net10.0.pdb
           mv Forge/bin/Release/net10.0/Gamesmiths.Forge.xml ./artifacts/Gamesmiths.Forge.net10.0.xml

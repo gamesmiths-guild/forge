@@ -42,14 +42,7 @@ public class ObjectAppendResolver<T> : ObjectArrayResolver<T>
 
 	private static void ValidateElements(IObjectResolver<T>[] elements)
 	{
-#if NET8_0_OR_GREATER
 		ArgumentNullException.ThrowIfNull(elements);
-#else
-		if (elements is null)
-		{
-			throw new ArgumentNullException(nameof(elements));
-		}
-#endif
 
 		for (int i = 0; i < elements.Length; i++)
 		{

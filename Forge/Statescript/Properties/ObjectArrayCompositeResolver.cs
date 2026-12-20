@@ -16,14 +16,7 @@ public class ObjectArrayCompositeResolver<T> : ObjectArrayResolver<T>
 	/// <param name="elementResolvers">The nested resolvers that produce the array elements.</param>
 	public ObjectArrayCompositeResolver(params IObjectResolver<T>[] elementResolvers)
 	{
-#if NET8_0_OR_GREATER
 		ArgumentNullException.ThrowIfNull(elementResolvers);
-#else
-		if (elementResolvers is null)
-		{
-			throw new ArgumentNullException(nameof(elementResolvers));
-		}
-#endif
 
 		for (int i = 0; i < elementResolvers.Length; i++)
 		{

@@ -37,20 +37,8 @@ public class ArrayResolver : IArrayPropertyResolver
 	/// <param name="elementResolvers">The nested resolvers that produce the array elements.</param>
 	public ArrayResolver(Type elementType, params IPropertyResolver[] elementResolvers)
 	{
-#if NET8_0_OR_GREATER
 		ArgumentNullException.ThrowIfNull(elementType);
 		ArgumentNullException.ThrowIfNull(elementResolvers);
-#else
-		if (elementType is null)
-		{
-			throw new ArgumentNullException(nameof(elementType));
-		}
-
-		if (elementResolvers is null)
-		{
-			throw new ArgumentNullException(nameof(elementResolvers));
-		}
-#endif
 
 		ValidateResolverTypes(elementType, elementResolvers);
 		ElementType = elementType;
@@ -72,14 +60,7 @@ public class ArrayResolver : IArrayPropertyResolver
 
 	private static Type ResolveElementType(IPropertyResolver[] elementResolvers)
 	{
-#if NET8_0_OR_GREATER
 		ArgumentNullException.ThrowIfNull(elementResolvers);
-#else
-		if (elementResolvers is null)
-		{
-			throw new ArgumentNullException(nameof(elementResolvers));
-		}
-#endif
 
 		if (elementResolvers.Length == 0)
 		{
