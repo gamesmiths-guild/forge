@@ -364,7 +364,7 @@ public class ListenerNodesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 
 		// Removing the grant while the ability is active defers removal to deactivation, which frees the handle before
 		// the ability-ended event reaches listeners.
-		owner.EffectsManager.RemoveEffect(effectHandle!);
+		owner.EffectsManager.RemoveEffect(effectHandle);
 		onEnded.ExecutionCount.Should().Be(0);
 
 		watchedHandle.Cancel();

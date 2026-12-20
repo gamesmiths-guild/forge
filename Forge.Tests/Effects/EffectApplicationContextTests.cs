@@ -215,7 +215,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 
 		result.Should().BeTrue();
 		data.Should().NotBeNull();
-		data!.Damage.Should().Be(50f);
+		data.Damage.Should().Be(50f);
 		data.IsCritical.Should().BeTrue();
 		data.HitLocations.Should().BeEquivalentTo("Leg");
 	}

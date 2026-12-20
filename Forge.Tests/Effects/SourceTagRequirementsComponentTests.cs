@@ -69,7 +69,7 @@ public class SourceTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 			ongoingTagRequirements: new TagRequirements(IgnoreTags: TagsOf("color.red"))));
 
 		handle.Should().NotBeNull();
-		handle!.IsInhibited.Should().BeFalse();
+		handle.IsInhibited.Should().BeFalse();
 
 		ActiveEffectHandle? silence = ApplyTagEffect(caster, TagsOf("color.red"));
 		handle.IsInhibited.Should().BeTrue();
@@ -90,7 +90,7 @@ public class SourceTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 			removalTagRequirements: new TagRequirements(RequiredTags: TagsOf("color.red"))));
 
 		handle.Should().NotBeNull();
-		handle!.IsValid.Should().BeTrue();
+		handle.IsValid.Should().BeTrue();
 
 		ApplyTagEffect(caster, TagsOf("color.red"));
 		handle.IsValid.Should().BeFalse();

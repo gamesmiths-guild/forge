@@ -114,7 +114,7 @@ public class AttributeRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 		ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffect(auraEffect);
 
 		handle.Should().NotBeNull();
-		handle!.IsInhibited.Should().BeTrue();
+		handle.IsInhibited.Should().BeTrue();
 
 		ChangeHealth(entity, -60);
 		handle.IsInhibited.Should().BeFalse();
@@ -137,7 +137,7 @@ public class AttributeRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 		ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffect(shieldEffect);
 
 		handle.Should().NotBeNull();
-		handle!.IsValid.Should().BeTrue();
+		handle.IsValid.Should().BeTrue();
 
 		ChangeHealth(entity, -50);
 		handle.IsValid.Should().BeTrue();
@@ -175,8 +175,8 @@ public class AttributeRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 		ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffect(auraEffect);
 		handle.Should().NotBeNull();
 
-		entity.EffectsManager.RemoveEffect(handle!, true);
-		handle!.IsValid.Should().BeFalse();
+		entity.EffectsManager.RemoveEffect(handle, true);
+		handle.IsValid.Should().BeFalse();
 
 		// The component must have unsubscribed; this would otherwise touch a freed handle.
 		ChangeHealth(entity, -60);

@@ -44,7 +44,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 	}
@@ -72,11 +72,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		effectHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
 		abilityHandle.IsActive.Should().BeFalse();
@@ -110,11 +110,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		effectHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
@@ -152,14 +152,14 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		for (int i = 0; i < 3; i++)
 		{
-			abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+			abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 			failureFlags.Should().Be(AbilityActivationFailures.None);
 		}
 
-		abilityHandle!.IsActive.Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
 		entity.Tags.AllTags.HasAll(ownedTags).Should().BeTrue();
 
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
 
@@ -192,7 +192,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityEndedData? capturedData = null;
 		entity.Abilities.OnAbilityEnded += x => capturedData = x;
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		entity.EffectsManager.RemoveEffect(effectHandle!);
@@ -200,7 +200,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		// A grant removed under CancelImmediately tears the ability away rather than letting it finish, so listeners
 		// have to be able to tell it apart from a natural ending.
 		capturedData.Should().NotBeNull();
-		capturedData!.Value.WasCanceled.Should().BeTrue();
+		capturedData.Value.WasCanceled.Should().BeTrue();
 	}
 
 	[Fact]
@@ -238,15 +238,15 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		effectHandle2.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 		abilityHandle.IsActive.Should().BeTrue();
 
-		entity.EffectsManager.RemoveEffect(effectHandle2!);
+		entity.EffectsManager.RemoveEffect(effectHandle2);
 
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
 		abilityHandle.IsActive.Should().BeFalse();
@@ -287,12 +287,12 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		effectHandle2.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
-		entity.EffectsManager.RemoveEffect(effectHandle!);
-		entity.EffectsManager.RemoveEffect(effectHandle2!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
+		entity.EffectsManager.RemoveEffect(effectHandle2);
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
 
 		abilityHandle.IsActive.Should().BeFalse();
@@ -326,11 +326,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
-		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags!);
+		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags);
 
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
@@ -374,11 +374,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		effectHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
-		entity.EffectsManager.RemoveEffect(effectHandle!);
+		entity.EffectsManager.RemoveEffect(effectHandle);
 
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
@@ -470,10 +470,10 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
 		// The permanent share goes, the effect's grant stays.
-		entity.Abilities.RevokeAbility(abilityHandle!).Should().BeTrue();
+		entity.Abilities.RevokeAbility(abilityHandle).Should().BeTrue();
 
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
-		abilityHandle!.IsValid.Should().BeTrue();
+		abilityHandle.IsValid.Should().BeTrue();
 
 		entity.EffectsManager.RemoveEffect(effectHandle!);
 
@@ -497,10 +497,10 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 		abilityHandle.Should().NotBeNull();
 
-		entity.Abilities.RevokeAbility(abilityHandle!).Should().BeFalse();
+		entity.Abilities.RevokeAbility(abilityHandle).Should().BeFalse();
 
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
-		abilityHandle!.IsValid.Should().BeTrue();
+		abilityHandle.IsValid.Should().BeTrue();
 	}
 
 	[Fact]
@@ -646,11 +646,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Should().NotBeNull();
 
 		// RevokeAbility would not touch this grant; ClearAbility drops it regardless of who owns it.
-		entity.Abilities.RevokeAbility(abilityHandle!).Should().BeFalse();
-		entity.Abilities.ClearAbility(abilityHandle!).Should().BeTrue();
+		entity.Abilities.RevokeAbility(abilityHandle).Should().BeFalse();
+		entity.Abilities.ClearAbility(abilityHandle).Should().BeTrue();
 
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
-		abilityHandle!.IsValid.Should().BeFalse();
+		abilityHandle.IsValid.Should().BeFalse();
 
 		// The granting effect still believes it owns the ability. Its removal must be a quiet no-op rather than a
 		// throw or a resurrected entry, and it must not grant the ability back.
@@ -678,7 +678,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		entity.Abilities.ClearAbility(abilityHandle!).Should().BeTrue();
+		entity.Abilities.ClearAbility(abilityHandle).Should().BeTrue();
 
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
 	}
@@ -704,7 +704,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 
-		entity.Abilities.ClearAbility(abilityHandle!).Should().BeTrue();
+		entity.Abilities.ClearAbility(abilityHandle).Should().BeTrue();
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
 
 		// The orphaned application is inert: unapplying it neither throws nor resurrects anything.
@@ -716,7 +716,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? regrantedHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 
 		regrantedHandle.Should().NotBeNull();
-		regrantedHandle!.IsValid.Should().BeTrue();
+		regrantedHandle.IsValid.Should().BeTrue();
 		regrantedHandle.Should().NotBeSameAs(abilityHandle);
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 	}
@@ -744,7 +744,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		// Removing the only grant under RemoveOnEnd leaves the ability registered with an empty source list, waiting
@@ -817,7 +817,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		CreateAndApplyTagEffect(entity, TagsOf("color.red"));
 
-		abilityHandle!.IsInhibited.Should().BeFalse();
+		abilityHandle.IsInhibited.Should().BeFalse();
 
 		int changedCount = 0;
 		entity.Abilities.OnAbilityChanged += _ => changedCount++;
@@ -991,11 +991,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle1.Should().Be(abilityHandle2);
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		entity.EffectsManager.RemoveEffect(effectHandle1!);
+		entity.EffectsManager.RemoveEffect(effectHandle1);
 
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		entity.EffectsManager.RemoveEffect(effectHandle2!);
+		entity.EffectsManager.RemoveEffect(effectHandle2);
 
 		entity.Abilities.GrantedAbilities.Should().BeEmpty();
 	}
@@ -1035,7 +1035,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			grantAbilityEffectData,
 			new EffectOwnership(entity, null));
 
-		CreateAndApplyTagEffect(entity, blockingTags!);
+		CreateAndApplyTagEffect(entity, blockingTags);
 
 		entity.EffectsManager.ApplyEffect(grantAbilityEffect);
 
@@ -1077,7 +1077,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
 		// Remove the temporary effect.
-		entity.EffectsManager.RemoveEffect(temporaryEffectHandle!);
+		entity.EffectsManager.RemoveEffect(temporaryEffectHandle);
 
 		// The ability should still be granted because of the initial permanent grant.
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
@@ -1268,7 +1268,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		permanentAbilityHandle.Should().Be(temporaryAbilityHandle);
 
 		// Remove the temporary effect.
-		entity.EffectsManager.RemoveEffect(temporaryEffectHandle!);
+		entity.EffectsManager.RemoveEffect(temporaryEffectHandle);
 
 		// The ability should still be granted because of the initial permanent grant.
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
@@ -1312,10 +1312,10 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
 		// Inhibit the temporary effect by adding the tag.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		// The ability should not be inhibited because it was granted permanently.
-		abilityHandle!.IsInhibited.Should().BeFalse();
+		abilityHandle.IsInhibited.Should().BeFalse();
 	}
 
 	[Fact]
@@ -1348,10 +1348,10 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
 		// Inhibit the temporary effect by adding the tag.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		// The ability should now be inhibited.
-		abilityHandle!.IsInhibited.Should().BeTrue();
+		abilityHandle.IsInhibited.Should().BeTrue();
 
 		// Grant ability with an instant effect, making it permanent and removing inhibition.
 		SetupAbility(
@@ -1403,19 +1403,19 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
 		// Inhibit the first effect.
-		CreateAndApplyTagEffect(entity, ignoreTags1!);
+		CreateAndApplyTagEffect(entity, ignoreTags1);
 
 		// Ability should not be inhibited yet, but it should be deactivated.
 		abilityHandle.IsInhibited.Should().BeFalse();
 		abilityHandle.IsActive.Should().BeFalse();
 
 		// Inhibit the second effect.
-		CreateAndApplyTagEffect(entity, ignoreTags2!);
+		CreateAndApplyTagEffect(entity, ignoreTags2);
 
 		// Now the ability should be fully inhibited.
 		abilityHandle.IsInhibited.Should().BeTrue();
@@ -1469,11 +1469,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.GrantedAbilities.Should().HaveCount(2);
 
 		// Inhibit every grant source of the first ability only.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		// The first ability is fully inhibited even though the second ability's grant is still active.
-		inhibitedHandle!.IsInhibited.Should().BeTrue();
-		untouchedHandle!.IsInhibited.Should().BeFalse();
+		inhibitedHandle.IsInhibited.Should().BeTrue();
+		untouchedHandle.IsInhibited.Should().BeFalse();
 
 		inhibitedHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeFalse();
 		failureFlags.Should().Be(AbilityActivationFailures.Inhibited);
@@ -1527,11 +1527,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		// Inhibit both granting effects, the Ignore one first so that the reacting grant is the one that
 		// re-evaluates the ability while every source is already inhibited.
-		CreateAndApplyTagEffect(entity, ignoreTags2!);
-		CreateAndApplyTagEffect(entity, ignoreTags1!);
+		CreateAndApplyTagEffect(entity, ignoreTags2);
+		CreateAndApplyTagEffect(entity, ignoreTags1);
 
 		// The Ignore grant does not react to its effect being inhibited, so it keeps the ability enabled.
-		abilityHandle!.IsInhibited.Should().BeFalse();
+		abilityHandle.IsInhibited.Should().BeFalse();
 		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 	}
@@ -1564,9 +1564,9 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Should().NotBeNull();
 
 		// Inhibit the ability.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
-		abilityHandle!.IsInhibited.Should().BeTrue();
+		abilityHandle.IsInhibited.Should().BeTrue();
 
 		// Add a new, non-inhibited source for the same ability.
 		SetupAbility(
@@ -1613,15 +1613,15 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		for (int i = 0; i < 3; i++)
 		{
-			abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+			abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 			failureFlags.Should().Be(AbilityActivationFailures.None);
 		}
 
-		abilityHandle!.IsActive.Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
 		entity.Tags.AllTags.HasAll(ownedTags).Should().BeTrue();
 
 		// Inhibit the granting effect.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		abilityHandle.IsInhibited.Should().BeTrue();
 
@@ -1662,16 +1662,16 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityEndedData? capturedData = null;
 		entity.Abilities.OnAbilityEnded += x => capturedData = x;
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		// Inhibit the granting effect.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		// A grant inhibited under CancelImmediately tears the ability away rather than letting it finish, exactly as a
 		// removal does, so listeners have to be able to tell it apart from a natural ending.
 		capturedData.Should().NotBeNull();
-		capturedData!.Value.WasCanceled.Should().BeTrue();
+		capturedData.Value.WasCanceled.Should().BeTrue();
 	}
 
 	[Fact]
@@ -1702,12 +1702,12 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
 		// Inhibit the granting effect.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		// With RemoveOnEnd policy, the ability is not inhibited while active.
 		abilityHandle.IsInhibited.Should().BeFalse();
@@ -1749,11 +1749,11 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		// Inhibit the granting effect.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		// With Ignore policy, the ability is never inhibited.
 		abilityHandle.IsInhibited.Should().BeFalse();
@@ -1793,7 +1793,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
-		abilityHandle!.IsInhibited.Should().BeTrue();
+		abilityHandle.IsInhibited.Should().BeTrue();
 	}
 
 	[Fact]
@@ -1840,13 +1840,13 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle2.Should().NotBeNull();
 		abilityHandle.Should().Be(abilityHandle2);
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
-		abilityHandle2!.IsActive.Should().BeTrue();
+		abilityHandle2.IsActive.Should().BeTrue();
 
 		// Inhibit the granting effect with RemoveOnEnd policy.
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		// With RemoveOnEnd policy, the ability is not inhibited while active.
 		abilityHandle.IsInhibited.Should().BeFalse();
@@ -1855,7 +1855,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle2.IsActive.Should().BeTrue();
 
 		// Inhibit the second granting effect with CancelImmediately policy.
-		CreateAndApplyTagEffect(entity, ignoreTags2!);
+		CreateAndApplyTagEffect(entity, ignoreTags2);
 
 		// Now that it's no longer active, it should become inhibited.
 		abilityHandle.IsActive.Should().BeFalse();
@@ -1884,7 +1884,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			out _);
 
 		abilityHandle.Should().NotBeNull();
-		abilityHandle!.Level.Should().Be(5);
+		abilityHandle.Level.Should().Be(5);
 	}
 
 	[Fact]
@@ -1916,7 +1916,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			effectLevel: 2); // Granting effect is level 2
 
 		abilityHandle.Should().NotBeNull();
-		abilityHandle!.Level.Should().Be(3); // Curve should evaluate to 3
+		abilityHandle.Level.Should().Be(3); // Curve should evaluate to 3
 	}
 
 	[Fact]
@@ -1940,7 +1940,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			out _);
 
 		abilityHandle.Should().NotBeNull();
-		abilityHandle!.Level.Should().Be(2);
+		abilityHandle.Level.Should().Be(2);
 
 		// Grant again at level 3 with override policy for higher levels
 		SetupAbility(
@@ -2012,10 +2012,10 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity1.Abilities.GrantedAbilities.Should().HaveCount(2);
 
 		// Activate one and ensure the other is not affected
-		abilityHandle1!.TryActivate(out AbilityActivationFailures failureFlags1).Should().BeTrue();
+		abilityHandle1.TryActivate(out AbilityActivationFailures failureFlags1).Should().BeTrue();
 		failureFlags1.Should().Be(AbilityActivationFailures.None);
 		abilityHandle1.IsActive.Should().BeTrue();
-		abilityHandle2!.IsActive.Should().BeFalse();
+		abilityHandle2.IsActive.Should().BeFalse();
 	}
 
 	[Fact]
@@ -2726,7 +2726,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? handle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -2757,7 +2757,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? handle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -2788,7 +2788,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? handle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -2822,7 +2822,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? handle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -2852,7 +2852,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? handle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -3283,13 +3283,13 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		grantHandle.Should().NotBeNull();
 
 		// Activate twice to simulate two instances.
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.TryActivate(out failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		// Remove grant; ability should not be removed until all instances end.
-		entity.EffectsManager.RemoveEffect(grantHandle!);
+		entity.EffectsManager.RemoveEffect(grantHandle);
 
 		// Still present because policy is RemoveOnEnd and still active.
 		entity.Abilities.GrantedAbilities.Should().Contain(handle);
@@ -3316,7 +3316,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? handle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.Cancel();
 		handle.IsActive.Should().BeFalse();
@@ -3438,9 +3438,9 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		CostData[]? costData = abilityHandle!.GetCostData();
+		CostData[]? costData = abilityHandle.GetCostData();
 		costData.Should().ContainSingle();
-		costData![0].Attribute.Should().Be("TestAttributeSet.Attribute90");
+		costData[0].Attribute.Should().Be("TestAttributeSet.Attribute90");
 		costData[0].Cost.Should().Be(expectedCost);
 
 		abilityHandle.GetCostForAttribute("TestAttributeSet.Attribute90").Should().Be(expectedCost);
@@ -3689,9 +3689,9 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		CostData[]? costData = abilityHandle!.GetCostData();
+		CostData[]? costData = abilityHandle.GetCostData();
 		costData.Should().ContainSingle();
-		costData![0].Attribute.Should().Be("TestAttributeSet.Attribute90");
+		costData[0].Attribute.Should().Be("TestAttributeSet.Attribute90");
 		costData[0].Cost.Should().Be(-9);
 
 		abilityHandle.GetCostForAttribute("TestAttributeSet.Attribute90").Should().Be(-9);
@@ -3845,13 +3845,13 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		};
 
 		// Activate the ability
-		abilityHandle!.TryActivate(out _).Should().BeTrue();
+		abilityHandle.TryActivate(out _).Should().BeTrue();
 		abilityHandle.Cancel();
 
 		// Verify the event was fired exactly once, with the canceled flag set.
 		eventCount.Should().Be(1);
 		capturedData.Should().NotBeNull();
-		capturedData!.Value.Ability.Should().Be(abilityHandle);
+		capturedData.Value.Ability.Should().Be(abilityHandle);
 		capturedData.Value.WasCanceled.Should().BeTrue();
 	}
 
@@ -4025,7 +4025,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
-		abilityHandle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		abilityHandle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		abilityHandle.IsActive.Should().BeTrue();
 
@@ -4062,7 +4062,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
-		abilityHandle!.IsActive.Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
 	}
 
 	[Fact]
@@ -4088,7 +4088,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
-		abilityHandle!.IsActive.Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
 	}
 
 	[Fact]
@@ -4108,7 +4108,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		ignoreTags.Should().NotBeNull();
 
 		// Apply the inhibiting tag before granting the ability
-		CreateAndApplyTagEffect(entity, ignoreTags!);
+		CreateAndApplyTagEffect(entity, ignoreTags);
 
 		AbilityHandle? abilityHandle = SetupAbility(
 			entity,
@@ -4121,7 +4121,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		abilityHandle.Should().NotBeNull();
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
-		abilityHandle!.IsInhibited.Should().BeTrue();
+		abilityHandle.IsInhibited.Should().BeTrue();
 		abilityHandle.IsActive.Should().BeFalse();
 	}
 
@@ -4142,7 +4142,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		ignoreTags.Should().NotBeNull();
 
 		// Apply the inhibiting tag before granting the ability
-		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags!);
+		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags);
 
 		AbilityHandle? abilityHandle = SetupAbility(
 			entity,
@@ -4154,7 +4154,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			tryActivateOnEnable: true);
 
 		abilityHandle.Should().NotBeNull();
-		abilityHandle!.IsInhibited.Should().BeTrue();
+		abilityHandle.IsInhibited.Should().BeTrue();
 		abilityHandle.IsActive.Should().BeFalse();
 
 		// Remove the inhibiting tag to enable the effect
@@ -4181,7 +4181,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		ignoreTags.Should().NotBeNull();
 
 		// Apply the inhibiting tag before granting the ability
-		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags!);
+		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags);
 
 		AbilityHandle? abilityHandle = SetupAbility(
 			entity,
@@ -4193,7 +4193,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			tryActivateOnEnable: false);
 
 		abilityHandle.Should().NotBeNull();
-		abilityHandle!.IsInhibited.Should().BeTrue();
+		abilityHandle.IsInhibited.Should().BeTrue();
 		abilityHandle.IsActive.Should().BeFalse();
 
 		// Remove the inhibiting tag to enable the effect
@@ -4230,7 +4230,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.GrantedAbilities.Should().ContainSingle();
 
 		// Ability should be granted but not active because CanActivate fails (required tag)
-		abilityHandle!.IsActive.Should().BeFalse();
+		abilityHandle.IsActive.Should().BeFalse();
 	}
 
 	[Fact]
@@ -4261,14 +4261,14 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			tryActivateOnEnable: true);
 
 		abilityHandle.Should().NotBeNull();
-		abilityHandle!.IsActive.Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
 
 		// Cancel the ability
 		abilityHandle.Cancel();
 		abilityHandle.IsActive.Should().BeFalse();
 
 		// Inhibit the effect
-		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags!);
+		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags);
 		abilityHandle.IsInhibited.Should().BeTrue();
 
 		// Remove inhibition - should activate on enable
@@ -4299,7 +4299,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		ignoreTags.Should().NotBeNull();
 
 		// Apply the inhibiting tag before granting the ability
-		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags!);
+		ActiveEffectHandle? tagEffectHandle = CreateAndApplyTagEffect(entity, ignoreTags);
 
 		AbilityHandle? abilityHandle = SetupAbility(
 			entity,
@@ -4311,7 +4311,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			tryActivateOnEnable: true);
 
 		abilityHandle.Should().NotBeNull();
-		abilityHandle!.IsInhibited.Should().BeTrue();
+		abilityHandle.IsInhibited.Should().BeTrue();
 		abilityHandle.IsActive.Should().BeFalse();
 
 		// Remove the inhibiting tag to enable the effect
@@ -4662,7 +4662,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		AbilityHandle? handle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
 
 		handle.Should().NotBeNull();
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 

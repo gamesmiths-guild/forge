@@ -121,7 +121,7 @@ public class ImmunityComponentTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 		target.EffectsManager.ApplyEffect(CreateTaggedEffect(target, "color.red")).Should().BeNull();
 
 		// Immunity decides on arrival: the effect that landed while it was suppressed stays.
-		landed!.IsValid.Should().BeTrue();
+		landed.IsValid.Should().BeTrue();
 	}
 
 	[Fact]

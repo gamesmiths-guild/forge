@@ -46,7 +46,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		actionNode.ExecutionCount.Should().Be(1);
@@ -73,7 +73,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 		handle.IsActive.Should().BeTrue();
 
@@ -104,7 +104,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 		handle.IsActive.Should().BeTrue();
 		behavior.Processor.GraphContext.IsActive.Should().BeTrue();
 
@@ -133,7 +133,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		behavior.Processor.GraphContext.GraphVariables.TryGetVar("counter", out int value).Should().BeTrue();
 		value.Should().Be(1);
@@ -158,7 +158,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		behavior.Processor.GraphContext.SharedVariables.Should().BeSameAs(entity.SharedVariables);
 	}
@@ -198,7 +198,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		handle.Should().NotBeNull();
 
 		var activationData = new DamageData(50, 2.5);
-		handle!.TryActivate(activationData, out AbilityActivationFailures failureFlags).Should().BeTrue();
+		handle.TryActivate(activationData, out AbilityActivationFailures failureFlags).Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		readDamage.LastReadValue.Should().Be(50);
@@ -277,7 +277,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 		handle.IsActive.Should().BeFalse();
 	}
 
@@ -300,12 +300,12 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		captureNode.CapturedActivationContext.Should().NotBeNull();
 		captureNode.CapturedActivationContext.Should().BeOfType<AbilityBehaviorContext>();
 
-		var capturedContext = (AbilityBehaviorContext)captureNode.CapturedActivationContext!;
+		var capturedContext = (AbilityBehaviorContext)captureNode.CapturedActivationContext;
 		capturedContext.Owner.Should().Be(entity);
 		capturedContext.AbilityHandle.Should().Be(handle);
 	}
@@ -329,11 +329,11 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, abilityData);
 		handle.Should().NotBeNull();
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		typedCaptureNode.Found.Should().BeTrue();
 		typedCaptureNode.CapturedContext.Should().NotBeNull();
-		typedCaptureNode.CapturedContext!.AbilityHandle.Should().Be(handle);
+		typedCaptureNode.CapturedContext.AbilityHandle.Should().Be(handle);
 	}
 
 	[Fact]
@@ -414,7 +414,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 			if (!activatedAgain)
 			{
 				activatedAgain = true;
-				handle!.TryActivate(out AbilityActivationFailures _);
+				handle.TryActivate(out AbilityActivationFailures _);
 			}
 		};
 
@@ -427,12 +427,12 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 			{
 				ended = true;
 				firstContext = graphContext.ActivationContext;
-				handle!.Cancel();
+				handle.Cancel();
 				afterEnding = graphContext.ActivationContext;
 			}
 		};
 
-		handle!.TryActivate(out _).Should().BeTrue();
+		handle.TryActivate(out _).Should().BeTrue();
 
 		activatedAgain.Should().BeTrue();
 		afterEnding.Should().BeSameAs(firstContext, "the rest of that code belongs to the first activation");
@@ -464,7 +464,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 			if (!activatedAgain)
 			{
 				activatedAgain = true;
-				handle!.TryActivate(out AbilityActivationFailures _);
+				handle.TryActivate(out AbilityActivationFailures _);
 			}
 		};
 
@@ -478,10 +478,10 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 			}
 
 			ended = true;
-			handle!.Cancel();
+			handle.Cancel();
 		};
 
-		handle!.TryActivate(out _);
+		handle.TryActivate(out _);
 
 		activatedAgain.Should().BeTrue();
 		handle.IsActive.Should().BeFalse("an activation whose start throws is canceled, as at once it would be");
@@ -592,7 +592,7 @@ public class GraphAbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixtu
 		AbilityHandle? handle = Grant(entity, new AbilityData("Recast", behaviorFactory: () => behavior));
 		handle.Should().NotBeNull();
 
-		return (behavior, handle!, first, second);
+		return (behavior, handle, first, second);
 	}
 
 	private sealed record DamageData(int Amount, double Multiplier);

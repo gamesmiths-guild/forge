@@ -253,7 +253,7 @@ public class EffectLeakTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAnd
 
 		field.Should().NotBeNull("Effect should count its live applications in _applicationCount");
 
-		return (int)field!.GetValue(effect)!;
+		return (int)field.GetValue(effect)!;
 	}
 
 	// The compiler backs a field-like event with a private field of the same name holding the multicast delegate.
@@ -265,7 +265,7 @@ public class EffectLeakTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAnd
 
 		field.Should().NotBeNull($"{owner.GetType().Name} should back {eventName} with a field");
 
-		return field!.GetValue(owner) is Delegate handlers ? handlers.GetInvocationList().Length : 0;
+		return field.GetValue(owner) is Delegate handlers ? handlers.GetInvocationList().Length : 0;
 	}
 
 	// A level that isn't snapshotted, so each application also subscribes to the effect's level.

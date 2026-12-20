@@ -73,7 +73,7 @@ public class SourceAttributeRequirementsComponentTests(TagsAndCuesFixture tagsAn
 			ongoingRequirements: [new AttributeRequirement(HealthAttribute, MinValue: 51)]));
 
 		handle.Should().NotBeNull();
-		handle!.IsInhibited.Should().BeFalse();
+		handle.IsInhibited.Should().BeFalse();
 
 		ChangeHealth(caster, -60);
 		handle.IsInhibited.Should().BeTrue();
@@ -94,7 +94,7 @@ public class SourceAttributeRequirementsComponentTests(TagsAndCuesFixture tagsAn
 			ongoingRequirements: [new AttributeRequirement(HealthAttribute, MinValue: 51)]));
 
 		handle.Should().NotBeNull();
-		handle!.IsInhibited.Should().BeFalse();
+		handle.IsInhibited.Should().BeFalse();
 
 		// Wounding the target must not affect a requirement that reads the source.
 		ChangeHealth(target, -60);
@@ -114,7 +114,7 @@ public class SourceAttributeRequirementsComponentTests(TagsAndCuesFixture tagsAn
 			removalRequirements: [new AttributeRequirement(HealthAttribute, MaxValue: 25)]));
 
 		handle.Should().NotBeNull();
-		handle!.IsValid.Should().BeTrue();
+		handle.IsValid.Should().BeTrue();
 
 		ChangeHealth(caster, -50);
 		handle.IsValid.Should().BeTrue();

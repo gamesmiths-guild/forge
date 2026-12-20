@@ -107,7 +107,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		entity.Attributes.RemoveAttributeSet(vitalSet).Should().BeTrue();
 
 		// Removing the effect while the set is detached must not leave anything behind on the departed attribute.
-		entity.EffectsManager.RemoveEffect(handle!);
+		entity.EffectsManager.RemoveEffect(handle);
 
 		entity.Attributes.AddAttributeSet(vitalSet);
 
@@ -171,7 +171,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		// not be able to observe the rebuild's temporary state, where the modifiers are already off.
 		entity.Attributes[DepartingAttribute].OnValueChanged += (_, _) =>
 		{
-			if (handle!.IsValid)
+			if (handle.IsValid)
 			{
 				entity.EffectsManager.RemoveEffect(handle);
 			}
@@ -289,7 +289,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 			new Effect(effectData, new EffectOwnership(entity, entity)));
 
 		handle.Should().NotBeNull();
-		handle!.IsInhibited.Should().BeFalse();
+		handle.IsInhibited.Should().BeFalse();
 		entity.Attributes[KeptAttribute].CurrentValue.Should().Be(10);
 
 		entity.Attributes.RemoveAttributeSet(vitalSet).Should().BeTrue();
@@ -340,7 +340,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		handle.Should().NotBeNull();
 
 		AttributeAccumulatorEffectComponent accumulator =
-			handle!.GetComponent<AttributeAccumulatorEffectComponent>()!;
+			handle.GetComponent<AttributeAccumulatorEffectComponent>()!;
 
 		accumulator.Total.Should().Be(10);
 
@@ -579,7 +579,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 			new Effect(effectData, new EffectOwnership(source, source)));
 
 		handle.Should().NotBeNull();
-		handle!.IsInhibited.Should().BeFalse();
+		handle.IsInhibited.Should().BeFalse();
 		target.Attributes[KeptAttribute].CurrentValue.Should().Be(10);
 
 		// The requirement watches the source, so the source losing the attribute must inhibit an effect that lives on
@@ -630,7 +630,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 			new Effect(effectData, new EffectOwnership(owner, source)));
 
 		handle.Should().NotBeNull();
-		handle!.IsInhibited.Should().BeFalse();
+		handle.IsInhibited.Should().BeFalse();
 
 		// The owner is not what this component watches, so its sets changing must leave the effect alone.
 		owner.Attributes.RemoveAttributeSet(ownerVitalSet).Should().BeTrue();
@@ -715,7 +715,7 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 
 		handle.Should().NotBeNull();
 
-		target.EffectsManager.RemoveEffect(handle!);
+		target.EffectsManager.RemoveEffect(handle);
 		target.Attributes[KeptAttribute].CurrentValue.Should().Be(0);
 
 		// The registration has to come off with the effect, or the source keeps rebuilding a dead one forever.

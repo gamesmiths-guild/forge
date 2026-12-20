@@ -542,7 +542,7 @@ public class EventTests(TagsAndCuesFixture tagsAndCueFixture) : IClassFixture<Ta
 		});
 
 		capturedData.Should().NotBeNull();
-		capturedData!.Value.Source.Should().Be(source);
+		capturedData.Value.Source.Should().Be(source);
 		capturedData.Value.Target.Should().Be(target);
 		capturedData.Value.EventMagnitude.Should().Be(123.5f);
 	}

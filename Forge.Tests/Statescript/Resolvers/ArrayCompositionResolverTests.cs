@@ -82,7 +82,7 @@ public class ArrayCompositionResolverTests
 
 		readArray.LastReadArray.Should().NotBeNull();
 		readArray.LastReadArray.Should().HaveCount(2);
-		readArray.LastReadArray![0].AsDouble().Should().Be(Math.PI);
+		readArray.LastReadArray[0].AsDouble().Should().Be(Math.PI);
 		readArray.LastReadArray[1].AsDouble().Should().Be(Math.E);
 	}
 }

@@ -81,7 +81,7 @@ public class EffectInstanceReuseTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		storedEffect.Should().NotBeNull();
 
 		// Mutating the stored instance updates the already-applied, non-snapshot effect live.
-		storedEffect!.LevelUp();
+		storedEffect.LevelUp();
 
 		TestUtils.TestAttribute(target, "TestAttributeSet.Attribute1", [21, 1, 20, 0]);
 	}

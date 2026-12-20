@@ -141,7 +141,7 @@ public class EntityTeardownTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 		EntitySimulation.Teardown(entity);
 
 		granted.Should().NotBeNull();
-		granted!.IsValid.Should().BeFalse();
+		granted.IsValid.Should().BeFalse();
 		entity.Abilities.GrantedAbilities.Should().BeEmpty("the parting grant would outlive the teardown");
 	}
 

@@ -188,6 +188,6 @@ public class AbilityDataResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		handle.TryActivate(out _).Should().BeTrue();
 		captureNode.CapturedGraphContext.Should().NotBeNull();
 
-		return (captureNode.CapturedGraphContext!, handle, owner);
+		return (captureNode.CapturedGraphContext, handle, owner);
 	}
 }

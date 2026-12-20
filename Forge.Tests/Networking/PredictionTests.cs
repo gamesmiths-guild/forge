@@ -1959,7 +1959,7 @@ public class PredictionTests
 				Hold(holding, 60);
 			}
 
-			return ClientPlayer!;
+			return ClientPlayer;
 		}
 
 		public void Hold(string action, int ticks)

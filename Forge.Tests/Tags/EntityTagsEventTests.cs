@@ -34,7 +34,7 @@ public class EntityTagsEventTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 
 		raised.Should().Be(1);
 		reported.Should().BeSameAs(target.Tags.AllTags);
-		reported!.HasTagExact(Tag.RequestTag(_tagsManager, "color.red")).Should().BeTrue();
+		reported.HasTagExact(Tag.RequestTag(_tagsManager, "color.red")).Should().BeTrue();
 	}
 
 	[Fact]

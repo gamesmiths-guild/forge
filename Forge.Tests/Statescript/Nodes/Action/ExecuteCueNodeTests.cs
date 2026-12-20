@@ -87,7 +87,7 @@ public class ExecuteCueNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClass
 		handler.ExecuteCount.Should().Be(1);
 		handler.LastTarget.Should().BeSameAs(target);
 		handler.LastParameters.Should().NotBeNull();
-		handler.LastParameters!.Value.Magnitude.Should().Be(12);
+		handler.LastParameters.Value.Magnitude.Should().Be(12);
 		handler.LastParameters.Value.NormalizedMagnitude.Should().Be(0.75f);
 	}
 
@@ -147,8 +147,8 @@ public class ExecuteCueNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClass
 
 		handler.ExecuteCount.Should().Be(1);
 		handler.LastParameters.Should().NotBeNull();
-		handler.LastParameters!.Value.CustomParameters.Should().NotBeNull();
-		handler.LastParameters.Value.CustomParameters![TestCueCustomParametersProvider.PowerKey]
+		handler.LastParameters.Value.CustomParameters.Should().NotBeNull();
+		handler.LastParameters.Value.CustomParameters[TestCueCustomParametersProvider.PowerKey]
 			.Should().Be(TestCueCustomParametersProvider.PowerValue);
 	}
 

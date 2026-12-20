@@ -166,7 +166,7 @@ public class AdditionalEffectsComponentTests(TagsAndCuesFixture tagsAndCuesFixtu
 		Effect? applied = EffectsOf(target, "color.red").Single().Effect;
 
 		applied.Should().NotBeNull();
-		applied!.Ownership.Source.Should().Be(caster);
+		applied.Ownership.Source.Should().Be(caster);
 		applied.Ownership.Owner.Should().Be(caster);
 	}
 

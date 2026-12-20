@@ -28,7 +28,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 		ActiveEffectHandle? handle = ApplyEffect(target, CreateDurationEffectData(10f));
 
 		handle.Should().NotBeNull();
-		handle!.IsValid.Should().BeTrue();
+		handle.IsValid.Should().BeTrue();
 		handle.RemainingDuration.Should().BeApproximately(10, 0.001);
 		handle.TotalDuration.Should().BeApproximately(10, 0.001);
 
@@ -46,7 +46,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 		ActiveEffectHandle? handle = ApplyEffect(target, CreateInfiniteEffectData());
 
 		handle.Should().NotBeNull();
-		handle!.RemainingDuration.Should().Be(-1);
+		handle.RemainingDuration.Should().Be(-1);
 		handle.TotalDuration.Should().Be(-1);
 	}
 
@@ -58,9 +58,9 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 		ActiveEffectHandle? handle = ApplyEffect(target, CreateDurationEffectData(10f));
 
 		handle.Should().NotBeNull();
-		target.EffectsManager.RemoveEffect(handle!, forceRemoval: true);
+		target.EffectsManager.RemoveEffect(handle, forceRemoval: true);
 
-		handle!.IsValid.Should().BeFalse();
+		handle.IsValid.Should().BeFalse();
 		handle.RemainingDuration.Should().Be(0);
 		handle.TotalDuration.Should().Be(0);
 		handle.StackCount.Should().Be(0);
@@ -86,8 +86,8 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 
 		firstHandle.Should().NotBeNull();
 		secondHandle.Should().NotBeNull();
-		firstHandle!.StackCount.Should().Be(2);
-		secondHandle!.StackCount.Should().Be(2);
+		firstHandle.StackCount.Should().Be(2);
+		secondHandle.StackCount.Should().Be(2);
 	}
 
 	[Fact]
@@ -101,7 +101,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 		ActiveEffectHandle? handle = target.EffectsManager.ApplyEffect(effect);
 
 		handle.Should().NotBeNull();
-		handle!.Level.Should().Be(3);
+		handle.Level.Should().Be(3);
 		handle.Target.Should().Be(target);
 		handle.Effect.Should().BeSameAs(effect);
 	}
@@ -114,7 +114,7 @@ public class ActiveEffectHandleTests(TagsAndCuesFixture tagsAndCuesFixture) : IC
 		ActiveEffectHandle? handle = ApplyEffect(target, CreatePeriodicEffectData(duration: 10f, period: 1f));
 
 		handle.Should().NotBeNull();
-		handle!.Period.Should().BeApproximately(1, 0.001);
+		handle.Period.Should().BeApproximately(1, 0.001);
 		handle.ExecutionCount.Should().Be(1);
 
 		target.EffectsManager.UpdateEffects(1);

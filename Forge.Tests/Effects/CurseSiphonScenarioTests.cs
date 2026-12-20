@@ -237,7 +237,7 @@ public class CurseSiphonScenarioTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 
 		handle.Should().NotBeNull();
 
-		return handle!;
+		return handle;
 	}
 
 	/// <summary>

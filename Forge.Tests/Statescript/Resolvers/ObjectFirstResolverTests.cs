@@ -95,6 +95,6 @@ public class ObjectFirstResolverTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffect(
 			new Effect(effectData, new EffectOwnership(entity, entity)));
 		handle.Should().NotBeNull();
-		return handle!;
+		return handle;
 	}
 }

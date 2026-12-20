@@ -1185,7 +1185,7 @@ public class GraphProcessorTests
 
 		node.LastReadArray.Should().NotBeNull();
 		node.LastReadArray.Should().HaveCount(3);
-		node.LastReadArray![0].AsInt().Should().Be(1, "should use the array variable, not the array property");
+		node.LastReadArray[0].AsInt().Should().Be(1, "should use the array variable, not the array property");
 	}
 
 	[Fact]
@@ -1363,7 +1363,7 @@ public class GraphProcessorTests
 		processor.StartGraph();
 
 		node.LastReadValue.Should().NotBeNull();
-		node.LastReadValue!.EffectData.Name.Should().Be(firstData.Name);
+		node.LastReadValue.EffectData.Name.Should().Be(firstData.Name);
 	}
 
 	[Fact]
@@ -1392,7 +1392,7 @@ public class GraphProcessorTests
 		processor.StartGraph();
 
 		node.LastReadArray.Should().ContainSingle();
-		node.LastReadArray![0].EffectData.Name.Should().Be(firstData.Name);
+		node.LastReadArray[0].EffectData.Name.Should().Be(firstData.Name);
 	}
 
 	[Fact]

@@ -170,9 +170,9 @@ public class EffectRemovalReasonTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 	private static RecordingEffectComponent ComponentInstance(ActiveEffectHandle? handle)
 	{
 		handle.Should().NotBeNull();
-		RecordingEffectComponent? instance = handle!.GetComponent<RecordingEffectComponent>();
+		RecordingEffectComponent? instance = handle.GetComponent<RecordingEffectComponent>();
 		instance.Should().NotBeNull();
-		return instance!;
+		return instance;
 	}
 
 	private static ActiveEffectHandle? ApplyEffect(TestEntity target, EffectData effectData)
