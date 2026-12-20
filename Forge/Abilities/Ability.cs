@@ -159,11 +159,12 @@ internal sealed class Ability
 	internal bool TryActivateAbility(
 		IForgeEntity? abilityTarget,
 		out AbilityActivationFailures failureFlags,
-		float magnitude)
+		float magnitude,
+		object? payload = null)
 	{
 		if (CanActivate(abilityTarget, out failureFlags))
 		{
-			Activate(abilityTarget, magnitude);
+			Activate(abilityTarget, magnitude, payload);
 			return true;
 		}
 
@@ -437,7 +438,7 @@ internal sealed class Ability
 		}
 	}
 
-	internal void OnInstanceStarted(AbilityInstance instance, float magnitude)
+	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
 		if (AbilityData.BehaviorFactory is null)
 		{
@@ -450,7 +451,7 @@ internal sealed class Ability
 			return;
 		}
 
-		var context = new AbilityBehaviorContext(this, instance, magnitude);
+		var context = new AbilityBehaviorContext(this, instance, magnitude, payload);
 		_behaviors[instance] = new BehaviorBinding(behavior, context, HoldSequence.Next());
 
 		try
@@ -1074,7 +1075,7 @@ internal sealed class Ability
 		return _costEffect is null || Owner.EffectsManager.TryApplyEffect(_costEffect, out _);
 	}
 
-	private AbilityInstance Activate(IForgeEntity? abilityTarget, float magnitude)
+	private AbilityInstance Activate(IForgeEntity? abilityTarget, float magnitude, object? payload = null)
 	{
 		Owner.Abilities.BeginChange();
 		bool unpredicted = EnterUnpredicted();
@@ -1084,7 +1085,7 @@ internal sealed class Ability
 			AbilityInstance instance = CreateInstance(abilityTarget);
 			_activeInstances.Add(instance);
 			NotifyActivated();
-			instance.Start(magnitude);
+			instance.Start(magnitude, payload);
 			return instance;
 		}
 		finally
@@ -1231,7 +1232,7 @@ internal sealed class Ability
 
 		_eventSubscriptionToken = Owner.Events.Subscribe(
 			triggerData.TriggerTag,
-			x => TryActivateAbility(x.Target, out _, x.EventMagnitude),
+			x => TryActivateAbility(x.Target, out _, x.EventMagnitude, x.Payload),
 			triggerData.Priority);
 	}
 

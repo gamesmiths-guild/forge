@@ -49,6 +49,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 		customExecution.ReceivedDamage.Should().Be(25.5f);
 		customExecution.ReceivedIsCritical.Should().BeTrue();
 		customExecution.ReceivedHitLocations.Should().BeEquivalentTo("Head", "Torso");
+		customExecution.ReceivedUntypedContext.Should().BeSameAs(contextData);
 	}
 
 	[Fact]
@@ -70,6 +71,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 		target.EffectsManager.ApplyEffect(effect);
 
 		customExecution.ReceivedContext.Should().BeNull();
+		customExecution.ReceivedUntypedContext.Should().BeNull();
 		customExecution.WasExecuted.Should().BeTrue();
 	}
 
@@ -233,6 +235,16 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 	}
 
 	[Fact]
+	[Trait("Context", "UntypedData")]
+	public void EffectApplicationContext_untyped_data_is_the_typed_data()
+	{
+		var damage = new DamageContext(50f, true, ["Leg"]);
+
+		new EffectApplicationContext<DamageContext>(damage).UntypedData.Should().BeSameAs(damage);
+		new EffectApplicationContext<float>(2.5f).UntypedData.Should().Be(2.5f);
+	}
+
+	[Fact]
 	[Trait("Context", "MultipleHits")]
 	public void Context_data_can_carry_multiple_hit_locations_for_shotgun_style_effects()
 	{
@@ -309,6 +321,8 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 
 		public string[] ReceivedHitLocations { get; private set; } = [];
 
+		public object? ReceivedUntypedContext { get; private set; }
+
 		public bool WasExecuted { get; private set; }
 
 		public override ModifierEvaluatedData[] EvaluateExecution(
@@ -317,6 +331,7 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 			EffectEvaluatedData? effectEvaluatedData)
 		{
 			WasExecuted = true;
+			ReceivedUntypedContext = effectEvaluatedData?.UntypedContextData;
 
 			if (effectEvaluatedData?.TryGetContextData(out DamageContext? damageContext) == true)
 			{

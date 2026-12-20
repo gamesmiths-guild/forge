@@ -15,6 +15,11 @@ namespace Gamesmiths.Forge.Effects;
 public abstract class EffectApplicationContext
 {
 	/// <summary>
+	/// Gets the context data without its type.
+	/// </summary>
+	public virtual object? UntypedData => null;
+
+	/// <summary>
 	/// Attempts to get the context data as a specific type.
 	/// </summary>
 	/// <typeparam name="TData">The expected data type.</typeparam>

@@ -715,6 +715,53 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 
 	[Fact]
 	[Trait("EventTrigger", null)]
+	public void Untyped_event_trigger_carries_any_payload_as_untyped_data()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var contexts = new List<AbilityBehaviorContext>();
+		var eventTag = Tag.RequestTag(_tagsManager, "color.green");
+
+		AbilityData data = CreateAbilityData(
+			"UntypedEventTriggered",
+			behaviorFactory: () => new CallbackBehavior(contexts.Add),
+			instancingPolicy: AbilityInstancingPolicy.PerExecution,
+			abilityTriggerData: AbilityTriggerData.ForEvent(eventTag));
+
+		Grant(entity, data).Should().NotBeNull();
+
+		var typedPayload = new TestEventPayload("Damage received", 42, true);
+		entity.Events.Raise(new EventData<TestEventPayload>
+		{
+			EventTags = eventTag.GetSingleTagContainer()!,
+			Payload = typedPayload,
+		});
+		entity.Events.Raise(new EventData { EventTags = eventTag.GetSingleTagContainer()!, Payload = 7 });
+		entity.Events.Raise(new EventData { EventTags = eventTag.GetSingleTagContainer()! });
+
+		contexts.Select(x => x.UntypedData).Should().Equal(typedPayload, 7, null);
+		contexts.Should().AllSatisfy(x => x.DataType.Should().BeNull());
+	}
+
+	[Fact]
+	[Trait("ActivationData", null)]
+	public void Typed_activation_data_is_also_untyped_data()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		AbilityBehaviorContext? captured = null;
+
+		AbilityData data = CreateAbilityData(
+			"TypedActivation",
+			behaviorFactory: () => new CallbackBehavior(x => captured = x));
+
+		AbilityHandle? handle = Grant(entity, data);
+		var activationData = new ValueTypeActivationData(1.5f, 2.5f, 3.5f);
+		handle!.TryActivate(activationData, out _).Should().BeTrue();
+
+		captured!.UntypedData.Should().Be(activationData);
+	}
+
+	[Fact]
+	[Trait("EventTrigger", null)]
 	public void Event_triggered_ability_respects_cooldown()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);

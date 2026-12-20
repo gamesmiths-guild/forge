@@ -61,8 +61,16 @@ public class AbilityBehaviorContext
 	/// </summary>
 	public virtual Type? DataType => null;
 
-	internal AbilityBehaviorContext(Ability ability, AbilityInstance instance, float magnitude)
+	/// <summary>
+	/// Gets the activation data without its type: the data of an <see cref="AbilityBehaviorContext{TData}"/>, or the
+	/// payload of the event that triggered an ability whose event trigger takes any payload. <see langword="null"/>
+	/// when there is neither.
+	/// </summary>
+	public virtual object? UntypedData { get; }
+
+	internal AbilityBehaviorContext(Ability ability, AbilityInstance instance, float magnitude, object? payload = null)
 	{
+		UntypedData = payload;
 		AbilityHandle = ability.Handle;
 		InstanceHandle = instance.Handle;
 		Owner = ability.Owner;

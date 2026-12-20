@@ -33,7 +33,7 @@ internal sealed class AbilityInstance
 		Handle = new AbilityInstanceHandle(this);
 	}
 
-	internal void Start(float magnitude = 0f)
+	internal void Start(float magnitude = 0f, object? payload = null)
 	{
 		if (IsActive)
 		{
@@ -44,7 +44,7 @@ internal sealed class AbilityInstance
 		AfterTick = _ability.Owner.EffectsManager.AdvancedTick;
 		ApplyActivationState();
 		IsActive = true;
-		_ability.OnInstanceStarted(this, magnitude);
+		_ability.OnInstanceStarted(this, magnitude, payload);
 	}
 
 	internal void Start<TData>(TData data, float magnitude = 0f)
