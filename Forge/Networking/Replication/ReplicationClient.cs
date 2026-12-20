@@ -112,6 +112,14 @@ public sealed class ReplicationClient
 	public event Action<long>? Replayed;
 
 	/// <summary>
+	/// Raised before the entities this client predicts run a tick, with the tick: as the clock reaches it, and again in
+	/// each correction that runs it again. The input events this client sent for the tick are raised here, where the
+	/// server raises them before it runs the tick (<see cref="NetworkSession.TakeInput"/>), so a correction raises
+	/// them again.
+	/// </summary>
+	public event Action<long>? TickStarting;
+
+	/// <summary>
 	/// Raised when an entity this client predicts goes to limbo, once it let go of everything: one freed, one a
 	/// correction rolled back to before the tick it was made in, or one this client spawned that the server didn't.
 	/// The host hides it and takes it out of everything that isn't Forge's, such as its physics, until it comes back
@@ -254,6 +262,7 @@ public sealed class ReplicationClient
 				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime);
 				_timeline.EnteredLimbo += x => EnteredLimbo?.Invoke(x);
 				_timeline.LeftLimbo += x => LeftLimbo?.Invoke(x);
+				_timeline.TickStarting += x => TickStarting?.Invoke(x);
 			}
 
 			return _timeline;

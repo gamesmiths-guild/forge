@@ -155,6 +155,27 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void Each_predicted_tick_is_announced_before_it_runs_and_again_when_a_correction_runs_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		var started = new List<long>();
+		rig.Mirror.TickStarting += started.Add;
+		rig.Hold("right", 30);
+
+		started.Should().BeInAscendingOrder().And.OnlyHaveUniqueItems().And.NotBeEmpty();
+		started.Clear();
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Slow, new EffectOwnership(null, null)));
+		long corrections = rig.Mirror.Corrections;
+		rig.Hold("right", 20);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+		started.Distinct().Should().HaveCountLessThan(started.Count, "the correction ran ticks it had run already");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_persistent_cue_of_an_effect_from_elsewhere_ends_when_the_effect_does()
 	{
 		var rig = new Rig(NetworkConditions.Good);

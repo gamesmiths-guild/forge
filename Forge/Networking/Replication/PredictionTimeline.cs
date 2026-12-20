@@ -27,6 +27,9 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// Raised as a member comes back from limbo, before it's restored.
 	public event Action<IForgeEntity>? LeftLimbo;
 
+	// Raised before the members run a tick, the first time or again, with the tick.
+	public event Action<long>? TickStarting;
+
 	public int Capacity { get; } = capacity;
 
 	public double FixedDeltaTime { get; } = fixedDeltaTime;
@@ -318,6 +321,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 	private void Advance(long tick, double deltaTime)
 	{
+		TickStarting?.Invoke(tick);
 		Advancing = tick;
 
 		try
