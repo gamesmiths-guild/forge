@@ -1,0 +1,102 @@
+// Copyright © Gamesmiths Guild.
+
+using FluentAssertions;
+using Gamesmiths.Forge.Attributes;
+using Gamesmiths.Forge.Cues;
+using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Effects.Duration;
+using Gamesmiths.Forge.Effects.Magnitudes;
+using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Effects.Periodic;
+using Gamesmiths.Forge.Tags;
+using Gamesmiths.Forge.Tests.Helpers;
+
+namespace Gamesmiths.Forge.Tests.Attributes;
+
+public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<TagsAndCuesFixture>
+{
+	private const string IncomingDamageKey = "DamageSet.IncomingDamage";
+
+	private readonly TagsManager _tagsManager = tagsAndCuesFixture.TagsManager;
+	private readonly CuesManager _cuesManager = tagsAndCuesFixture.CuesManager;
+
+	[Fact]
+	[Trait("Hooks", null)]
+	public void An_instant_effect_runs_the_hooks_around_its_modifiers_and_post_can_move_a_meta_attribute()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var set = new DamageSet();
+		entity.Attributes.AddAttributeSet(set);
+
+		entity.EffectsManager.ApplyEffect(Hit(entity, new DurationData(DurationType.Instant)));
+
+		set.Calls.Should().Equal("pre Hit 0", "post Hit 30");
+		set.Health.CurrentValue.Should().Be(70);
+		set.IncomingDamage.CurrentValue.Should().Be(0);
+	}
+
+	[Fact]
+	[Trait("Hooks", null)]
+	public void A_periodic_effect_runs_the_hooks_on_every_execution_and_a_held_modifier_never_does()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var set = new DamageSet();
+		entity.Attributes.AddAttributeSet(set);
+
+		entity.EffectsManager.ApplyEffect(Hit(entity, new DurationData(DurationType.Infinite)));
+		set.Calls.Should().BeEmpty("an infinite effect without a period holds its modifier and never executes");
+
+		entity.EffectsManager.ApplyEffect(Hit(
+			entity,
+			new DurationData(DurationType.Infinite),
+			new PeriodicData(new ScalableFloat(1), true, PeriodInhibitionRemovedPolicy.NeverReset)));
+		entity.EffectsManager.UpdateEffects(2);
+
+		int executions = (100 - set.Health.CurrentValue) / 30;
+		executions.Should().BeGreaterThan(1);
+		set.Calls.Should().HaveCount(executions * 2);
+	}
+
+	private static Effect Hit(TestEntity entity, DurationData duration, PeriodicData? periodic = null)
+	{
+		var effectData = new EffectData(
+			"Hit",
+			duration,
+			[
+				new Modifier(
+					IncomingDamageKey,
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(30))),
+			],
+			periodicData: periodic);
+
+		return new Effect(effectData, new EffectOwnership(entity, entity));
+	}
+
+	private sealed class DamageSet : AttributeSet
+	{
+		public EntityAttribute Health { get; }
+
+		public EntityAttribute IncomingDamage { get; }
+
+		public List<string> Calls { get; } = [];
+
+		public DamageSet()
+		{
+			Health = InitializeAttribute(nameof(Health), 100, 0, 100);
+			IncomingDamage = InitializeAttribute(nameof(IncomingDamage), 0, 0, 1000);
+		}
+
+		protected override void PreEffectExecute(EffectEvaluatedData effectEvaluatedData)
+		{
+			Calls.Add($"pre {effectEvaluatedData.Effect.EffectData.Name} {IncomingDamage.BaseValue}");
+		}
+
+		protected override void PostEffectExecute(EffectEvaluatedData effectEvaluatedData)
+		{
+			Calls.Add($"post {effectEvaluatedData.Effect.EffectData.Name} {IncomingDamage.BaseValue}");
+			AddToAttributeBaseValue(Health, -IncomingDamage.BaseValue);
+			SetAttributeBaseValue(IncomingDamage, 0);
+		}
+	}
+}
