@@ -45,7 +45,9 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 			.WithVector(1, new Vector2(-1f, 0f))
 			.WithAim(new Vector3(-1234.567f, 0f, 0.0004f), Vector3.UnitZ),
 		new InputFrame { Held = 1 }
-			.WithAim(new Vector3(float.PositiveInfinity, float.NaN, -1e9f), new Vector3(float.NegativeInfinity, 0f, 1f)));
+			.WithAim(
+				new Vector3(float.PositiveInfinity, float.NaN, -1e9f),
+				new Vector3(float.NegativeInfinity, 0f, 1f)));
 
 	[Theory]
 	[Trait("Networking", "Input")]
@@ -300,6 +302,43 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 		buffer.Depth.Should().Be(1, "ticks 1 and 2 were skipped over");
 		buffer.Add(new InputCommand(4 + InputPlayoutBuffer.DefaultMaxTicksAhead + 1, default)).Should().BeFalse();
 		buffer.Add(new InputCommand(4 + InputPlayoutBuffer.DefaultMaxTicksAhead, default)).Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Networking", "Input")]
+	public void An_empty_input_event_is_skipped_and_the_tick_runs_on()
+	{
+		var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+		{
+			Input = new EntityInput(new InputActionSet([])),
+		};
+		var tag = Tag.RequestTag(_tagsManager, "simple.tag");
+		var raised = new List<EventData>();
+		entity.Events.Subscribe(tag, raised.Add);
+
+		entity.Input.SubmitEvent(Tag.Empty);
+		entity.Input.SubmitEvent(tag);
+		Action act = () => EntitySimulation.Tick(entity, 0, 1.0 / 60);
+
+		act.Should().NotThrow();
+		raised.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Input")]
+	public void A_frame_s_input_events_count_in_the_entity_s_checksum()
+	{
+		var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+		{
+			Input = new EntityInput(new InputActionSet([])),
+		};
+		EntitySimulation.Tick(entity, 0, 1.0 / 60);
+		ulong without = EntitySimulation.Checksum(entity);
+
+		entity.Input.SubmitEvent(Tag.RequestTag(_tagsManager, "simple.tag"));
+		EntitySimulation.Tick(entity, 1, 1.0 / 60);
+
+		EntitySimulation.Checksum(entity).Should().NotBe(without);
 	}
 
 	[Fact]

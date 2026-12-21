@@ -229,14 +229,19 @@ public sealed class EntityInput(InputActionSet actions)
 		_frameTakenForAdvance = false;
 	}
 
-	// Raises the current frame's input events on the entity this input belongs to.
+	// Raises the current frame's input events on the entity this input belongs to, skipping an empty tag.
 	internal void RaiseEvents(IForgeEntity entity)
 	{
 		foreach (Tag eventTag in Current.Events)
 		{
+			if (eventTag.GetSingleTagContainer() is not TagContainer eventTags)
+			{
+				continue;
+			}
+
 			entity.Events.Raise(new EventData
 			{
-				EventTags = eventTag.GetSingleTagContainer()!,
+				EventTags = eventTags,
 				Source = entity,
 				Target = entity,
 			});

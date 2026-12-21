@@ -189,6 +189,14 @@ public readonly record struct InputFrame
 		writer.Write("y", AimDirection.Y);
 		writer.Write("z", AimDirection.Z);
 		writer.Close();
+		writer.Open("Events");
+
+		for (int i = 0; i < Events.Count; i++)
+		{
+			writer.Write($"{i}", Events[i].TagKey.ToString());
+		}
+
+		writer.Close();
 	}
 
 	private static int VectorShift(int vector)
