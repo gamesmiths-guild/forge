@@ -6,6 +6,7 @@ using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Effects.Calculator;
+using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
@@ -90,7 +91,51 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 		cue.ExecuteData.Value.Should().Be(0, "the health loss belongs to the inner effect's hook");
 	}
 
-	private static Effect Hit(TestEntity entity, DurationData duration, PeriodicData? periodic = null)
+	[Fact]
+	[Trait("Hooks", null)]
+	public void A_throwing_hook_leaves_no_change_scope_open()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var set = new DamageSet { ThrowOnPre = true };
+		entity.Attributes.AddAttributeSet(set);
+
+		Action apply = () => entity.EffectsManager.ApplyEffect(Hit(entity, new DurationData(DurationType.Instant)));
+
+		apply.Should().Throw<InvalidOperationException>();
+		Action teardown = () => EntitySimulation.Teardown(entity);
+		teardown.Should().NotThrow("the entity's attributes are no longer changing");
+	}
+
+	[Fact]
+	[Trait("Hooks", null)]
+	public void An_effect_a_post_hook_applies_does_not_hide_the_executions_change_from_its_components()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var set = new DamageSet();
+		entity.Attributes.AddAttributeSet(set);
+		set.OnPost = () => entity.EffectsManager.ApplyEffect(new Effect(
+			new EffectData("Ping", new DurationData(DurationType.Instant), []),
+			new EffectOwnership(entity, entity)));
+		var accumulator = new AttributeAccumulatorEffectComponent(
+			"DamageSet.Health",
+			Tag.RequestTag(_tagsManager, "other.tag"));
+
+		ActiveEffectHandle handle = entity.EffectsManager.ApplyEffect(Hit(
+			entity,
+			new DurationData(DurationType.Infinite),
+			new PeriodicData(new ScalableFloat(1), false, PeriodInhibitionRemovedPolicy.NeverReset),
+			accumulator))!;
+		entity.EffectsManager.UpdateEffects(1);
+
+		set.Health.CurrentValue.Should().Be(70);
+		handle.GetComponent<AttributeAccumulatorEffectComponent>()!.Total.Should().Be(30);
+	}
+
+	private static Effect Hit(
+		TestEntity entity,
+		DurationData duration,
+		PeriodicData? periodic = null,
+		IEffectComponent? component = null)
 	{
 		var effectData = new EffectData(
 			"Hit",
@@ -101,7 +146,8 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 					ModifierOperation.FlatBonus,
 					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(30))),
 			],
-			periodicData: periodic);
+			periodicData: periodic,
+			effectComponents: component is null ? null : [component]);
 
 		return new Effect(effectData, new EffectOwnership(entity, entity));
 	}
@@ -126,6 +172,10 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 
 		public List<string> Calls { get; } = [];
 
+		public bool ThrowOnPre { get; init; }
+
+		public Action? OnPost { get; set; }
+
 		public DamageSet()
 		{
 			Health = InitializeAttribute(nameof(Health), 100, 0, 100);
@@ -134,6 +184,11 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 
 		protected override void PreEffectExecute(EffectEvaluatedData effectEvaluatedData)
 		{
+			if (ThrowOnPre)
+			{
+				throw new InvalidOperationException("Hook failed.");
+			}
+
 			Calls.Add($"pre {effectEvaluatedData.Effect.EffectData.Name} {IncomingDamage.BaseValue}");
 		}
 
@@ -142,6 +197,11 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 			Calls.Add($"post {effectEvaluatedData.Effect.EffectData.Name} {IncomingDamage.BaseValue}");
 			AddToAttributeBaseValue(Health, -IncomingDamage.BaseValue);
 			SetAttributeBaseValue(IncomingDamage, 0);
+
+			if (effectEvaluatedData.Effect.EffectData.Name == "Hit")
+			{
+				OnPost?.Invoke();
+			}
 		}
 	}
 }

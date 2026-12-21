@@ -202,6 +202,13 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 #pragma warning disable T0009 // Internal Styling Rule T0009
 	internal void ApplyPendingValueChanges()
 	{
+		// An operation nested in another, such as an effect an execute hook applies, leaves the notifications to the
+		// outermost one, so the outer effect's components still see the changes it made before they were announced.
+		if (IsChanging)
+		{
+			return;
+		}
+
 		foreach (EntityAttribute attribute in _attributes.Values)
 		{
 			attribute.ApplyPendingValueChanges();

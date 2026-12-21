@@ -169,9 +169,16 @@ public class Effect
 		AttributeSet[] attributeSets = [.. targetAttributes.AttributeSets];
 		AttributeChangeSet hookChanges = targetAttributes.BeginChanges();
 
-		for (int i = 0; i < attributeSets.Length; i++)
+		try
 		{
-			attributeSets[i].NotifyPreEffectExecute(effectEvaluatedData);
+			for (int i = 0; i < attributeSets.Length; i++)
+			{
+				attributeSets[i].NotifyPreEffectExecute(effectEvaluatedData);
+			}
+		}
+		finally
+		{
+			targetAttributes.EndChanges(hookChanges);
 		}
 
 		// Tallied per execution, and closed before any hook runs, so the cues report what this execution did to the
@@ -246,13 +253,20 @@ public class Effect
 
 		targetAttributes.EndChanges(changes);
 
-		for (int i = 0; i < attributeSets.Length; i++)
-		{
-			attributeSets[i].NotifyPostEffectExecute(effectEvaluatedData);
-		}
+		targetAttributes.BeginChanges(hookChanges);
 
-		targetAttributes.EndChanges(hookChanges);
-		targetAttributes.ReleaseChanges(hookChanges);
+		try
+		{
+			for (int i = 0; i < attributeSets.Length; i++)
+			{
+				attributeSets[i].NotifyPostEffectExecute(effectEvaluatedData);
+			}
+		}
+		finally
+		{
+			targetAttributes.EndChanges(hookChanges);
+			targetAttributes.ReleaseChanges(hookChanges);
+		}
 
 		effectEvaluatedData.Target.EffectsManager.OnEffectExecuted_InternalCall(
 			effectEvaluatedData,
