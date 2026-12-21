@@ -2,8 +2,10 @@
 
 using FluentAssertions;
 using Gamesmiths.Forge.Attributes;
+using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Effects.Calculator;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
@@ -56,6 +58,38 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 		set.Calls.Should().HaveCount(6, "each of the three executions runs both hooks");
 	}
 
+	[Fact]
+	[Trait("Hooks", null)]
+	public void Hook_writes_of_an_effect_applied_during_another_execution_stay_out_of_that_executions_cue()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var set = new DamageSet();
+		entity.Attributes.AddAttributeSet(set);
+		TagsAndCuesFixture.TestCue cue = tagsAndCuesFixture.TestCueInstances[0];
+		cue.Reset();
+
+		var outerData = new EffectData(
+			"Outer",
+			new DurationData(DurationType.Instant),
+			[],
+			customExecutions: [new ApplyHit(Hit(entity, new DurationData(DurationType.Instant)))],
+			cues:
+			[
+				new CueData(
+					Tag.RequestTag(_tagsManager, "test.cue1").GetSingleTagContainer(),
+					-100,
+					100,
+					CueMagnitudeType.AttributeValueChange,
+					"DamageSet.Health"),
+			]);
+
+		entity.EffectsManager.ApplyEffect(new Effect(outerData, new EffectOwnership(entity, entity)));
+
+		set.Health.CurrentValue.Should().Be(70);
+		cue.ExecuteData.Count.Should().Be(1);
+		cue.ExecuteData.Value.Should().Be(0, "the health loss belongs to the inner effect's hook");
+	}
+
 	private static Effect Hit(TestEntity entity, DurationData duration, PeriodicData? periodic = null)
 	{
 		var effectData = new EffectData(
@@ -70,6 +104,18 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 			periodicData: periodic);
 
 		return new Effect(effectData, new EffectOwnership(entity, entity));
+	}
+
+	private sealed class ApplyHit(Effect hit) : CustomExecution
+	{
+		public override ModifierEvaluatedData[] EvaluateExecution(
+			Effect effect,
+			IForgeEntity target,
+			EffectEvaluatedData? effectEvaluatedData)
+		{
+			target.EffectsManager.ApplyEffect(hit);
+			return [];
+		}
 	}
 
 	private sealed class DamageSet : AttributeSet

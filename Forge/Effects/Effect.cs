@@ -164,8 +164,10 @@ public class Effect
 		CustomExecution[] customExecutions = effectEvaluatedData.Effect.EffectData.CustomExecutions;
 		EntityAttributes targetAttributes = effectEvaluatedData.Target.Attributes;
 
-		// A hook can add or remove sets, so both loops walk the sets the execution started with.
+		// A hook can add or remove sets, so both loops walk the sets the execution started with. The hooks write in a
+		// scope of their own, so no tally counts them, not even one of an execution this one runs inside.
 		AttributeSet[] attributeSets = [.. targetAttributes.AttributeSets];
+		AttributeChangeSet hookChanges = targetAttributes.BeginChanges();
 
 		for (int i = 0; i < attributeSets.Length; i++)
 		{
@@ -248,6 +250,9 @@ public class Effect
 		{
 			attributeSets[i].NotifyPostEffectExecute(effectEvaluatedData);
 		}
+
+		targetAttributes.EndChanges(hookChanges);
+		targetAttributes.ReleaseChanges(hookChanges);
 
 		effectEvaluatedData.Target.EffectsManager.OnEffectExecuted_InternalCall(
 			effectEvaluatedData,
