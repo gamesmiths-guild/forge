@@ -284,6 +284,12 @@ public sealed class ReplicationServer
 		replicated.DespawnedAtTick = _session.Clock.Tick;
 		LagCompensation.Untrack(replicated);
 
+		// Events its owner sent are the owner's: an entity registered again, under another owner, doesn't raise them.
+		if (entity.Input is EntityInput input)
+		{
+			input.DropWaitingEvents();
+		}
+
 		// Its events and graphs stay: its last events go with its despawn, so what it did as it went, a burst as it
 		// dies, still shows.
 		replicated.Cues.Clear();

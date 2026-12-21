@@ -55,6 +55,11 @@ public sealed class EntityInput(InputActionSet actions)
 	/// tick's input stage raises it as a Forge event with the entity as source and target, so an ability triggered by
 	/// its tag activates as part of the entity's tick, and a run of the tick again raises it again.
 	/// </summary>
+	/// <remarks>
+	/// A predicting client sends the tick's events in its command, which carries at most
+	/// <see cref="Networking.InputCodec.MaxEventsPerCommand"/>: submit no more for a tick, holding the rest for the
+	/// next.
+	/// </remarks>
 	/// <param name="eventTag">The event's tag.</param>
 	public void SubmitEvent(Tag eventTag)
 	{
@@ -246,6 +251,12 @@ public sealed class EntityInput(InputActionSet actions)
 				Target = entity,
 			});
 		}
+	}
+
+	// Drops the events waiting for the next tick, for an entity whose owner, who sent them, no longer has it.
+	internal void DropWaitingEvents()
+	{
+		Waiting = Waiting?.WithoutEvents();
 	}
 
 	// Lets go of every action, for an entity torn down, so another entity reading this input sees nothing held.

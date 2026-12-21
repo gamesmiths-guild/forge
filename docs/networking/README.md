@@ -89,7 +89,8 @@ var client = new NetworkSession(clientTransport, new SimulationClock(60), regist
 client.Update(localTime);
 if (client.State == SessionState.Ready)
 {
-    client.SendInput(new InputCommand(client.Clock.Tick, collectedFrame));
+    ushort[] events = [.. collectedFrame.Events.Select(x => InputCommand.EventIndex(tagsManager, x))];
+    client.SendInput(new InputCommand(client.Clock.Tick, collectedFrame, events));
     client.Clock.Advance();
 }
 ```
@@ -110,7 +111,7 @@ Once welcomed, a client pings every `PingInterval` (100 ms). The server answers 
 
 ### Input upstream
 
-Each tick, a client adds its `InputCommand` to its `InputWindow` and sends the whole window, the last 8 ticks, in one unreliable packet. A lost packet costs nothing: the next one carries the same ticks again. The `Pong`'s acknowledgement drops the ticks the server already has from the window. Frames are written against the one before them (`InputCodec`), so a tick in which nothing changed costs a bit, and a tick in which only the aim moved costs the aim's movement; a frame read back is bit for bit the frame written.
+Each tick, a client adds its `InputCommand` to its `InputWindow` and sends the whole window, the last 8 ticks, in one unreliable packet. A lost packet costs nothing: the next one carries the same ticks again. The `Pong`'s acknowledgement drops the ticks the server already has from the window. Frames are written against the one before them (`InputCodec`), so a tick in which nothing changed costs a bit, and a tick in which only the aim moved costs the aim's movement; a frame read back is bit for bit the frame written, but for its events, which travel as the command's `Events`.
 
 On the server, each client's `InputPlayoutBuffer` keeps the first copy of each tick and hands the simulation that tick's command in order. `NetworkSession.TakeInput` takes every client's command for a tick and submits it to the input of each entity the client owns; a host that maps clients to entities itself takes from `NetworkPeer.Input` directly. A tick that never arrived runs with the previous frame's held actions and no presses or releases, the same rule `EntityInput` applies to a tick nothing was submitted for. The buffer reports whether the gap was a loss (a later tick had arrived) or lateness (nothing had), since the first is the link's fault and the second means the client's lead is too short. Its `Depth`, how many ticks ahead have arrived, goes back in the pongs: zero means late, a steady few is right, growing means the client runs too far ahead. A command more than `NetworkSession.MaxInputLead` (2 s, in ticks at the session's rate) past the tick last taken, or past the tick the client joined at, is dropped.
 
