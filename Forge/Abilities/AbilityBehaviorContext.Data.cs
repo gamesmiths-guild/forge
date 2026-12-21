@@ -17,6 +17,9 @@ public sealed class AbilityBehaviorContext<TData> : AbilityBehaviorContext
 	/// <inheritdoc/>
 	public override Type DataType => typeof(TData);
 
+	/// <inheritdoc/>
+	public override object? UntypedData => Data;
+
 	internal AbilityBehaviorContext(
 		Ability ability,
 		AbilityInstance instance,

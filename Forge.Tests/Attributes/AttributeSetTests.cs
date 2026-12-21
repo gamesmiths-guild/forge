@@ -21,6 +21,20 @@ public class AttributeSetTests
 
 	[Fact]
 	[Trait("Initialization", null)]
+	public void A_named_set_keys_its_attributes_by_that_name()
+	{
+		new SimpleAttributeSet().AttributesMap.Keys.Select(x => x.ToString())
+			.Should().Equal("simpleattributeset.initializedattribute");
+
+		var first = new NamedAttributeSet("Wallet", "Gold");
+		var second = new NamedAttributeSet("Inventory", "Slots");
+
+		first.AttributesMap.Keys.Select(x => x.ToString()).Should().Equal("wallet.gold");
+		second.AttributesMap.Keys.Select(x => x.ToString()).Should().Equal("inventory.slots");
+	}
+
+	[Fact]
+	[Trait("Initialization", null)]
 	public void Initialized_attribute_has_the_configured_default_values()
 	{
 		var set = new SimpleAttributeSet();
@@ -153,6 +167,15 @@ public class AttributeSetTests
 		set.CurrentHealth.Min.Should().Be(10);
 		set.CurrentHealth.BaseValue.Should().Be(100);
 		set.CurrentHealth.CurrentValue.Should().Be(100);
+	}
+
+	private sealed class NamedAttributeSet : AttributeSet
+	{
+		public NamedAttributeSet(string name, string attribute)
+			: base(name)
+		{
+			InitializeAttribute(attribute, 0);
+		}
 	}
 
 	private sealed class SimpleAttributeSet : AttributeSet

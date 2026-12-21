@@ -16,8 +16,8 @@ namespace Gamesmiths.Forge.Core;
 /// <item><description>The entity's <see cref="IForgeEntity.Random"/>, if any, restarts for the tick.</description>
 /// </item>
 /// <item><description>The input stage, for an entity with an <see cref="IForgeEntity.Input"/>: the frame submitted for
-/// the tick becomes current, and abilities bound to an input action that was pressed or released try to
-/// activate.</description></item>
+/// the tick becomes current, its input events are raised on the entity, and abilities bound to an input action that
+/// was pressed or released try to activate.</description></item>
 /// <item><description>The movement stage, for an entity with an <see cref="IForgeEntity.Mover"/>: the mover moves the
 /// body by the fixed step, seeing the abilities the input stage just activated.</description></item>
 /// <item><description>Effects advance by the fixed step: durations count down, periods execute, expired effects
@@ -139,7 +139,7 @@ public static class EntitySimulation
 	/// </summary>
 	/// <remarks>
 	/// The input stage makes the submitted frame current unless <see cref="BeginTick"/> already did for this tick, then
-	/// activates the abilities bound to input.
+	/// raises its input events and activates the abilities bound to input.
 	/// </remarks>
 	/// <param name="entity">The entity to advance.</param>
 	/// <param name="fixedDeltaTime">The length of the fixed step, in seconds.</param>
@@ -154,6 +154,7 @@ public static class EntitySimulation
 			if (entity.Input is EntityInput input)
 			{
 				input.BeginInputStage();
+				input.RaiseEvents(entity);
 				entity.Abilities.ActivateBoundAbilities(input);
 			}
 

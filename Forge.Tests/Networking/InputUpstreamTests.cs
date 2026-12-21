@@ -45,7 +45,9 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 			.WithVector(1, new Vector2(-1f, 0f))
 			.WithAim(new Vector3(-1234.567f, 0f, 0.0004f), Vector3.UnitZ),
 		new InputFrame { Held = 1 }
-			.WithAim(new Vector3(float.PositiveInfinity, float.NaN, -1e9f), new Vector3(float.NegativeInfinity, 0f, 1f)));
+			.WithAim(
+				new Vector3(float.PositiveInfinity, float.NaN, -1e9f),
+				new Vector3(float.NegativeInfinity, 0f, 1f)));
 
 	[Theory]
 	[Trait("Networking", "Input")]
@@ -304,9 +306,73 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 
 	[Fact]
 	[Trait("Networking", "Input")]
-	public void A_command_s_input_events_are_raised_on_the_entity_as_forge_events()
+	public void An_empty_input_event_is_skipped_and_the_tick_runs_on()
 	{
-		var entity = new TestEntity(_tagsManager, fixture.CuesManager);
+		var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+		{
+			Input = new EntityInput(new InputActionSet([])),
+		};
+		var tag = Tag.RequestTag(_tagsManager, "simple.tag");
+		var raised = new List<EventData>();
+		entity.Events.Subscribe(tag, raised.Add);
+
+		entity.Input.SubmitEvent(Tag.Empty);
+		entity.Input.SubmitEvent(tag);
+		Action act = () => EntitySimulation.Tick(entity, 0, 1.0 / 60);
+
+		act.Should().NotThrow();
+		raised.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Input")]
+	public void A_frame_s_input_events_count_in_the_entity_s_checksum()
+	{
+		ulong plain = ChecksumAfterTick(raises: false);
+		ulong again = ChecksumAfterTick(raises: false);
+		ulong raised = ChecksumAfterTick(raises: true);
+
+		again.Should().Be(plain, "otherwise equal entities match");
+		raised.Should().NotBe(plain);
+
+		ulong ChecksumAfterTick(bool raises)
+		{
+			var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+			{
+				Input = new EntityInput(new InputActionSet([])),
+			};
+
+			if (raises)
+			{
+				entity.Input.SubmitEvent(Tag.RequestTag(_tagsManager, "simple.tag"));
+			}
+
+			EntitySimulation.Tick(entity, 0, 1.0 / 60);
+			return EntitySimulation.Checksum(entity);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Input")]
+	public void A_command_with_more_events_than_travel_is_refused_before_it_jams_the_window()
+	{
+		var window = new InputWindow(_actions);
+
+		Action act = () => window.Add(new InputCommand(1, default, new ushort[InputCodec.MaxEventsPerCommand + 1]));
+
+		act.Should().Throw<ArgumentException>();
+		window.Add(new InputCommand(2, default));
+		window.NewestTick.Should().Be(2);
+	}
+
+	[Fact]
+	[Trait("Networking", "Input")]
+	public void A_command_s_input_events_are_raised_on_the_entity_as_forge_events_in_its_tick()
+	{
+		var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+		{
+			Input = new EntityInput(new InputActionSet([])),
+		};
 		var tag = Tag.RequestTag(_tagsManager, "simple.tag");
 		var other = Tag.RequestTag(_tagsManager, "other.tag");
 		var raised = new List<EventData>();
@@ -317,7 +383,12 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 		ushort otherIndex = InputCommand.EventIndex(_tagsManager, other);
 		var command = new InputCommand(1, default, [tagIndex, otherIndex, ushort.MaxValue, tagIndex]);
 
-		command.RaiseEvents(entity, new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "simple")]));
+		command.SubmitEvents(entity, new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "simple")]));
+
+		raised.Should().BeEmpty("they wait for the entity's tick");
+
+		EntitySimulation.Tick(entity, 0, 1.0 / 60);
+		EntitySimulation.Tick(entity, 1, 1.0 / 60);
 
 		raised.Should().HaveCount(2, "a tag that isn't an input event, and an index that names no tag, are skipped");
 		raised.Should().OnlyContain(x => x.EventTags.HasTag(tag));

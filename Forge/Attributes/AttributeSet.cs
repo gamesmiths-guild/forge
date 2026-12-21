@@ -9,9 +9,9 @@ namespace Gamesmiths.Forge.Attributes;
 /// naturally belong together, such as character stats, item bonuses, environment properties, skill modifiers, weapon
 /// stats, or vehicle parameters.</para>
 /// <para>To use this class you should declare <see langword="public"/> (and ideally <see langword="readonly"/>) fields
-/// or properties of type <see cref="EntityAttribute"/> for each attribute you want to create and then initialize them withing
-/// the constructor using <see cref="InitializeAttribute"/> calls for each attribute passing <see langword="nameof"/>
-/// for the attributeName paremeter like so:</para>
+/// or properties of type <see cref="EntityAttribute"/> for each attribute you want to create and then initialize them
+/// withing the constructor using <see cref="InitializeAttribute"/> calls for each attribute passing
+/// <see langword="nameof"/> for the attributeName paremeter like so:</para>
 /// <code>
 /// Health = InitializeAttribute(nameof(Health), 100, 0, 100);
 /// </code>
@@ -22,15 +22,41 @@ namespace Gamesmiths.Forge.Attributes;
 /// </remarks>
 public abstract class AttributeSet
 {
+	private readonly string _name;
+
 	/// <summary>
 	/// Gets retrieves a dictionary mapping each attribute to its unique <see cref="StringKey"/>.
 	/// </summary>
 	/// <remarks>
 	/// Keys follow the format '{AttributeSetClassName}.{AttributeFieldName}', where <c>AttributeSetClassName</c> is the
-	/// name of the class extending <see cref="AttributeSet"/> and <c>AttributeFieldName</c> is the name of the
+	/// name of the class extending <see cref="AttributeSet"/>, or the name passed to
+	/// <see cref="AttributeSet(string)"/>, and <c>AttributeFieldName</c> is the name of the
 	/// <see cref="EntityAttribute"/> field defined within that class.
 	/// </remarks>
 	public Dictionary<StringKey, EntityAttribute> AttributesMap { get; } = [];
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="AttributeSet"/> class, named after the class extending it.
+	/// </summary>
+	protected AttributeSet()
+	{
+		_name = GetType().Name;
+	}
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="AttributeSet"/> class with a name of its own, for a set whose
+	/// attributes are only known at runtime, such as one built from data: one class can then make sets of different
+	/// names.
+	/// </summary>
+	/// <param name="name">The name its attribute keys start with, in place of the class name. It can't contain a
+	/// '.', which separates it from the attribute's name in a key.</param>
+	protected AttributeSet(string name)
+	{
+		Validation.Assert(!string.IsNullOrEmpty(name), "name should never be null or empty.");
+		Validation.Assert(!name.Contains('.'), "name should never contain a '.'.");
+
+		_name = name;
+	}
 
 	/// <summary>
 	/// Adds a given value to the attribute's <see cref="EntityAttribute.BaseValue"/> value.
@@ -77,7 +103,7 @@ public abstract class AttributeSet
 	/// <see cref="AttributesMap"/> and all the necessary events for the framework to function properly.
 	/// </summary>
 	/// <param name="attributeName">The name of the attribute, should typically be the name of the property or field
-	/// registered in the attribute set passed with <see langword="nameof"/>.</param>
+	/// registered in the attribute set passed with <see langword="nameof"/>. It can't contain a '.'.</param>
 	/// <param name="defaultValue">The default initial value for the initialized attribute.</param>
 	/// <param name="minValue">The minimum value for the initialized attribute.</param>
 	/// <param name="maxValue">The maximum value for the initialized attribute.</param>
@@ -96,8 +122,9 @@ public abstract class AttributeSet
 		int decimalPlaces = 0)
 	{
 		Validation.Assert(!string.IsNullOrEmpty(attributeName), "attributeName should never be null or empty.");
+		Validation.Assert(!attributeName.Contains('.'), "attributeName should never contain a '.'.");
 
-		StringKey attributeKey = $"{GetType().Name}.{attributeName}";
+		StringKey attributeKey = $"{_name}.{attributeName}";
 		var attribute = new EntityAttribute(attributeKey, defaultValue, minValue, maxValue, channels, decimalPlaces);
 		AttributesMap.Add(attributeKey, attribute);
 		attribute.OnValueChanged += AttributeOnValueChanged;

@@ -753,13 +753,37 @@ public class ReplicationTests
 				[InputCommand.EventIndex(client.Tags, client.Tag("input.menu"))]));
 		rig.Step(3);
 		rig.Server.TakeInput(tick, events);
+
+		raised.Should().BeEmpty("the event is raised in the entity's tick");
+
 		EntitySimulation.BeginTick(mine, tick);
 		EntitySimulation.BeginTick(theirs, tick);
+		EntitySimulation.Advance(mine, 1.0 / 60);
 
 		mine.Input.Current.Held.Should().Be(1);
 		theirs.Input.Current.Held.Should().Be(0);
 		taken.Should().Equal(InputDelivery.Received);
 		raised.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void The_server_raises_only_a_command_s_own_input_events_not_its_frame_s()
+	{
+		var rig = new Rig();
+		Client client = rig.Join();
+		Entity mine = rig.Spawn(client.Peer);
+		mine.Input = new EntityInput(_actions);
+		var raised = new List<EventData>();
+		mine.Events.Subscribe(rig.ServerTag("input.menu"), raised.Add);
+
+		long tick = rig.Server.Clock.Tick + 1;
+		rig.Server.Peers.Single().Input.Add(
+			new InputCommand(tick, default(InputFrame).WithEvent(rig.ServerTag("input.menu"))));
+		rig.Server.TakeInput(tick);
+		EntitySimulation.Tick(mine, tick, 1.0 / 60);
+
+		raised.Should().BeEmpty("a frame's events never reach the server's entity unchecked");
 	}
 
 	[Fact]
@@ -787,10 +811,9 @@ public class ReplicationTests
 				[InputCommand.EventIndex(client.Tags, client.Tag("input.menu"))]));
 		rig.Step(3);
 		rig.Server.TakeInput(tick, events);
-		EntitySimulation.BeginTick(gone, tick);
+		EntitySimulation.Tick(mine, tick, 1.0 / 60);
 
 		rig.Server.Replication!.Entities.Should().HaveCount(2);
-		gone.Input.Current.Held.Should().Be(0, "it was gone by the time its turn came");
 	}
 
 	[Fact]

@@ -155,6 +155,32 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_ability_an_input_event_triggers_is_predicted_and_runs_once_through_a_correction()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.RaiseInputEvent("event.hit");
+
+		rig.Assets.Log.Should().Equal(["glow on Link", "glow shown"], "the owner runs it in the tick it raised it");
+
+		rig.Idle(10);
+		rig.Mirror.Corrections.Should().Be(corrections, "the server ran it in the same tick");
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Slow, new EffectOwnership(null, null)));
+		rig.Idle(50);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+		rig.Assets.Log.Should().Equal(
+			["glow on Link", "glow shown", "glow off", "glow hidden"],
+			"the correction runs the event's tick again without starting it twice");
+		rig.ServerAssets.Log.Should().Equal("glow on Link", "glow off");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_persistent_cue_of_an_effect_from_elsewhere_ends_when_the_effect_does()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -1852,6 +1878,7 @@ public class PredictionTests
 		private readonly ClockDilation _dilation = new();
 		private InputFrame _frame;
 		private double _time;
+		private TagContainer? _inputEvents;
 
 		public Assets ServerAssets { get; } = new();
 
@@ -1975,6 +2002,14 @@ public class PredictionTests
 			_frame = default;
 		}
 
+		// One step in which the client raises an input event, which the server lets clients raise.
+		public void RaiseInputEvent(string eventTag)
+		{
+			_inputEvents = new TagContainer(ServerAssets.Tags, [ServerAssets.Tag(eventTag)]);
+			ClientPlayer!.Input!.SubmitEvent(Assets.Tag(eventTag));
+			Step();
+		}
+
 		public void Press(string action)
 		{
 			int slot = _actions.IndexOf(action);
@@ -2046,7 +2081,11 @@ public class PredictionTests
 					long tick = Client.Clock.Tick;
 					Mirror.Predict(tick, TickLength);
 					player.Remember(tick);
-					Client.SendInput(new InputCommand(tick, player.Input!.Current));
+					InputFrame current = player.Input!.Current;
+					Client.SendInput(new InputCommand(
+						tick,
+						current,
+						[.. current.Events.Select(x => InputCommand.EventIndex(Assets.Tags, x))]));
 				}
 
 				Client.Clock.Advance();
@@ -2057,7 +2096,7 @@ public class PredictionTests
 
 			Server.Update(_time);
 			Server.Replication!.Send(Server.Clock.Tick - 1);
-			Server.TakeInput(Server.Clock.Tick);
+			Server.TakeInput(Server.Clock.Tick, _inputEvents);
 
 			if (ServerPlayer is not null)
 			{

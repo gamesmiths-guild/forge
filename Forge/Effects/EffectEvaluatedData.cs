@@ -77,6 +77,12 @@ public sealed class EffectEvaluatedData
 	public Dictionary<StringKey, object>? CustomCueParameters { get; private set; }
 
 	/// <summary>
+	/// Gets the context data the effect was applied with, without its type, or <see langword="null"/> when it was
+	/// applied without any. <see cref="TryGetContextData{TData}(out TData)"/> reads it typed.
+	/// </summary>
+	public object? UntypedContextData => ApplicationContext?.UntypedData;
+
+	/// <summary>
 	/// Gets the number of regular (non-custom-execution) modifiers in <see cref="ModifiersEvaluatedData"/>.
 	/// </summary>
 	internal int ModifierCount { get; private set; }

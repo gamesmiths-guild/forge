@@ -137,9 +137,18 @@ public sealed class InputWindow
 	/// since the server reads ticks in order.
 	/// </summary>
 	/// <param name="command">The command.</param>
-	/// <exception cref="ArgumentException">Thrown when the tick is older than the newest in the window.</exception>
+	/// <exception cref="ArgumentException">Thrown when the tick is older than the newest in the window, or when the
+	/// command carries more than <see cref="InputCodec.MaxEventsPerCommand"/> events, which no window could send.
+	/// </exception>
 	public void Add(in InputCommand command)
 	{
+		if (command.Events is { Length: > InputCodec.MaxEventsPerCommand })
+		{
+			throw new ArgumentException(
+				$"A command carries at most {InputCodec.MaxEventsPerCommand} events.",
+				nameof(command));
+		}
+
 		if (_commands.Count > 0 && command.Tick < _commands[^1].Tick)
 		{
 			throw new ArgumentException(

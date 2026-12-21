@@ -30,6 +30,7 @@ An `InputFrame` is one tick of input. Its action bits use the action set's slots
 | `Released` | The actions released since the last tick. |
 | `GetVector(slot)` | An analog vector, each component between -1 and 1. |
 | `HasAim`, `AimPoint`, `AimDirection` | Where the entity aims, in world space. |
+| `Events` | The discrete input events raised since the last tick, such as a menu choice, as tags. `WithEvent` adds one. |
 
 A press and a release that both happen between two ticks set both bits with the action no longer held. A tap shorter than a tick still reaches the simulation.
 
@@ -56,8 +57,14 @@ public class Hero : IForgeEntity
 
 Whatever collects input calls `Submit` between ticks. `EntitySimulation.Tick` makes the submitted frame current as the tick begins:
 
-- **Several submissions before a tick are merged.** The latest frame's state stands, and every press and release any of them saw is kept.
-- **A tick with nothing submitted** keeps the last frame's state with no new presses or releases, so held actions stay held.
+- **Several submissions before a tick are merged.** The latest frame's state stands, and every press, release and event any of them saw is kept.
+- **A tick with nothing submitted** keeps the last frame's state with no new presses, releases or events, so held actions stay held.
+
+A discrete input event, such as a menu choice, is submitted with `SubmitEvent(tag)`. The tick's input stage raises it as a Forge event with the entity as source and target, so an ability triggered by its tag activates as part of the entity's tick. It travels in the frame, so a history that runs the tick again raises it again:
+
+```csharp
+hero.Input.SubmitEvent(Tag.RequestTag(tagsManager, "input.emote.wave"));
+```
 
 Game code reads the current frame directly (`input.Current`) or through readers that take names and answer the way an engine's input API does:
 
@@ -109,4 +116,4 @@ var move = new InputVectorResolver("move_left", "move_right", "move_forward", "m
 
 ## Where input fits in the tick
 
-`EntitySimulation.BeginTick` makes the submitted frame current, alongside restarting the entity's random source, so a graph on another entity reads this tick's frame whichever entity advances first. `EntitySimulation.Advance` starts with the input stage, taking the frame itself if `BeginTick` didn't, and a frame is taken once per tick however often `BeginTick` is called. Then the entity's mover moves its body, effects advance, and the fixed rail runs. An ability activated by input therefore takes its first fixed step in the same tick, and a mover or a graph that reads the entity's input reads the frame of the tick it runs in. See [Simulation Tick](simulation.md#advancing-an-entity).
+`EntitySimulation.BeginTick` makes the submitted frame current, alongside restarting the entity's random source, so a graph on another entity reads this tick's frame whichever entity advances first. `EntitySimulation.Advance` starts with the input stage, taking the frame itself if `BeginTick` didn't and raising its events, and a frame is taken once per tick however often `BeginTick` is called. Then the entity's mover moves its body, effects advance, and the fixed rail runs. An ability activated by input therefore takes its first fixed step in the same tick, and a mover or a graph that reads the entity's input reads the frame of the tick it runs in. See [Simulation Tick](simulation.md#advancing-an-entity).

@@ -13,7 +13,9 @@ namespace Gamesmiths.Forge.Networking;
 /// A frame read back is bit for bit the frame written, because what travels is the frame's own quantized steps and
 /// the reader rebuilds the frame through <see cref="InputFrame.WithVector"/> and <see cref="InputFrame.WithAim"/>,
 /// which quantize the same way. The machine that collected the input and the machine that receives it therefore
-/// simulate the same frame.
+/// simulate the same frame. A frame's <see cref="InputFrame.Events"/> aren't written: they travel as a command's
+/// <see cref="InputCommand.Events"/>, which the server submits to the entity with
+/// <see cref="InputCommand.SubmitEvents"/>.
 /// </remarks>
 public static class InputCodec
 {

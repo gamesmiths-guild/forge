@@ -21,10 +21,14 @@ player.Input!.Submit(collectedFrame);
 for (int i = 0; i < step.Ticks; i++)
 {
     mirror.Predict(client.Clock.Tick, client.Clock.FixedDeltaTime);
-    client.SendInput(new InputCommand(client.Clock.Tick, player.Input.Current));
+    InputFrame current = player.Input.Current;
+    ushort[] events = [.. current.Events.Select(x => InputCommand.EventIndex(tagsManager, x))];
+    client.SendInput(new InputCommand(client.Clock.Tick, current, events));
     client.Clock.Advance();
 }
 ```
+
+Input events go into the frame with `player.Input.SubmitEvent(tag)` before `Predict`, and the command carries their net indices (`InputCommand.EventIndex`). A command carries at most `InputCodec.MaxEventsPerCommand` events, so submit no more for a tick and hold the rest for the next: a tick predicted with more can't be sent. The player's input stage raises them, so an ability they trigger is predicted, and a correction that runs the tick again raises them again.
 
 A tick the clock skipped runs first, with the input held and no presses or releases, as the server runs a tick whose input never arrived.
 

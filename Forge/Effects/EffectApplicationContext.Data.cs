@@ -21,4 +21,7 @@ public sealed class EffectApplicationContext<TData>(TData data) : EffectApplicat
 	/// Gets the custom context data.
 	/// </summary>
 	public TData Data { get; } = data;
+
+	/// <inheritdoc/>
+	public override object? UntypedData => Data;
 }

@@ -1,12 +1,13 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Numerics;
+using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Core;
 
 /// <summary>
 /// One tick of an entity's input: which actions are held, which were pressed or released since the last tick, the
-/// analog vectors, and where the entity is aiming.
+/// analog vectors, where the entity is aiming, and the discrete input events raised since the last tick.
 /// </summary>
 /// <remarks>
 /// <para>Bit <c>n</c> of <see cref="Held"/>, <see cref="Pressed"/> and <see cref="Released"/> is the action in slot
@@ -58,8 +59,17 @@ public readonly record struct InputFrame
 	/// </summary>
 	public Vector3 AimDirection { get; private init; }
 
+	/// <summary>
+	/// Gets the discrete input events raised since the last tick, such as a menu choice, in the order they were raised.
+	/// The entity's input stage raises each as a Forge event, with the entity as source and target.
+	/// </summary>
+	public IReadOnlyList<Tag> Events => EventTags ?? [];
+
 	// Two signed bytes per vector, x then y, with vector 0 in the lowest bits.
 	private ulong PackedVectors { get; init; }
+
+	// Null for the many frames that raise none.
+	private Tag[]? EventTags { get; init; }
 
 	/// <summary>
 	/// Gets whether an action is held.
@@ -136,15 +146,35 @@ public readonly record struct InputFrame
 		};
 	}
 
-	internal InputFrame WithoutEdges()
+	/// <summary>
+	/// Returns a copy of this frame with an input event raised after the ones it already carries.
+	/// </summary>
+	/// <param name="eventTag">The event's tag.</param>
+	/// <returns>The new frame.</returns>
+	public InputFrame WithEvent(Tag eventTag)
 	{
-		return this with { Pressed = 0, Released = 0 };
+		return this with { EventTags = [.. Events, eventTag] };
 	}
 
-	// The later frame's state stands, but no edge either frame saw is lost.
+	internal InputFrame WithoutEvents()
+	{
+		return this with { EventTags = null };
+	}
+
+	internal InputFrame WithoutEdges()
+	{
+		return this with { Pressed = 0, Released = 0, EventTags = null };
+	}
+
+	// The later frame's state stands, but no edge or event either frame saw is lost.
 	internal InputFrame FollowedBy(InputFrame later)
 	{
-		return later with { Pressed = Pressed | later.Pressed, Released = Released | later.Released };
+		return later with
+		{
+			Pressed = Pressed | later.Pressed,
+			Released = Released | later.Released,
+			EventTags = EventTags is null ? later.EventTags : [.. EventTags, .. later.Events],
+		};
 	}
 
 	internal void Write(IStateWriter writer)
@@ -163,6 +193,14 @@ public readonly record struct InputFrame
 		writer.Write("x", AimDirection.X);
 		writer.Write("y", AimDirection.Y);
 		writer.Write("z", AimDirection.Z);
+		writer.Close();
+		writer.Open("Events");
+
+		for (int i = 0; i < Events.Count; i++)
+		{
+			writer.Write($"{i}", Events[i].TagKey.ToString());
+		}
+
 		writer.Close();
 	}
 
