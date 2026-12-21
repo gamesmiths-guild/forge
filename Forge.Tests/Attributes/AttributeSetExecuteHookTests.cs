@@ -131,6 +131,36 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 		handle.GetComponent<AttributeAccumulatorEffectComponent>()!.Total.Should().Be(30);
 	}
 
+	[Fact]
+	[Trait("Hooks", null)]
+	public void An_effect_a_custom_execution_applies_still_announces_its_changes_before_returning()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var set = new DamageSet();
+		entity.Attributes.AddAttributeSet(set);
+		int announced = 0;
+		set.Health.OnValueChanged += (_, _) => announced++;
+		var probe = new ApplyAndProbe(
+			new Effect(
+				new EffectData(
+					"Wound",
+					new DurationData(DurationType.Instant),
+					[
+						new Modifier(
+							"DamageSet.Health",
+							ModifierOperation.FlatBonus,
+							new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10))),
+					]),
+				new EffectOwnership(entity, entity)),
+			() => announced);
+
+		entity.EffectsManager.ApplyEffect(new Effect(
+			new EffectData("Outer", new DurationData(DurationType.Instant), [], customExecutions: [probe]),
+			new EffectOwnership(entity, entity)));
+
+		probe.AnnouncedAfterApply.Should().Be(1);
+	}
+
 	private static Effect Hit(
 		TestEntity entity,
 		DurationData duration,
@@ -160,6 +190,21 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 			EffectEvaluatedData? effectEvaluatedData)
 		{
 			target.EffectsManager.ApplyEffect(hit);
+			return [];
+		}
+	}
+
+	private sealed class ApplyAndProbe(Effect inner, Func<int> announced) : CustomExecution
+	{
+		public int AnnouncedAfterApply { get; private set; }
+
+		public override ModifierEvaluatedData[] EvaluateExecution(
+			Effect effect,
+			IForgeEntity target,
+			EffectEvaluatedData? effectEvaluatedData)
+		{
+			target.EffectsManager.ApplyEffect(inner);
+			AnnouncedAfterApply = announced();
 			return [];
 		}
 	}

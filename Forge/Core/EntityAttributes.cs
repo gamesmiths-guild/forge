@@ -64,6 +64,8 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 	// An operation part way through writing attributes keeps a change scope open.
 	internal bool IsChanging => _openChanges.Count > 0;
 
+	internal int PostExecuteHookDepth { get; set; }
+
 	/// <summary>
 	/// Gets the mapping for the attributes of this container.
 	/// </summary>
@@ -202,9 +204,9 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 #pragma warning disable T0009 // Internal Styling Rule T0009
 	internal void ApplyPendingValueChanges()
 	{
-		// An operation nested in another, such as an effect an execute hook applies, leaves the notifications to the
-		// outermost one, so the outer effect's components still see the changes it made before they were announced.
-		if (IsChanging)
+		// An effect that a post-execute hook applies leaves the notifications to the execution it runs inside, so that
+		// execution's components still see the changes it made before they were announced.
+		if (PostExecuteHookDepth > 0)
 		{
 			return;
 		}

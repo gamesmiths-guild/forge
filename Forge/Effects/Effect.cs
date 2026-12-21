@@ -254,6 +254,7 @@ public class Effect
 		targetAttributes.EndChanges(changes);
 
 		targetAttributes.BeginChanges(hookChanges);
+		targetAttributes.PostExecuteHookDepth++;
 
 		try
 		{
@@ -264,6 +265,7 @@ public class Effect
 		}
 		finally
 		{
+			targetAttributes.PostExecuteHookDepth--;
 			targetAttributes.EndChanges(hookChanges);
 			targetAttributes.ReleaseChanges(hookChanges);
 		}
