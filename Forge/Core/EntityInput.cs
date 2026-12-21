@@ -1,6 +1,8 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Numerics;
+using Gamesmiths.Forge.Events;
+using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Core;
 
@@ -46,6 +48,17 @@ public sealed class EntityInput(InputActionSet actions)
 	public void Submit(in InputFrame frame)
 	{
 		Waiting = Waiting is InputFrame waiting ? waiting.FollowedBy(frame) : frame;
+	}
+
+	/// <summary>
+	/// Submits a discrete input event for the next tick, such as a menu choice, after any already waiting for it. The
+	/// tick's input stage raises it as a Forge event with the entity as source and target, so an ability triggered by
+	/// its tag activates as part of the entity's tick, and a run of the tick again raises it again.
+	/// </summary>
+	/// <param name="eventTag">The event's tag.</param>
+	public void SubmitEvent(Tag eventTag)
+	{
+		Waiting = (Waiting ?? Current.WithoutEdges()).WithEvent(eventTag);
 	}
 
 	/// <summary>
@@ -214,6 +227,20 @@ public sealed class EntityInput(InputActionSet actions)
 		}
 
 		_frameTakenForAdvance = false;
+	}
+
+	// Raises the current frame's input events on the entity this input belongs to.
+	internal void RaiseEvents(IForgeEntity entity)
+	{
+		foreach (Tag eventTag in Current.Events)
+		{
+			entity.Events.Raise(new EventData
+			{
+				EventTags = eventTag.GetSingleTagContainer()!,
+				Source = entity,
+				Target = entity,
+			});
+		}
 	}
 
 	// Lets go of every action, for an entity torn down, so another entity reading this input sees nothing held.

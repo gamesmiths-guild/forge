@@ -1,7 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Core;
-using Gamesmiths.Forge.Events;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Networking;
@@ -46,20 +45,26 @@ public readonly record struct InputCommand(long Tick, InputFrame Frame, ushort[]
 	}
 
 	/// <summary>
-	/// Raises the command's events on an entity, as Forge events with the tag the index names and the entity as both
-	/// source and target, so abilities triggered by the tag activate from them. The server does this for the owning
-	/// entity as it simulates the tick.
+	/// Submits the command's events to an entity's input (<see cref="EntityInput.SubmitEvent"/>), for its next tick's
+	/// input stage to raise as Forge events with the tag the index names and the entity as both source and target, so
+	/// abilities triggered by the tag activate as part of the entity's tick, on the server and on the client predicting
+	/// it alike. <see cref="NetworkSession.TakeInput"/> does this for the owning entity before the tick begins.
 	/// </summary>
 	/// <remarks>
-	/// A client can send any index, so only tags that match one of <paramref name="inputEvents"/> are raised: a client
-	/// can't trigger an ability meant for a server event. An index that names no tag, or a tag that doesn't match, is
-	/// skipped.
+	/// A client can send any index, so only tags that match one of <paramref name="inputEvents"/> are submitted: a
+	/// client can't trigger an ability meant for a server event. An index that names no tag, or a tag that doesn't
+	/// match, is skipped.
 	/// </remarks>
-	/// <param name="entity">The entity the input belongs to.</param>
+	/// <param name="entity">The entity the input belongs to. One without an input is left as it is.</param>
 	/// <param name="inputEvents">The tags a client may raise, children included, from the tags manager the indices
 	/// come from.</param>
-	public void RaiseEvents(IForgeEntity entity, TagContainer inputEvents)
+	public void SubmitEvents(IForgeEntity entity, TagContainer inputEvents)
 	{
+		if (entity.Input is not EntityInput input)
+		{
+			return;
+		}
+
 		TagsManager tagsManager = inputEvents.TagsManager;
 
 		foreach (ushort index in Events)
@@ -76,14 +81,7 @@ public readonly record struct InputCommand(long Tick, InputFrame Frame, ushort[]
 				continue;
 			}
 
-			var data = new EventData
-			{
-				EventTags = new TagContainer(tagsManager, [tag]),
-				Source = entity,
-				Target = entity,
-			};
-
-			entity.Events.Raise(in data);
+			input.SubmitEvent(tag);
 		}
 	}
 }

@@ -304,9 +304,12 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 
 	[Fact]
 	[Trait("Networking", "Input")]
-	public void A_command_s_input_events_are_raised_on_the_entity_as_forge_events()
+	public void A_command_s_input_events_are_raised_on_the_entity_as_forge_events_in_its_tick()
 	{
-		var entity = new TestEntity(_tagsManager, fixture.CuesManager);
+		var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+		{
+			Input = new EntityInput(new InputActionSet([])),
+		};
 		var tag = Tag.RequestTag(_tagsManager, "simple.tag");
 		var other = Tag.RequestTag(_tagsManager, "other.tag");
 		var raised = new List<EventData>();
@@ -317,7 +320,12 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 		ushort otherIndex = InputCommand.EventIndex(_tagsManager, other);
 		var command = new InputCommand(1, default, [tagIndex, otherIndex, ushort.MaxValue, tagIndex]);
 
-		command.RaiseEvents(entity, new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "simple")]));
+		command.SubmitEvents(entity, new TagContainer(_tagsManager, [Tag.RequestTag(_tagsManager, "simple")]));
+
+		raised.Should().BeEmpty("they wait for the entity's tick");
+
+		EntitySimulation.Tick(entity, 0, 1.0 / 60);
+		EntitySimulation.Tick(entity, 1, 1.0 / 60);
 
 		raised.Should().HaveCount(2, "a tag that isn't an input event, and an index that names no tag, are skipped");
 		raised.Should().OnlyContain(x => x.EventTags.HasTag(tag));

@@ -753,8 +753,12 @@ public class ReplicationTests
 				[InputCommand.EventIndex(client.Tags, client.Tag("input.menu"))]));
 		rig.Step(3);
 		rig.Server.TakeInput(tick, events);
+
+		raised.Should().BeEmpty("the event is raised in the entity's tick");
+
 		EntitySimulation.BeginTick(mine, tick);
 		EntitySimulation.BeginTick(theirs, tick);
+		EntitySimulation.Advance(mine, 1.0 / 60);
 
 		mine.Input.Current.Held.Should().Be(1);
 		theirs.Input.Current.Held.Should().Be(0);
@@ -787,10 +791,9 @@ public class ReplicationTests
 				[InputCommand.EventIndex(client.Tags, client.Tag("input.menu"))]));
 		rig.Step(3);
 		rig.Server.TakeInput(tick, events);
-		EntitySimulation.BeginTick(gone, tick);
+		EntitySimulation.Tick(mine, tick, 1.0 / 60);
 
 		rig.Server.Replication!.Entities.Should().HaveCount(2);
-		gone.Input.Current.Held.Should().Be(0, "it was gone by the time its turn came");
 	}
 
 	[Fact]

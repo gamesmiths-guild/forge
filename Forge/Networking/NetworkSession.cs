@@ -373,8 +373,9 @@ public sealed class NetworkSession
 
 	/// <summary>
 	/// On the server, takes every joined client's command for a tick and hands it to the input of every entity the
-	/// client owns (<see cref="ReplicatedEntity.Owner"/>) that has one, raising the command's events on it when
-	/// <paramref name="raisableEvents"/> lists them. Call it once per tick, before beginning the tick.
+	/// client owns (<see cref="ReplicatedEntity.Owner"/>) that has one, submitting the command's events to it, for its
+	/// input stage to raise, when <paramref name="raisableEvents"/> lists them. Call it once per tick, before beginning
+	/// the tick.
 	/// </summary>
 	/// <param name="tick">The tick about to be simulated.</param>
 	/// <param name="raisableEvents">The input events clients may raise, or <see langword="null"/> to raise none.

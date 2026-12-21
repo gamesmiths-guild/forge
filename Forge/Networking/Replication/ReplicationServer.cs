@@ -560,7 +560,7 @@ public sealed class ReplicationServer
 
 			if (raisableEvents is not null)
 			{
-				command.RaiseEvents(entity.Entity, raisableEvents);
+				command.SubmitEvents(entity.Entity, raisableEvents);
 			}
 		}
 	}
