@@ -245,6 +245,15 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 	}
 
 	[Fact]
+	[Trait("Context", "UntypedData")]
+	public void EffectApplicationContext_untyped_data_of_a_subclass_of_its_own_is_the_context()
+	{
+		var context = new CustomContext();
+
+		context.UntypedData.Should().BeSameAs(context);
+	}
+
+	[Fact]
 	[Trait("Context", "MultipleHits")]
 	public void Context_data_can_carry_multiple_hit_locations_for_shotgun_style_effects()
 	{
@@ -433,4 +442,6 @@ public class EffectApplicationContextTests(TagsAndCuesFixture tagsAndCuesFixture
 			return [];
 		}
 	}
+
+	private sealed class CustomContext : EffectApplicationContext;
 }

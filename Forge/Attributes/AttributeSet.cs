@@ -48,10 +48,12 @@ public abstract class AttributeSet
 	/// attributes are only known at runtime, such as one built from data: one class can then make sets of different
 	/// names.
 	/// </summary>
-	/// <param name="name">The name its attribute keys start with, in place of the class name.</param>
+	/// <param name="name">The name its attribute keys start with, in place of the class name. It can't contain a
+	/// '.', which separates it from the attribute's name in a key.</param>
 	protected AttributeSet(string name)
 	{
 		Validation.Assert(!string.IsNullOrEmpty(name), "name should never be null or empty.");
+		Validation.Assert(!name.Contains('.'), "name should never contain a '.'.");
 
 		_name = name;
 	}
@@ -101,7 +103,7 @@ public abstract class AttributeSet
 	/// <see cref="AttributesMap"/> and all the necessary events for the framework to function properly.
 	/// </summary>
 	/// <param name="attributeName">The name of the attribute, should typically be the name of the property or field
-	/// registered in the attribute set passed with <see langword="nameof"/>.</param>
+	/// registered in the attribute set passed with <see langword="nameof"/>. It can't contain a '.'.</param>
 	/// <param name="defaultValue">The default initial value for the initialized attribute.</param>
 	/// <param name="minValue">The minimum value for the initialized attribute.</param>
 	/// <param name="maxValue">The maximum value for the initialized attribute.</param>
@@ -120,6 +122,7 @@ public abstract class AttributeSet
 		int decimalPlaces = 0)
 	{
 		Validation.Assert(!string.IsNullOrEmpty(attributeName), "attributeName should never be null or empty.");
+		Validation.Assert(!attributeName.Contains('.'), "attributeName should never contain a '.'.");
 
 		StringKey attributeKey = $"{_name}.{attributeName}";
 		var attribute = new EntityAttribute(attributeKey, defaultValue, minValue, maxValue, channels, decimalPlaces);

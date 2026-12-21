@@ -15,9 +15,10 @@ namespace Gamesmiths.Forge.Effects;
 public abstract class EffectApplicationContext
 {
 	/// <summary>
-	/// Gets the context data without its type.
+	/// Gets the context data without its type: the data of an <see cref="EffectApplicationContext{TData}"/>, or the
+	/// context itself for a subclass of its own.
 	/// </summary>
-	public virtual object? UntypedData => null;
+	public virtual object? UntypedData => this;
 
 	/// <summary>
 	/// Attempts to get the context data as a specific type.

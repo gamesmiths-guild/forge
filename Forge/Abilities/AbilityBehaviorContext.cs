@@ -66,6 +66,10 @@ public class AbilityBehaviorContext
 	/// payload of the event that triggered an ability whose event trigger takes any payload. <see langword="null"/>
 	/// when there is neither.
 	/// </summary>
+	/// <remarks>
+	/// Only the machine that activated the run has it: a run a client takes in from the server, or follows on an entity
+	/// it mirrors, has none.
+	/// </remarks>
 	public virtual object? UntypedData { get; }
 
 	internal AbilityBehaviorContext(Ability ability, AbilityInstance instance, float magnitude, object? payload = null)
