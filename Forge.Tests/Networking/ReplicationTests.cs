@@ -788,29 +788,6 @@ public class ReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Replication")]
-	public void An_entity_registered_again_under_another_owner_drops_its_old_owner_s_events()
-	{
-		var rig = new Rig();
-		Client client = rig.Join();
-		Entity mine = rig.Spawn(client.Peer);
-		mine.Input = new EntityInput(_actions);
-		var raised = new List<EventData>();
-		mine.Events.Subscribe(rig.ServerTag("input.menu"), raised.Add);
-		var events = new TagContainer(rig.ServerTagsManager, [rig.ServerTag("input.menu")]);
-
-		long tick = rig.Server.Clock.Tick + 1;
-		rig.Server.Peers.Single().Input.Add(
-			new InputCommand(tick, default, [InputCommand.EventIndex(client.Tags, client.Tag("input.menu"))]));
-		rig.Server.TakeInput(tick, events);
-		rig.Server.Replication!.Unregister(mine);
-		rig.Server.Replication.Register(mine, 0, PeerId.None);
-		EntitySimulation.Tick(mine, tick, 1.0 / 60);
-
-		raised.Should().BeEmpty("the event was its old owner's");
-	}
-
-	[Fact]
-	[Trait("Networking", "Replication")]
 	public void An_input_event_can_spawn_and_despawn_entities()
 	{
 		var rig = new Rig();

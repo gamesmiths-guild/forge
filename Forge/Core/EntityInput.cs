@@ -253,12 +253,6 @@ public sealed class EntityInput(InputActionSet actions)
 		}
 	}
 
-	// Drops the events waiting for the next tick, for an entity whose owner, who sent them, no longer has it.
-	internal void DropWaitingEvents()
-	{
-		Waiting = Waiting?.WithoutEvents();
-	}
-
 	// Lets go of every action, for an entity torn down, so another entity reading this input sees nothing held.
 	internal void Clear()
 	{
