@@ -768,6 +768,26 @@ public class ReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Replication")]
+	public void The_server_raises_only_a_command_s_own_input_events_not_its_frame_s()
+	{
+		var rig = new Rig();
+		Client client = rig.Join();
+		Entity mine = rig.Spawn(client.Peer);
+		mine.Input = new EntityInput(_actions);
+		var raised = new List<EventData>();
+		mine.Events.Subscribe(rig.ServerTag("input.menu"), raised.Add);
+
+		long tick = rig.Server.Clock.Tick + 1;
+		rig.Server.Peers.Single().Input.Add(
+			new InputCommand(tick, default(InputFrame).WithEvent(rig.ServerTag("input.menu"))));
+		rig.Server.TakeInput(tick);
+		EntitySimulation.Tick(mine, tick, 1.0 / 60);
+
+		raised.Should().BeEmpty("a frame's events never reach the server's entity unchecked");
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
 	public void An_input_event_can_spawn_and_despawn_entities()
 	{
 		var rig = new Rig();

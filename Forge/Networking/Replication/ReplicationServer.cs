@@ -556,7 +556,8 @@ public sealed class ReplicationServer
 				continue;
 			}
 
-			input.Submit(command.Frame);
+			// Only the command's own events, checked against what clients may raise, are raised.
+			input.Submit(command.Frame.WithoutEvents());
 
 			if (raisableEvents is not null)
 			{

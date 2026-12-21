@@ -328,17 +328,41 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 	[Trait("Networking", "Input")]
 	public void A_frame_s_input_events_count_in_the_entity_s_checksum()
 	{
-		var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+		ulong plain = ChecksumAfterTick(raises: false);
+		ulong again = ChecksumAfterTick(raises: false);
+		ulong raised = ChecksumAfterTick(raises: true);
+
+		again.Should().Be(plain, "otherwise equal entities match");
+		raised.Should().NotBe(plain);
+
+		ulong ChecksumAfterTick(bool raises)
 		{
-			Input = new EntityInput(new InputActionSet([])),
-		};
-		EntitySimulation.Tick(entity, 0, 1.0 / 60);
-		ulong without = EntitySimulation.Checksum(entity);
+			var entity = new TestEntity(_tagsManager, fixture.CuesManager)
+			{
+				Input = new EntityInput(new InputActionSet([])),
+			};
 
-		entity.Input.SubmitEvent(Tag.RequestTag(_tagsManager, "simple.tag"));
-		EntitySimulation.Tick(entity, 1, 1.0 / 60);
+			if (raises)
+			{
+				entity.Input.SubmitEvent(Tag.RequestTag(_tagsManager, "simple.tag"));
+			}
 
-		EntitySimulation.Checksum(entity).Should().NotBe(without);
+			EntitySimulation.Tick(entity, 0, 1.0 / 60);
+			return EntitySimulation.Checksum(entity);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Input")]
+	public void A_command_with_more_events_than_travel_is_refused_before_it_jams_the_window()
+	{
+		var window = new InputWindow(_actions);
+
+		Action act = () => window.Add(new InputCommand(1, default, new ushort[InputCodec.MaxEventsPerCommand + 1]));
+
+		act.Should().Throw<ArgumentException>();
+		window.Add(new InputCommand(2, default));
+		window.NewestTick.Should().Be(2);
 	}
 
 	[Fact]

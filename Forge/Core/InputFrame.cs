@@ -156,6 +156,11 @@ public readonly record struct InputFrame
 		return this with { EventTags = [.. Events, eventTag] };
 	}
 
+	internal InputFrame WithoutEvents()
+	{
+		return this with { EventTags = null };
+	}
+
 	internal InputFrame WithoutEdges()
 	{
 		return this with { Pressed = 0, Released = 0, EventTags = null };
