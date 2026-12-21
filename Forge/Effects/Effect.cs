@@ -162,10 +162,27 @@ public class Effect
 		IEffectComponent[]? componentInstances)
 	{
 		CustomExecution[] customExecutions = effectEvaluatedData.Effect.EffectData.CustomExecutions;
+		EntityAttributes targetAttributes = effectEvaluatedData.Target.Attributes;
+
+		// A hook can add or remove sets, so both loops walk the sets the execution started with. The hooks write in a
+		// scope of their own, so no tally counts them, not even one of an execution this one runs inside.
+		AttributeSet[] attributeSets = [.. targetAttributes.AttributeSets];
+		AttributeChangeSet hookChanges = targetAttributes.BeginChanges();
+
+		try
+		{
+			for (int i = 0; i < attributeSets.Length; i++)
+			{
+				attributeSets[i].NotifyPreEffectExecute(effectEvaluatedData);
+			}
+		}
+		finally
+		{
+			targetAttributes.EndChanges(hookChanges);
+		}
 
 		// Tallied per execution, and closed before any hook runs, so the cues report what this execution did to the
 		// attributes and nothing an executed hook goes on to apply.
-		EntityAttributes targetAttributes = effectEvaluatedData.Target.Attributes;
 		AttributeChangeSet changes = targetAttributes.BeginChanges();
 
 		if (customExecutions.Length > 0)
@@ -235,6 +252,21 @@ public class Effect
 		}
 
 		targetAttributes.EndChanges(changes);
+
+		targetAttributes.BeginChanges(hookChanges);
+
+		try
+		{
+			for (int i = 0; i < attributeSets.Length; i++)
+			{
+				attributeSets[i].NotifyPostEffectExecute(effectEvaluatedData);
+			}
+		}
+		finally
+		{
+			targetAttributes.EndChanges(hookChanges);
+			targetAttributes.ReleaseChanges(hookChanges);
+		}
 
 		effectEvaluatedData.Target.EffectsManager.OnEffectExecuted_InternalCall(
 			effectEvaluatedData,

@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 
 namespace Gamesmiths.Forge.Attributes;
 
@@ -56,6 +57,16 @@ public abstract class AttributeSet
 		Validation.Assert(!name.Contains('.'), "name should never contain a '.'.");
 
 		_name = name;
+	}
+
+	internal void NotifyPreEffectExecute(EffectEvaluatedData effectEvaluatedData)
+	{
+		PreEffectExecute(effectEvaluatedData);
+	}
+
+	internal void NotifyPostEffectExecute(EffectEvaluatedData effectEvaluatedData)
+	{
+		PostEffectExecute(effectEvaluatedData);
 	}
 
 	/// <summary>
@@ -141,16 +152,23 @@ public abstract class AttributeSet
 	}
 
 	/// <summary>
-	/// Executes just before a <see cref="Effects.Effect"/> execution.
+	/// Called on each of the target's attribute sets just before an effect executes on it: an instant effect's
+	/// application, or one period of a periodic effect, before its custom executions run and its modifiers change any
+	/// base value.
 	/// </summary>
-	protected virtual void PreEffectExecute()
+	/// <param name="effectEvaluatedData">The execution about to happen.</param>
+	protected virtual void PreEffectExecute(EffectEvaluatedData effectEvaluatedData)
 	{
 	}
 
 	/// <summary>
-	/// Executes just after a <see cref="Effects.Effect"/> execution.
+	/// Called on each of the target's attribute sets just after an effect executes on it, once its modifiers have
+	/// changed the base values and before its components and cues hear of it, so they see the values this leaves. Such
+	/// as moving an incoming damage meta attribute into health. These writes are not counted in the execution's
+	/// changes, so an <see cref="Cues.CueMagnitudeType.AttributeValueChange"/> cue does not report them.
 	/// </summary>
-	protected virtual void PostEffectExecute()
+	/// <param name="effectEvaluatedData">The execution that happened.</param>
+	protected virtual void PostEffectExecute(EffectEvaluatedData effectEvaluatedData)
 	{
 	}
 }
