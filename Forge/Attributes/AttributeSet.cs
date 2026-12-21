@@ -163,8 +163,9 @@ public abstract class AttributeSet
 
 	/// <summary>
 	/// Called on each of the target's attribute sets just after an effect executes on it, once its modifiers have
-	/// changed the base values and before its components and cues hear of it, so they see what this changes too. Such
-	/// as moving an incoming damage meta attribute into health.
+	/// changed the base values and before its components and cues hear of it, so they see the values this leaves. Such
+	/// as moving an incoming damage meta attribute into health. These writes are not counted in the execution's
+	/// changes, so an <see cref="Cues.CueMagnitudeType.AttributeValueChange"/> cue does not report them.
 	/// </summary>
 	/// <param name="effectEvaluatedData">The execution that happened.</param>
 	protected virtual void PostEffectExecute(EffectEvaluatedData effectEvaluatedData)

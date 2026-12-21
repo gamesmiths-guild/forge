@@ -319,7 +319,7 @@ public class CharacterAttributeSet : AttributeSet
 
 ### Effect Execution Hooks
 
-`PreEffectExecute` and `PostEffectExecute` run on every attribute set of an effect's target each time the effect executes: once for an instant effect, and once per period for a periodic one. Effects that only hold modifiers while active never execute, so they never call these hooks. Both receive the execution's `EffectEvaluatedData`. `PostEffectExecute` runs after the modifiers have changed the base values and before the effect's components and cues hear of the execution, so they see what it changes too.
+`PreEffectExecute` and `PostEffectExecute` run on every attribute set of an effect's target each time the effect executes: once for an instant effect, and once per period for a periodic one. Effects that only hold modifiers while active never execute, so they never call these hooks. Both receive the execution's `EffectEvaluatedData`. `PostEffectExecute` runs after the modifiers have changed the base values and before the effect's components and cues hear of the execution, so they see the values it leaves. Its writes are not part of the execution's own changes, though: an `AttributeValueChange` cue reports only what the modifiers changed, and a change made only by the hook does not count as a modifier success for `RequireModifierSuccessToTriggerCue`.
 
 The typical use is a meta attribute: effects add to an `IncomingDamage` attribute, and the set turns it into health loss.
 

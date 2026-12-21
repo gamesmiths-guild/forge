@@ -52,9 +52,8 @@ public class AttributeSetExecuteHookTests(TagsAndCuesFixture tagsAndCuesFixture)
 			new PeriodicData(new ScalableFloat(1), true, PeriodInhibitionRemovedPolicy.NeverReset)));
 		entity.EffectsManager.UpdateEffects(2);
 
-		int executions = (100 - set.Health.CurrentValue) / 30;
-		executions.Should().BeGreaterThan(1);
-		set.Calls.Should().HaveCount(executions * 2);
+		set.Health.CurrentValue.Should().Be(10, "the application and two periods each deal 30 damage");
+		set.Calls.Should().HaveCount(6, "each of the three executions runs both hooks");
 	}
 
 	private static Effect Hit(TestEntity entity, DurationData duration, PeriodicData? periodic = null)

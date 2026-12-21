@@ -163,9 +163,11 @@ public class Effect
 	{
 		CustomExecution[] customExecutions = effectEvaluatedData.Effect.EffectData.CustomExecutions;
 		EntityAttributes targetAttributes = effectEvaluatedData.Target.Attributes;
-		IReadOnlyList<AttributeSet> attributeSets = targetAttributes.AttributeSets;
 
-		for (int i = 0; i < attributeSets.Count; i++)
+		// A hook can add or remove sets, so both loops walk the sets the execution started with.
+		AttributeSet[] attributeSets = [.. targetAttributes.AttributeSets];
+
+		for (int i = 0; i < attributeSets.Length; i++)
 		{
 			attributeSets[i].NotifyPreEffectExecute(effectEvaluatedData);
 		}
@@ -242,7 +244,7 @@ public class Effect
 
 		targetAttributes.EndChanges(changes);
 
-		for (int i = 0; i < attributeSets.Count; i++)
+		for (int i = 0; i < attributeSets.Length; i++)
 		{
 			attributeSets[i].NotifyPostEffectExecute(effectEvaluatedData);
 		}
