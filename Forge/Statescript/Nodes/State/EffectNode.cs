@@ -19,8 +19,9 @@ namespace Gamesmiths.Forge.Statescript.Nodes.State;
 /// Level and ownership are configured on the resolved effect (see <c>EffectFromDataResolver</c>) rather than on the
 /// node.</para>
 /// <para>The optional context-data input supplies a custom <see cref="EffectApplicationContext"/> (typically built by
-/// an <see cref="Providers.IEffectContextDataProvider"/>) that is passed through the effect pipeline for every
-/// application. When the input is unbound, effects are applied without context data.</para>
+/// an <see cref="Providers.IEffectContextDataProvider"/>) that is passed through the effect pipeline. It is resolved
+/// for each target, with that target as the current element, before any effect is applied. When the input is unbound,
+/// effects are applied without context data.</para>
 /// <para>A retrigger while the node is active is ignored, or with <paramref name="restartOnRetrigger"/> the node
 /// removes the instances it applied and applies the effects again with its inputs re-resolved: a refresh that starts
 /// durations and stacks over, firing the effects' removal and application cues on the way.</para>

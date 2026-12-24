@@ -166,8 +166,9 @@ public sealed class GraphContext
 	/// <summary>
 	/// Attempts to retrieve the array element currently being iterated by an enclosing array resolver. Iterating
 	/// resolvers (filter, sort, projection, etc.) push one <see cref="ElementFrame"/> per element while evaluating
-	/// their nested "lambda" resolvers; element resolvers use this method to read the current element back. Frames
-	/// form a stack, so nested array operations always observe the innermost element.
+	/// their nested "lambda" resolvers; element resolvers use this method to read the current element back. The nodes
+	/// that apply effects push one per target while resolving its context data. Frames form a stack, so nested array
+	/// operations always observe the innermost element.
 	/// </summary>
 	/// <param name="frame">When this method returns <see langword="true"/>, contains the innermost element frame.
 	/// </param>

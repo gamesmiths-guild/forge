@@ -553,6 +553,35 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 
 	[Fact]
 	[Trait("Graph", "EffectNode")]
+	public void Effect_node_builds_context_data_with_its_target_as_the_current_element()
+	{
+		TestEntity target = CreateTestEntity();
+		var capture = new TargetContextCaptureComponent();
+		var graph = new Graph();
+
+		graph.VariableDefinitions.DefineObjectProperty(
+			"effect",
+			new EffectFromDataResolver(CreateTrackingEffectData("Tracked", capture)));
+		graph.VariableDefinitions.DefineObjectVariable<IForgeEntity>("entity", target);
+		graph.VariableDefinitions.DefineObjectProperty(
+			"context",
+			new EffectContextDataResolver(new TargetContextProvider()));
+
+		EffectNode node = CreateEffectNode("effect", "entity");
+		node.BindInput(EffectNode.ContextDataInput, "context");
+		graph.AddNode(node);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			node.InputPorts[ActionNode.InputPort]));
+
+		var processor = new GraphProcessor(graph);
+		processor.StartGraph();
+
+		capture.ReceivedTarget.Should().BeSameAs(target);
+	}
+
+	[Fact]
+	[Trait("Graph", "EffectNode")]
 	public void A_retriggered_effect_node_applies_its_effect_once_and_removes_it_all_by_default()
 	{
 		TestEntity target = CreateTestEntity();
@@ -1002,6 +1031,27 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 		{
 			graphContext.TryResolve("damage", out int damage);
 			return new DamageContext(damage);
+		}
+	}
+
+	private sealed record TargetContext(IForgeEntity? Target);
+
+	private sealed class TargetContextProvider : EffectContextDataProvider<TargetContext>
+	{
+		public override TargetContext CreateData(GraphContext graphContext, EffectContextDataInputs inputs)
+		{
+			return new TargetContext(new ElementEntityResolver().Resolve(graphContext));
+		}
+	}
+
+	private sealed class TargetContextCaptureComponent : IEffectComponent
+	{
+		public IForgeEntity? ReceivedTarget { get; private set; }
+
+		public void OnEffectApplied(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData)
+		{
+			effectEvaluatedData.TryGetContextData(out TargetContext? context);
+			ReceivedTarget = context?.Target;
 		}
 	}
 

@@ -299,6 +299,81 @@ public class ApplyEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 
 	[Fact]
 	[Trait("Graph", "ApplyEffect")]
+	public void Apply_effect_node_builds_context_data_once_for_each_target()
+	{
+		TestEntity firstTarget = CreateTestEntity();
+		TestEntity secondTarget = CreateTestEntity();
+		var capture = new TargetContextCaptureComponent();
+		var graph = new Graph();
+
+		ConfigureEffectInput(
+			graph,
+			useEffectArray: true,
+			CreateTrackingEffectData("First Effect", DurationType.Instant, capture),
+			CreateTrackingEffectData("Second Effect", DurationType.Instant, capture));
+		ConfigureEntityInput(graph, useEntityArray: true, firstTarget, secondTarget);
+		graph.VariableDefinitions.DefineObjectProperty(
+			"context",
+			new EffectContextDataResolver(new TargetContextProvider()));
+
+		ApplyEffectNode node = CreateApplyEffectNode("effect", "entity");
+		node.BindInput(ApplyEffectNode.ContextDataInput, "context");
+		graph.AddNode(node);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			node.InputPorts[ActionNode.InputPort]));
+
+		var processor = new GraphProcessor(graph);
+		processor.StartGraph();
+
+		capture.Contexts.Should().Equal(
+			new TargetContext(firstTarget, 0),
+			new TargetContext(firstTarget, 0),
+			new TargetContext(secondTarget, 1),
+			new TargetContext(secondTarget, 1));
+		capture.Contexts[1].Should().BeSameAs(capture.Contexts[0], "both effects share the context of their target");
+		capture.Contexts[3].Should().BeSameAs(capture.Contexts[2], "both effects share the context of their target");
+		processor.GraphContext.TryGetCurrentElement(out _).Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Graph", "ApplyEffect")]
+	public void Apply_effect_node_builds_every_context_before_applying_any_effect()
+	{
+		var capture = new ContextCaptureComponent();
+		var changer = new StopsGraphComponent();
+		var graph = new Graph();
+
+		graph.VariableDefinitions.DefineVariable("damage", 42);
+		graph.VariableDefinitions.DefineObjectProperty(
+			"effect",
+			new EffectFromDataResolver(new EffectData(
+				"Tracked",
+				new DurationData(DurationType.Instant),
+				effectComponents: [capture, changer])));
+		ConfigureEntityInput(graph, useEntityArray: true, CreateTestEntity(), CreateTestEntity());
+		graph.VariableDefinitions.DefineObjectProperty(
+			"context",
+			new EffectContextDataResolver(new DamageContextProvider()));
+
+		ApplyEffectNode node = CreateApplyEffectNode("effect", "entity");
+		node.BindInput(ApplyEffectNode.ContextDataInput, "context");
+		graph.AddNode(node);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			node.InputPorts[ActionNode.InputPort]));
+
+		var processor = new GraphProcessor(graph);
+		changer.Applied = () => processor.GraphContext.GraphVariables.SetVar("damage", 7);
+		processor.StartGraph();
+
+		processor.GraphContext.GraphVariables.TryGetVar("damage", out int damage).Should().BeTrue();
+		damage.Should().Be(7);
+		capture.ReceivedDamage.Should().Be(42, "the first target's effect does not reach the second target's context");
+	}
+
+	[Fact]
+	[Trait("Graph", "ApplyEffect")]
 	public void Apply_effect_node_writes_no_handle_into_a_graph_its_effect_started_over()
 	{
 		TestEntity target = CreateTestEntity();
@@ -440,6 +515,29 @@ public class ApplyEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 		{
 			graphContext.TryResolve("damage", out int damage);
 			return new DamageContext(damage);
+		}
+	}
+
+	private sealed record TargetContext(IForgeEntity? Target, int Index);
+
+	private sealed class TargetContextProvider : EffectContextDataProvider<TargetContext>
+	{
+		public override TargetContext CreateData(GraphContext graphContext, EffectContextDataInputs inputs)
+		{
+			return new TargetContext(
+				new ElementEntityResolver().Resolve(graphContext),
+				new ElementIndexResolver().Resolve(graphContext).AsInt());
+		}
+	}
+
+	private sealed class TargetContextCaptureComponent : IEffectComponent
+	{
+		public List<TargetContext?> Contexts { get; } = [];
+
+		public void OnEffectApplied(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData)
+		{
+			effectEvaluatedData.TryGetContextData(out TargetContext? context);
+			Contexts.Add(context);
 		}
 	}
 

@@ -19,8 +19,8 @@ namespace Gamesmiths.Forge.Statescript.Providers;
 public abstract class EffectContextDataProvider<TData> : IEffectContextDataProvider
 {
 	/// <summary>
-	/// Builds the custom context data for the current graph execution. Read whatever graph state the context data is
-	/// derived from (graph/shared variables, attributes, activation data, and so on) from
+	/// Builds the custom context data for one target of the current graph execution. Read whatever graph state the
+	/// context data is derived from (graph/shared variables, attributes, activation data, and so on) from
 	/// <paramref name="graphContext"/>, and read declared <see cref="Inputs"/> from <paramref name="inputs"/>.
 	/// </summary>
 	/// <param name="graphContext">The graph execution context.</param>

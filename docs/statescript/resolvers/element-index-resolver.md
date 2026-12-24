@@ -3,7 +3,7 @@
 > **Type:** `Gamesmiths.Forge.Statescript.Properties.ElementIndexResolver`
 > **Output Type:** `int`
 
-Resolves the zero-based index of the array element currently being iterated by an enclosing array resolver. Use it inside nested "lambda" resolvers for index-aware predicates and projections.
+Resolves the zero-based index of the array element currently being iterated by an enclosing array resolver, or of the target an effect's [context data](effect-context-data-resolver.md#reading-the-target) is being resolved for. Use it inside nested "lambda" resolvers for index-aware predicates and projections.
 
 ## Constructor
 
@@ -15,8 +15,8 @@ new ElementIndexResolver()
 
 ## Behavior
 
-- Reads the innermost element frame published by an enclosing array resolver on the graph context.
-- Returns a default `Variant128` (zero) when evaluated outside an array iteration.
+- Reads the innermost element frame published on the graph context by an enclosing array resolver, or by an effect node for each of its targets.
+- Returns a default `Variant128` (zero) when evaluated outside both.
 
 ## Usage
 

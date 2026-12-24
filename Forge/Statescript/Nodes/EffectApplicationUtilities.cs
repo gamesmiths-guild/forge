@@ -23,8 +23,10 @@ internal static class EffectApplicationUtilities
 			return;
 		}
 
-		// Resolved once per node execution and shared across the whole effect x target cross-product.
-		EffectApplicationContext? applicationContext = ResolveContextData(graphContext, contextDataInputName);
+		// Resolved for every target before any effect applies, so what one target's effects change does not reach the
+		// contexts of the others.
+		EffectApplicationContext?[]? applicationContexts =
+			ResolveContextData(graphContext, contextDataInputName, entities);
 		ulong run = graphContext.RunStamp;
 
 		for (int entityIndex = 0; entityIndex < entities.Count; entityIndex++)
@@ -40,10 +42,10 @@ internal static class EffectApplicationUtilities
 					return;
 				}
 
-				// applicationContext is null when no context-data input is bound; ApplyEffectInternal handles both
-				// cases.
-				ActiveEffectHandle? handle =
-					entity.EffectsManager.ApplyEffectInternal(effects[effectIndex], applicationContext);
+				// The context is null when no context-data input is bound; ApplyEffectInternal handles both cases.
+				ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffectInternal(
+					effects[effectIndex],
+					applicationContexts?[entityIndex]);
 
 				if (handle is not null && activeHandles is not null)
 				{
@@ -260,25 +262,37 @@ internal static class EffectApplicationUtilities
 		return false;
 	}
 
-	private static EffectApplicationContext? ResolveContextData(
+	private static EffectApplicationContext?[]? ResolveContextData(
 		GraphContext graphContext,
-		StringKey contextDataInputName)
+		StringKey contextDataInputName,
+		IReadOnlyList<IForgeEntity> entities)
 	{
 		if (contextDataInputName == StringKey.Empty)
 		{
 			return null;
 		}
 
-		if (graphContext.TryResolveObject(
-			contextDataInputName,
-			typeof(EffectApplicationContext),
-			out object? resolved)
-			&& resolved is EffectApplicationContext context)
+		var contexts = new EffectApplicationContext?[entities.Count];
+
+		for (int i = 0; i < contexts.Length; i++)
 		{
-			return context;
+			graphContext.PushElement(new ElementFrame(entities[i], typeof(IForgeEntity), i));
+
+			try
+			{
+				graphContext.TryResolveObject(
+					contextDataInputName,
+					typeof(EffectApplicationContext),
+					out object? resolved);
+				contexts[i] = resolved as EffectApplicationContext;
+			}
+			finally
+			{
+				graphContext.PopElement();
+			}
 		}
 
-		return null;
+		return contexts;
 	}
 
 	private static bool TryResolveEntities(
