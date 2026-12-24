@@ -18,7 +18,7 @@ internal static class EffectApplicationUtilities
 		StateNodeContext? nodeContext = null)
 	{
 		if (!TryResolveEffects(graphContext, effectInputName, out IReadOnlyList<Effect> effects)
-			|| !TryResolveEntities(graphContext, entityInputName, out IReadOnlyList<IForgeEntity> entities))
+			|| !TryResolveEntities(graphContext, entityInputName, out IReadOnlyList<IForgeEntity?> entities))
 		{
 			return;
 		}
@@ -31,7 +31,10 @@ internal static class EffectApplicationUtilities
 
 		for (int entityIndex = 0; entityIndex < entities.Count; entityIndex++)
 		{
-			IForgeEntity entity = entities[entityIndex];
+			if (entities[entityIndex] is not { } entity)
+			{
+				continue;
+			}
 
 			for (int effectIndex = 0; effectIndex < effects.Count; effectIndex++)
 			{
@@ -265,7 +268,7 @@ internal static class EffectApplicationUtilities
 	private static EffectApplicationContext?[]? ResolveContextData(
 		GraphContext graphContext,
 		StringKey contextDataInputName,
-		IReadOnlyList<IForgeEntity> entities)
+		IReadOnlyList<IForgeEntity?> entities)
 	{
 		if (contextDataInputName == StringKey.Empty)
 		{
@@ -276,7 +279,12 @@ internal static class EffectApplicationUtilities
 
 		for (int i = 0; i < contexts.Length; i++)
 		{
-			graphContext.PushElement(new ElementFrame(entities[i], typeof(IForgeEntity), i));
+			if (entities[i] is not { } entity)
+			{
+				continue;
+			}
+
+			graphContext.PushElement(new ElementFrame(entity, typeof(IForgeEntity), i));
 
 			try
 			{
@@ -298,25 +306,16 @@ internal static class EffectApplicationUtilities
 	private static bool TryResolveEntities(
 		GraphContext graphContext,
 		StringKey entityInputName,
-		out IReadOnlyList<IForgeEntity> entities)
+		out IReadOnlyList<IForgeEntity?> entities)
 	{
 		if (graphContext.TryResolveObjectArray(
 			entityInputName,
 			typeof(IForgeEntity),
 			out object?[]? resolvedEntityArray))
 		{
-			var resolvedEntities = new List<IForgeEntity>(resolvedEntityArray.Length);
-
-			for (int i = 0; i < resolvedEntityArray.Length; i++)
-			{
-				if (resolvedEntityArray[i] is IForgeEntity entity)
-				{
-					resolvedEntities.Add(entity);
-				}
-			}
-
-			entities = resolvedEntities;
-			return resolvedEntities.Count > 0;
+			// An empty entry keeps its place, so the element index of the targets after it matches the source array.
+			entities = Array.ConvertAll(resolvedEntityArray, entity => entity as IForgeEntity);
+			return entities.Count > 0;
 		}
 
 		if (graphContext.TryResolveObject(entityInputName, typeof(IForgeEntity), out object? resolvedEntity)

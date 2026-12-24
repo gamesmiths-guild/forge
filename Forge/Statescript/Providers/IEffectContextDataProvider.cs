@@ -19,7 +19,8 @@ namespace Gamesmiths.Forge.Statescript.Providers;
 /// provider's <c>Context Data</c> section in the graph editor, and the resolved value is supplied through
 /// <see cref="EffectContextDataInputs"/> when the context is built.</para>
 /// <para>The context is built once per target, with that target as the graph's current element, so an input can read it
-/// through <see cref="Properties.ElementEntityResolver"/>.</para>
+/// through <see cref="Properties.ElementEntityResolver"/>. All of them are built before any effect applies, so return
+/// a new object every time instead of refilling a cached one.</para>
 /// </remarks>
 public interface IEffectContextDataProvider
 {

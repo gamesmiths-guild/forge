@@ -338,6 +338,36 @@ public class ApplyEffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClas
 
 	[Fact]
 	[Trait("Graph", "ApplyEffect")]
+	public void Apply_effect_node_keeps_the_index_of_a_target_that_comes_after_an_empty_entry()
+	{
+		TestEntity firstTarget = CreateTestEntity();
+		TestEntity lastTarget = CreateTestEntity();
+		var capture = new TargetContextCaptureComponent();
+		var graph = new Graph();
+
+		graph.VariableDefinitions.DefineObjectProperty(
+			"effect",
+			new EffectFromDataResolver(CreateTrackingEffectData("Tracked", DurationType.Instant, capture)));
+		graph.VariableDefinitions.DefineObjectArrayVariable<IForgeEntity?>("entity", firstTarget, null, lastTarget);
+		graph.VariableDefinitions.DefineObjectProperty(
+			"context",
+			new EffectContextDataResolver(new TargetContextProvider()));
+
+		ApplyEffectNode node = CreateApplyEffectNode("effect", "entity");
+		node.BindInput(ApplyEffectNode.ContextDataInput, "context");
+		graph.AddNode(node);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			node.InputPorts[ActionNode.InputPort]));
+
+		var processor = new GraphProcessor(graph);
+		processor.StartGraph();
+
+		capture.Contexts.Should().Equal(new TargetContext(firstTarget, 0), new TargetContext(lastTarget, 2));
+	}
+
+	[Fact]
+	[Trait("Graph", "ApplyEffect")]
 	public void Apply_effect_node_builds_every_context_before_applying_any_effect()
 	{
 		var capture = new ContextCaptureComponent();

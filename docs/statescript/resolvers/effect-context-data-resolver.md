@@ -77,7 +77,7 @@ Each declared input renders its own resolver dropdown (constant, variable, activ
 
 ## Reading the target
 
-The node resolves the context once for each target, with that target as the current element. [ElementEntityResolver](element-entity-resolver.md) reads the target and [ElementIndexResolver](element-index-resolver.md) its position in the list, so one node can give every target a value of its own:
+The node resolves the context once for each target, with that target as the current element. [ElementEntityResolver](element-entity-resolver.md) reads the target and [ElementIndexResolver](element-index-resolver.md) its position in the list, empty entries included, so one node can give every target a value of its own:
 
 ```csharp
 public sealed record PierceContext(int TargetsBefore);
@@ -106,7 +106,7 @@ To give every target the same value instead, such as a single random roll, store
 ## Behavior
 
 - On each resolve, calls `provider.CreateContext(graphContext, inputs)`, which boxes the provider's `TData` into an `EffectApplicationContext<TData>`. Declared inputs are resolved lazily from the bag as the provider reads them.
-- The node resolves the context once for each target, before it applies any effect, and passes the same instance to every effect on that target.
+- The node resolves the context once for each target, before it applies any effect, and passes the same instance to every effect on that target. A provider has to return a new object every time, because one it refills would give every target the last target's data.
 - When the **Context Data** input is unbound, the node applies effects without context data.
 
 ## Usage

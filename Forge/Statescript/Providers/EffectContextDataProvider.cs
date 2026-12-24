@@ -25,7 +25,7 @@ public abstract class EffectContextDataProvider<TData> : IEffectContextDataProvi
 	/// </summary>
 	/// <param name="graphContext">The graph execution context.</param>
 	/// <param name="inputs">The resolved values for the provider's declared <see cref="Inputs"/>.</param>
-	/// <returns>The custom context data to pass to the effect application.</returns>
+	/// <returns>The custom context data to pass to the effect application, as a new object for every target.</returns>
 	public abstract TData CreateData(GraphContext graphContext, EffectContextDataInputs inputs);
 
 	/// <inheritdoc/>
