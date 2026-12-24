@@ -937,7 +937,8 @@ public class AbilityBehaviorTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 		handle.Should().NotBeNull();
 
 		var activationData = new TestActivationData("TestValue", 42);
-		handle.TryActivate(activationData, out AbilityActivationFailures failureFlags, magnitude: 100f).Should().BeTrue();
+		handle.TryActivate(activationData, out AbilityActivationFailures failureFlags, magnitude: 100f)
+			.Should().BeTrue();
 		failureFlags.Should().Be(AbilityActivationFailures.None);
 
 		capturedContext.Should().NotBeNull();

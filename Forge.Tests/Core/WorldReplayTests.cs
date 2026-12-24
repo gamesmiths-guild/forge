@@ -46,7 +46,8 @@ public class WorldReplayTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAn
 
 		world.CurrentTick.Should().Be(24);
 		Describe(all).Should().Be(end);
-		Enumerable.Range(1, 24).Select(x => world.ChecksumAt(x)).Should().Equal(checksums, "the history doesn't change");
+		Enumerable.Range(1, 24).Select(x => world.ChecksumAt(x))
+			.Should().Equal(checksums, "the history doesn't change");
 	}
 
 	[Fact]

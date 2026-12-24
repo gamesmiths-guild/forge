@@ -259,7 +259,10 @@ public class InputActionNodeTests(TagsAndCuesFixture fixture) : IClassFixture<Ta
 
 		var behavior = new GraphAbilityBehavior(graph);
 		entity.Abilities.GrantAbilityPermanently(
-			new AbilityData("Bound", behaviorFactory: () => behavior, inputBinding: AbilityInputBinding.ForAction("jump")),
+			new AbilityData(
+				"Bound",
+				behaviorFactory: () => behavior,
+				inputBinding: AbilityInputBinding.ForAction("jump")),
 			1,
 			LevelComparison.Higher,
 			null);

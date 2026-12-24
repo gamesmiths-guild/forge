@@ -1195,7 +1195,9 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
+					new ModifierMagnitude(
+						MagnitudeCalculationType.ScalableFloat,
+						new ScalableFloat(modifierMagnitude))),
 			]);
 
 		var effect = new Effect(
@@ -1250,7 +1252,9 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
+					new ModifierMagnitude(
+						MagnitudeCalculationType.ScalableFloat,
+						new ScalableFloat(modifierMagnitude))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 
@@ -1300,7 +1304,9 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
+					new ModifierMagnitude(
+						MagnitudeCalculationType.ScalableFloat,
+						new ScalableFloat(modifierMagnitude))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 
@@ -1497,7 +1503,10 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 
 		target.EffectsManager.UpdateEffects(firstSimulatedPeriodOfTime);
 
-		TestUtils.TestAttribute(target, targetAttribute, [secondTargetExpectedResult, secondTargetExpectedResult, 0, 0]);
+		TestUtils.TestAttribute(
+			target,
+			targetAttribute,
+			[secondTargetExpectedResult, secondTargetExpectedResult, 0, 0]);
 
 		var effectData2 = new EffectData(
 			"Buff2",
@@ -1527,7 +1536,10 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 
 		TestUtils.TestAttribute(owner, backingAttribute, [secondOwnerExpectedResult, secondOwnerExpectedResult, 0, 0]);
 
-		TestUtils.TestAttribute(target, targetAttribute, [fourthTargetExpectedResult, fourthTargetExpectedResult, 0, 0]);
+		TestUtils.TestAttribute(
+			target,
+			targetAttribute,
+			[fourthTargetExpectedResult, fourthTargetExpectedResult, 0, 0]);
 
 		target.EffectsManager.UpdateEffects(thirdSimulatedPeriodOfTime);
 
@@ -1722,7 +1734,9 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
+					new ModifierMagnitude(
+						MagnitudeCalculationType.ScalableFloat,
+						new ScalableFloat(modifierMagnitude))),
 			],
 			periodicData: new PeriodicData(new ScalableFloat(period), true, PeriodInhibitionRemovedPolicy.NeverReset));
 
@@ -1914,7 +1928,9 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 				new Modifier(
 					targetAttribute,
 					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(modifierMagnitude))),
+					new ModifierMagnitude(
+						MagnitudeCalculationType.ScalableFloat,
+						new ScalableFloat(modifierMagnitude))),
 			],
 			new StackingData(
 				new ScalableInt(stackLimit),
@@ -3742,7 +3758,10 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					new ModifierMagnitude(
 						MagnitudeCalculationType.AttributeBased,
 						attributeBasedFloat: new AttributeBasedFloat(
-							new AttributeCaptureDefinition("TestAttributeSet.Attribute2", AttributeCaptureSource.Owner, true),
+							new AttributeCaptureDefinition(
+								"TestAttributeSet.Attribute2",
+								AttributeCaptureSource.Owner,
+								true),
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
@@ -3806,7 +3825,10 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					new ModifierMagnitude(
 						MagnitudeCalculationType.AttributeBased,
 						attributeBasedFloat: new AttributeBasedFloat(
-							new AttributeCaptureDefinition("TestAttributeSet.Attribute2", AttributeCaptureSource.Owner, true),
+							new AttributeCaptureDefinition(
+								"TestAttributeSet.Attribute2",
+								AttributeCaptureSource.Owner,
+								true),
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),
@@ -3817,7 +3839,10 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 					new ModifierMagnitude(
 						MagnitudeCalculationType.AttributeBased,
 						attributeBasedFloat: new AttributeBasedFloat(
-							new AttributeCaptureDefinition("TestAttributeSet.Attribute2", AttributeCaptureSource.Owner, false),
+							new AttributeCaptureDefinition(
+								"TestAttributeSet.Attribute2",
+								AttributeCaptureSource.Owner,
+								false),
 							AttributeCalculationType.BaseValue,
 							new ScalableFloat(1),
 							new ScalableFloat(0),

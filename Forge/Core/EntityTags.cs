@@ -207,7 +207,9 @@ public class EntityTags
 
 		_modifierTagCounts[tag] = --modifierTagCount;
 
-		Validation.Assert(modifierTagCount >= 0, $"{nameof(modifierTagCount)} count should never reach a negative value.");
+		Validation.Assert(
+			modifierTagCount >= 0,
+			$"{nameof(modifierTagCount)} count should never reach a negative value.");
 
 		if (modifierTagCount == 0)
 		{

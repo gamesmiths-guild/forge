@@ -774,8 +774,8 @@ public class Variables
 			if (IsNonNullableValueType(elementType))
 			{
 				throw new InvalidOperationException(
-					$"Cannot {operation} '{name}' with a null element at index {index}: array expects non-null values " +
-					$"assignable to {elementType}.");
+					$"Cannot {operation} '{name}' with a null element at index {index}: array expects non-null " +
+					$"values assignable to {elementType}.");
 			}
 
 			return;
@@ -784,8 +784,8 @@ public class Variables
 		if (!elementType.IsInstanceOfType(value))
 		{
 			throw new InvalidOperationException(
-				$"Cannot {operation} '{name}' with element type {value.GetType()}: array expects values assignable to " +
-				$"{elementType}.");
+				$"Cannot {operation} '{name}' with element type {value.GetType()}: array expects values assignable " +
+				$"to {elementType}.");
 		}
 	}
 

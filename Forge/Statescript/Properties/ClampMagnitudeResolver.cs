@@ -39,7 +39,8 @@ public class ClampMagnitudeResolver(IPropertyResolver value, IPropertyResolver m
 			return new Variant128(GameplayMathUtils.ClampMagnitude(valueResult.AsVector4(), maxLengthValue));
 		}
 
-		throw new InvalidOperationException($"ClampMagnitudeResolver encountered unexpected result type '{resultType}'.");
+		throw new InvalidOperationException(
+			$"ClampMagnitudeResolver encountered unexpected result type '{resultType}'.");
 	}
 
 	private static Type ValidateTypes(Type valueType, Type maxLengthType)

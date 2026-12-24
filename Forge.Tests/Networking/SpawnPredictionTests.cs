@@ -804,7 +804,11 @@ public class SpawnPredictionTests
 		public void FireFromNewServerPlayer()
 		{
 			NetworkEntityId id = Server.Replication!.AllocateId();
-			var player = new Player(ServerAssets, ServerCues) { NetworkId = id, Random = new DeterministicRandom(id.Value) };
+			var player = new Player(ServerAssets, ServerCues)
+			{
+				NetworkId = id,
+				Random = new DeterministicRandom(id.Value),
+			};
 			Server.Replication.Register(player, 0, Server.Peers[0].Id);
 			player.Abilities.GrantedAbilities.First()
 				.TryActivate(out _).Should().BeTrue();

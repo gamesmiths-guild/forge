@@ -255,7 +255,12 @@ public class AttributeAccumulatorComponentTests(TagsAndCuesFixture tagsAndCuesFi
 		var target = new TestEntity(_tagsManager, _cuesManager);
 		Tag tallyTag = TallyTag();
 
-		EffectData effectData = CreateDrainData(tallyTag, AccumulationPolicy.Losses, FullAttribute, -5, stackable: true);
+		EffectData effectData = CreateDrainData(
+			tallyTag,
+			AccumulationPolicy.Losses,
+			FullAttribute,
+			-5,
+			stackable: true);
 
 		ActiveEffectHandle handle = target.EffectsManager.ApplyEffect(
 			new Effect(effectData, new EffectOwnership(target, target)))!;

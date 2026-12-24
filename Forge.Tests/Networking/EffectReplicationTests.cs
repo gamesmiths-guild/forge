@@ -983,7 +983,8 @@ public class EffectReplicationTests
 
 		public NetworkAssetRegistry Registry { get; } = new();
 
-		// 5 s, stacking, executing every second: -1 to Attribute90, the state.burning tag, a persistent and an executed cue.
+		// 5 s, stacking, executing every second: -1 to Attribute90, the state.burning tag, a persistent and an executed
+		// cue.
 		public EffectData Burning { get; }
 
 		// Forever: +10 to Attribute1.

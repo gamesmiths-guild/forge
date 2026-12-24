@@ -546,7 +546,10 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 				"Pulse",
 				new DurationData(DurationType.Infinite),
 				[Flat(Attribute1, 1)],
-				periodicData: new PeriodicData(new ScalableFloat(0.25f), false, PeriodInhibitionRemovedPolicy.NeverReset)));
+				periodicData: new PeriodicData(
+					new ScalableFloat(0.25f),
+					false,
+					PeriodInhibitionRemovedPolicy.NeverReset)));
 		updating.EffectsManager.OnEffectExecuted += _ => EntitySimulation.CaptureSnapshot(updating);
 
 		FluentActions.Invoking(() => updating.EffectsManager.UpdateEffects(0.25))

@@ -32,7 +32,8 @@ public class QuaternionConcatenateResolver(IPropertyResolver left, IPropertyReso
 		if (leftType != typeof(Quaternion) || rightType != typeof(Quaternion))
 		{
 			throw new ArgumentException(
-				$"QuaternionConcatenateResolver only supports Quaternion operands. Got '{leftType}' and '{rightType}'.");
+				"QuaternionConcatenateResolver only supports Quaternion operands. " +
+				$"Got '{leftType}' and '{rightType}'.");
 		}
 
 		return typeof(Quaternion);

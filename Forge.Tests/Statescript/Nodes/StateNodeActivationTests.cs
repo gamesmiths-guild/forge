@@ -1123,7 +1123,8 @@ public class StateNodeActivationTests
 			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
 			parent.InputPorts[TrackingStateNode.InputPort]));
 
-		// Either a child before the other one fails as it cleans up, or what the parent's own OnDeactivate reaches does.
+		// Either a child before the other one fails as it cleans up, or what the parent's own OnDeactivate reaches
+		// does.
 		if (throwsFrom == "sibling")
 		{
 			var sibling = new ThrowsOnDeactivateOnceNode();
