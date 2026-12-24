@@ -9,7 +9,7 @@ Iterates an array, publishing each element to a variable, all as it activates or
 
 Together with [RepeatNode](repeat-node.md) this is the graph's bounded loop. Both derive from `IterationNode<T>` and share their port shape, condition, interval and ending semantics; they differ only in what drives the sequence — an array here, a count there.
 
-> **Prefer array inputs where they exist.** Most nodes already take arrays directly — `ApplyEffectNode` applies its effects to every target, `RaiseEventNode` raises on every entity — and the [array resolvers](../../resolvers/README.md) filter, sort and project without a loop. Reach for `ForEachNode` when the work genuinely differs per element: a magnitude that depends on the element, a per-element delay, or a chain that walks its targets one at a time.
+> **Prefer array inputs where they exist.** Most nodes already take arrays directly — `ApplyEffectNode` applies its effects to every target and can give each one [context data](../../resolvers/effect-context-data-resolver.md#reading-the-target) of its own, `RaiseEventNode` raises on every entity — and the [array resolvers](../../resolvers/README.md) filter, sort and project without a loop. Reach for `ForEachNode` when the work genuinely differs per element: a `SetByCaller` magnitude that depends on the element, a per-element delay, or a chain that walks its targets one at a time.
 
 ## Ports
 

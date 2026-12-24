@@ -18,6 +18,9 @@ namespace Gamesmiths.Forge.Statescript.Providers;
 /// <para>A provider can declare authored <see cref="Inputs"/>. Each declared input renders as a nested resolver on the
 /// provider's <c>Context Data</c> section in the graph editor, and the resolved value is supplied through
 /// <see cref="EffectContextDataInputs"/> when the context is built.</para>
+/// <para>The context is built once per target, with that target as the graph's current element, so an input can read it
+/// through <see cref="Properties.ElementEntityResolver"/>. All of them are built before any effect applies, so return
+/// a new object every time instead of refilling a cached one.</para>
 /// </remarks>
 public interface IEffectContextDataProvider
 {
@@ -28,7 +31,7 @@ public interface IEffectContextDataProvider
 	IReadOnlyList<EffectContextDataInput> Inputs { get; }
 
 	/// <summary>
-	/// Builds the application context for the current graph execution.
+	/// Builds the application context for one target of the current graph execution.
 	/// </summary>
 	/// <param name="graphContext">The graph execution context, used to read whatever graph state the context data is
 	/// derived from (graph/shared variables, attributes, activation data, and so on).</param>

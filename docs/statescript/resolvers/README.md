@@ -130,7 +130,7 @@ LINQ-inspired resolvers for building array pipelines (filter → sort → take, 
 
 ### Element (Lambda) Resolvers
 
-Operations that take a nested predicate, key selector, or projection evaluate it once per element with the current element published on the graph context. These resolvers are the "lambda parameter", they read the current element back inside that nested resolver.
+Operations that take a nested predicate, key selector, or projection evaluate it once per element with the current element published on the graph context. These resolvers are the "lambda parameter", they read the current element back inside that nested resolver. The effect nodes publish each of their targets the same way while they resolve its [context data](effect-context-data-resolver.md#reading-the-target).
 
 | Resolver | Output Type | Description |
 |----------|-------------|-------------|

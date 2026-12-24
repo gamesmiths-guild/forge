@@ -3,7 +3,7 @@
 > **Type:** `Gamesmiths.Forge.Statescript.Properties.ElementEntityResolver`
 > **Output Type:** `IForgeEntity?`
 
-Resolves the `IForgeEntity` array element currently being iterated by an enclosing array resolver. Because it implements `IEntityResolver`, it composes with every entity-aware resolver (`AttributeResolver`, `TagQueryResolver`, etc.), which is what makes per-element predicates and sort keys like "the current entity's health" expressible.
+Resolves the `IForgeEntity` array element currently being iterated by an enclosing array resolver, or the target an effect's [context data](effect-context-data-resolver.md#reading-the-target) is being resolved for. Because it implements `IEntityResolver`, it composes with every entity-aware resolver (`AttributeResolver`, `TagQueryResolver`, etc.), which is what makes per-element predicates and sort keys like "the current entity's health" expressible.
 
 ## Constructor
 
@@ -15,8 +15,8 @@ new ElementEntityResolver()
 
 ## Behavior
 
-- Reads the innermost element frame published by an enclosing array resolver on the graph context.
-- Returns `null` when evaluated outside an array iteration or when the current element is not an `IForgeEntity`.
+- Reads the innermost element frame published on the graph context by an enclosing array resolver, or by an effect node for each of its targets.
+- Returns `null` when evaluated outside both or when the current element is not an `IForgeEntity`.
 
 ## Usage
 
@@ -42,3 +42,4 @@ new ObjectTakeResolver<IForgeEntity>(
 - [OrderByResolver](order-by-resolver.md)
 - [AttributeResolver](attribute-resolver.md)
 - [ElementResolver&lt;T&gt;](element-resolver.md)
+- [EffectContextDataResolver](effect-context-data-resolver.md)

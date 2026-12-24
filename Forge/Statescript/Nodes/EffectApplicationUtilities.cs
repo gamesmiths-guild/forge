@@ -18,18 +18,23 @@ internal static class EffectApplicationUtilities
 		StateNodeContext? nodeContext = null)
 	{
 		if (!TryResolveEffects(graphContext, effectInputName, out IReadOnlyList<Effect> effects)
-			|| !TryResolveEntities(graphContext, entityInputName, out IReadOnlyList<IForgeEntity> entities))
+			|| !TryResolveEntities(graphContext, entityInputName, out IReadOnlyList<IForgeEntity?> entities))
 		{
 			return;
 		}
 
-		// Resolved once per node execution and shared across the whole effect x target cross-product.
-		EffectApplicationContext? applicationContext = ResolveContextData(graphContext, contextDataInputName);
+		// Resolved for every target before any effect applies, so what one target's effects change does not reach the
+		// contexts of the others.
+		EffectApplicationContext?[]? applicationContexts =
+			ResolveContextData(graphContext, contextDataInputName, entities);
 		ulong run = graphContext.RunStamp;
 
 		for (int entityIndex = 0; entityIndex < entities.Count; entityIndex++)
 		{
-			IForgeEntity entity = entities[entityIndex];
+			if (entities[entityIndex] is not { } entity)
+			{
+				continue;
+			}
 
 			for (int effectIndex = 0; effectIndex < effects.Count; effectIndex++)
 			{
@@ -40,10 +45,10 @@ internal static class EffectApplicationUtilities
 					return;
 				}
 
-				// applicationContext is null when no context-data input is bound; ApplyEffectInternal handles both
-				// cases.
-				ActiveEffectHandle? handle =
-					entity.EffectsManager.ApplyEffectInternal(effects[effectIndex], applicationContext);
+				// The context is null when no context-data input is bound; ApplyEffectInternal handles both cases.
+				ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffectInternal(
+					effects[effectIndex],
+					applicationContexts?[entityIndex]);
 
 				if (handle is not null && activeHandles is not null)
 				{
@@ -260,49 +265,57 @@ internal static class EffectApplicationUtilities
 		return false;
 	}
 
-	private static EffectApplicationContext? ResolveContextData(
+	private static EffectApplicationContext?[]? ResolveContextData(
 		GraphContext graphContext,
-		StringKey contextDataInputName)
+		StringKey contextDataInputName,
+		IReadOnlyList<IForgeEntity?> entities)
 	{
 		if (contextDataInputName == StringKey.Empty)
 		{
 			return null;
 		}
 
-		if (graphContext.TryResolveObject(
-			contextDataInputName,
-			typeof(EffectApplicationContext),
-			out object? resolved)
-			&& resolved is EffectApplicationContext context)
+		var contexts = new EffectApplicationContext?[entities.Count];
+
+		for (int i = 0; i < contexts.Length; i++)
 		{
-			return context;
+			if (entities[i] is not { } entity)
+			{
+				continue;
+			}
+
+			graphContext.PushElement(new ElementFrame(entity, typeof(IForgeEntity), i));
+
+			try
+			{
+				graphContext.TryResolveObject(
+					contextDataInputName,
+					typeof(EffectApplicationContext),
+					out object? resolved);
+				contexts[i] = resolved as EffectApplicationContext;
+			}
+			finally
+			{
+				graphContext.PopElement();
+			}
 		}
 
-		return null;
+		return contexts;
 	}
 
 	private static bool TryResolveEntities(
 		GraphContext graphContext,
 		StringKey entityInputName,
-		out IReadOnlyList<IForgeEntity> entities)
+		out IReadOnlyList<IForgeEntity?> entities)
 	{
 		if (graphContext.TryResolveObjectArray(
 			entityInputName,
 			typeof(IForgeEntity),
 			out object?[]? resolvedEntityArray))
 		{
-			var resolvedEntities = new List<IForgeEntity>(resolvedEntityArray.Length);
-
-			for (int i = 0; i < resolvedEntityArray.Length; i++)
-			{
-				if (resolvedEntityArray[i] is IForgeEntity entity)
-				{
-					resolvedEntities.Add(entity);
-				}
-			}
-
-			entities = resolvedEntities;
-			return resolvedEntities.Count > 0;
+			// An empty entry keeps its place, so the element index of the targets after it matches the source array.
+			entities = Array.ConvertAll(resolvedEntityArray, entity => entity as IForgeEntity);
+			return entities.Count > 0;
 		}
 
 		if (graphContext.TryResolveObject(entityInputName, typeof(IForgeEntity), out object? resolvedEntity)

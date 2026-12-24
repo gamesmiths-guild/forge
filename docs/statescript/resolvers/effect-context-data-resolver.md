@@ -11,11 +11,13 @@ This is the inverse of [AbilityActivationDataResolver](ability-activation-data-r
 
 ```csharp
 new EffectContextDataResolver(provider)
+new EffectContextDataResolver(provider, inputResolvers)
 ```
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | provider | `IEffectContextDataProvider` | The provider that builds the application context from the graph state. |
+| inputResolvers | `IReadOnlyDictionary<string, IPropertyResolver>?` | Optional resolvers for the provider's [declared inputs](#declaring-authored-inputs), keyed by input name. |
 
 ## Defining a provider
 
@@ -73,10 +75,38 @@ public sealed class DirectionContextProvider : EffectContextDataProvider<Directi
 
 Each declared input renders its own resolver dropdown (constant, variable, activation data, math, …) in the editor, so a designer can author the value without touching graph variables. `EffectContextDataInputs.Get<T>` reads the resolved value (`default` when no resolver is bound); input value types must be supported by `Variant128`. The same `Name` is used both as the editor label and as the key passed to `Get<T>`.
 
+## Reading the target
+
+The node resolves the context once for each target, with that target as the current element. [ElementEntityResolver](element-entity-resolver.md) reads the target and [ElementIndexResolver](element-index-resolver.md) its position in the list, empty entries included, so one node can give every target a value of its own:
+
+```csharp
+public sealed record PierceContext(int TargetsBefore);
+
+public sealed class PierceContextProvider : EffectContextDataProvider<PierceContext>
+{
+    public override IReadOnlyList<EffectContextDataInput> Inputs =>
+        [new EffectContextDataInput("Targets Before", typeof(int))];
+
+    public override PierceContext CreateData(GraphContext graphContext, EffectContextDataInputs inputs)
+    {
+        return new PierceContext(inputs.Get<int>("Targets Before"));
+    }
+}
+
+// A calculator can now take some damage off for every target the shot already went through.
+graph.VariableDefinitions.DefineObjectProperty(
+    "pierceContext",
+    new EffectContextDataResolver(
+        new PierceContextProvider(),
+        new Dictionary<string, IPropertyResolver> { ["Targets Before"] = new ElementIndexResolver() }));
+```
+
+To give every target the same value instead, such as a single random roll, store it in a variable before the node runs and read that variable here.
+
 ## Behavior
 
 - On each resolve, calls `provider.CreateContext(graphContext, inputs)`, which boxes the provider's `TData` into an `EffectApplicationContext<TData>`. Declared inputs are resolved lazily from the bag as the provider reads them.
-- The node resolves the context once per execution and passes the same instance to every application in the `effect[] x target[]` cross-product.
+- The node resolves the context once for each target, before it applies any effect, and passes the same instance to every effect on that target. A provider has to return a new object every time, because one it refills would give every target the last target's data.
 - When the **Context Data** input is unbound, the node applies effects without context data.
 
 ## Usage
@@ -96,6 +126,7 @@ applyEffect.BindInput(ApplyEffectNode.ContextDataInput, "damageContext");
 
 - [Resolvers Overview](README.md)
 - [EffectFromDataResolver](effect-from-data-resolver.md)
+- [ElementEntityResolver](element-entity-resolver.md)
 - [AbilityActivationDataResolver](ability-activation-data-resolver.md)
 - [AbilityActivatorResolver](ability-activator-resolver.md) — the same pattern for ability activations
 - [ApplyEffectNode](../nodes/action/apply-effect-node.md)
