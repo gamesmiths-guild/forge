@@ -85,7 +85,7 @@ Forge is **feature complete**: everything planned for it is in. Version 1.0 come
 
 ## Contributing
 
-This project is not currently accepting contributions as it's still in early development. If you have suggestions or questions, feel free to reach out through GitHub issues or discussions.
+Pull requests are welcome. [CONTRIBUTING](CONTRIBUTING.md) explains how to build, test and send a change. For questions and ideas, use the [discussions](https://github.com/gamesmiths-guild/forge/discussions).
 
 ## License
 
