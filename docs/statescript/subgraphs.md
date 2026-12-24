@@ -91,7 +91,7 @@ A disable-subgraph signal can be sent in two ways:
 
 Once the signal is sent, it cascades through the subgraph:
 
-1. **Active state nodes** downstream receive the signal: their `BeforeDisable` is called (which fires `OnDeactivate`), their own Subgraph ports propagate the signal further, and then `AfterDisable` completes the cleanup.
+1. **Active state nodes** downstream receive the signal: their `BeforeDisable` is called (which fires `OnDeactivate`), the signal goes on through every one of their output ports, and then `AfterDisable` completes the cleanup.
 2. **Action and condition nodes** that previously executed receive the signal and propagate it further through their output ports, but take no other action (they have no persistent state to clean up).
 3. **Already-inactive state nodes** are safely skipped. The signal only affects nodes that are currently active.
 
