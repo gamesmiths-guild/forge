@@ -85,5 +85,5 @@ The NuGet package ships with [Source Link](https://learn.microsoft.com/en-us/dot
 
 Forge has no engine dependency. Integrations wrap it in the engine's own idioms:
 
-- **Godot:** [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot) adds nodes, Inspector resources, a tags editor and a visual Statescript graph editor.
+- **Godot:** [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot) adds nodes, Inspector resources, a tags editor, a visual Statescript graph editor, a GDScript API, and a session node that hosts or joins a networked game over ENet.
 - **Anything else:** implement `IForgeEntity` on your objects and advance each one with `EntitySimulation.Tick` from your loop, as the [Quick Start](quick-start.md#5-drive-time) shows. See [Simulation Tick](simulation.md).

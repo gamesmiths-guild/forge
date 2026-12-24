@@ -4,9 +4,9 @@
 [![NuGet](https://img.shields.io/nuget/v/Gamesmiths.Forge.svg)](https://www.nuget.org/packages/Gamesmiths.Forge)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**A gameplay framework for C#, bringing Unreal’s Gameplay Ability System concepts to any engine.** Attributes, effects, abilities, gameplay tags, events, cues and visual ability scripting, with no engine dependency.
+**A gameplay framework for C#, bringing Unreal’s Gameplay Ability System concepts to any engine.** Attributes, effects, abilities, gameplay tags, events, cues and visual ability scripting, plus server-authoritative networking with client prediction, with no engine dependency.
 
-Every game rebuilds the same machinery: Health that can't go below zero, a poison that ticks, a buff that stacks to three, a fireball with a mana cost and a cooldown, a shield that blocks one kind of damage. Forge gives you that machinery once, as data and small interfaces, so it works the same in Unity, Godot, a custom engine, a server or a unit test.
+Every game rebuilds the same machinery: Health that can't go below zero, a poison that ticks, a buff that stacks to three, a fireball with a mana cost and a cooldown, a shield that blocks one kind of damage. Forge gives you that machinery once, as data and small interfaces, so it works the same in Unity, Godot, a custom engine, a server or a unit test. The same simulation runs on a fixed tick, rolls back and plays over the network, with each client predicting its own player.
 
 ```csharp
 // A burn: -5 Health every half second, until removed.
@@ -47,6 +47,9 @@ Attributes and tags only change through effects. That one rule is what lets ever
 - **[Events](docs/events.md)**: tag-routed gameplay events, optionally strongly typed, that can trigger abilities.
 - **[Cues](docs/cues.md)**: presentation hooks that keep visuals and audio out of gameplay code.
 - **[Statescript](docs/statescript/README.md)**: ability behavior as a graph of nodes and resolvers, built in code or in an engine's visual editor.
+- **[Input](docs/input.md)**: one frame of a player's input per tick, abilities that activate from input actions, and graphs that read it.
+- **[Simulation tick](docs/simulation.md) and [rollback](docs/rollback.md)**: a fixed, deterministic tick per entity, snapshots, world rewind and replays checked against the original run.
+- **[Networking](docs/networking/README.md)**: one server in charge, with [replication](docs/networking/replication.md) of attributes, tags, effects, cues and graphs, client [prediction](docs/networking/prediction.md) with rollback, [predicted spawns](docs/networking/spawning.md), [lag compensation](docs/networking/lag-compensation.md) and lightweight [shots](docs/networking/shots.md).
 
 ## Get started
 
@@ -60,13 +63,13 @@ After that: the [guides](docs/guides/README.md) for recipes and the [documentati
 
 ### Using an engine
 
-Forge runs anywhere .NET 10 runs. Implement `IForgeEntity` on your game objects and call two update methods from your loop.
+Forge runs anywhere .NET 10 runs. Implement `IForgeEntity` on your game objects and advance each one with `EntitySimulation.Tick` from your loop.
 
-Using **Godot**? [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot) adds nodes, Inspector resources, a tags editor and a visual Statescript editor, plus playable samples.
+Using **Godot**? [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot) adds nodes, Inspector resources, a tags editor, a visual Statescript editor, a GDScript API and a networking session node, plus playable samples, three of them networked.
 
 ## Installation
 
-Forge targets **.NET 10**.
+Forge targets **.NET 10**. In Unity that takes Unity 7, the first version to run on it.
 
 - **NuGet (recommended):** `dotnet add package Gamesmiths.Forge`, or search for `Gamesmiths.Forge` in your IDE's package manager.
 - **Precompiled:** download the `.dll` from the [Releases](https://github.com/gamesmiths-guild/forge/releases) page.
@@ -76,11 +79,9 @@ The package ships with [Source Link](https://learn.microsoft.com/en-us/dotnet/st
 
 ## Project status
 
-⚠️ **Work in progress.** Forge is under active development and its API may still change between releases.
+Forge is **feature complete**: everything planned for it is in. Version 1.0 comes once it has proved stable in a game project, and until then the API may still change between releases. The next milestone is a Unity plugin.
 
-**Available:** attributes, effects (with stacking, periodic execution, components, custom calculators and executions), tags, abilities, events, cues, Statescript with its node and resolver library, and runtime validation.
-
-**Planned:** multiplayer, with network replication and prediction for all systems.
+**Available:** attributes, effects (with stacking, periodic execution, components, custom calculators and executions), tags, abilities, events, cues, Statescript with its node and resolver library, input, a deterministic simulation tick with rollback and replays, networking with replication, prediction, predicted spawns, lag compensation and shots, and runtime validation.
 
 ## Contributing
 
