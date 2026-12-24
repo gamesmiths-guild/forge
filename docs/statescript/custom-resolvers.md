@@ -307,11 +307,12 @@ graph.VariableDefinitions.DefineObjectArrayProperty("enemiesInRange",
     new EnemiesInRangeResolver(10f));
 ```
 
-Three things follow from being on the object lane:
+Four things follow from being on the object lane:
 
 - **It composes with the built-in object-lane [array operations](resolvers/README.md#array-operations)** — `ObjectWhereResolver<T>`, `ObjectOrderByResolver<T>`, `ObjectExceptResolver<T>` and the rest — so filtering and sorting a custom entity query needs no further code.
 - **Returning `IForgeEntity` is worth one more step.** Implement [`IEntityResolver`](resolvers/README.md#entity-resolvers) as well (or derive from a built-in that already does) so the result plugs straight into `AttributeResolver`, `TagQueryResolver` and the other entity-aware resolvers.
 - **Arrays never return `null`.** Return an empty array when there is nothing to produce; single-value object resolvers may return `null`, which the graph reads as an absent value.
+- **Build a new object every time instead of refilling one.** A lasting effect keeps its context data until it ends, so a refilled object would change under it.
 
 ## Composing Resolvers
 
