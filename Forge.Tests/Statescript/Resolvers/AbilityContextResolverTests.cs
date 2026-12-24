@@ -1,7 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
 using FluentAssertions;
-using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Statescript;
