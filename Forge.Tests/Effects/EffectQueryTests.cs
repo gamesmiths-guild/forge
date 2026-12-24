@@ -260,7 +260,7 @@ public class EffectQueryTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFix
 		Apply(target, CreateEffectData("Poison", effectTagKeys: ["color.red"]));
 		Apply(target, CreateEffectData("Curse", effectTagKeys: ["color.blue"]));
 
-		target.EffectsManager.GetActiveEffects(default(EffectQuery))
+		target.EffectsManager.GetActiveEffects(default)
 			.Should().Equal(target.EffectsManager.GetActiveEffects());
 	}
 

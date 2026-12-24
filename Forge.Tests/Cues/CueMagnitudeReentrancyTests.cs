@@ -112,7 +112,7 @@ public class CueMagnitudeReentrancyTests(TagsAndCuesFixture tagsAndCuesFixture) 
 
 	[Fact]
 	[Trait("Update", null)]
-	public void Update_cue_handlers_run_after_the_changed_hooks_so_a_handler_removing_the_effect_leaves_them_a_live_handle()
+	public void Update_cue_handlers_run_after_the_changed_hooks_so_one_removing_the_effect_leaves_them_a_live_handle()
 	{
 		var target = new TestEntity(_tagsManager, _cuesManager);
 		var cueTag = Tag.RequestTag(_tagsManager, "other.tag");

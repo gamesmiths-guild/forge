@@ -2751,7 +2751,12 @@ public sealed class ReplicationClient
 
 			foreach (Tag cueTag in cue.CueTags)
 			{
-				var predicted = new PredictedCue(target, cueTag, effect.Ownership.Source, _session.Clock.Tick, !instant);
+				var predicted = new PredictedCue(
+					target,
+					cueTag,
+					effect.Ownership.Source,
+					_session.Clock.Tick,
+					!instant);
 				_predictedCues.Add(predicted);
 
 				if (instant)

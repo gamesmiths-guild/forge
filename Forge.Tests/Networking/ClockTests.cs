@@ -168,7 +168,8 @@ public class ClockTests
 		var sync = new ClockSync(new SimulationClock(TickRate));
 		var dilation = new ClockDilation();
 
-		dilation.Steer(5, sync, 1.0, serverInputDepth: 2).Should().Be(new DilatedStep(5, 1), "it has nothing to steer by");
+		dilation.Steer(5, sync, 1.0, serverInputDepth: 2)
+			.Should().Be(new DilatedStep(5, 1), "it has nothing to steer by");
 
 		Exchange(sync, sentAt: 1.0, oneWay: 0.05, returnDelay: 0);
 		long target = sync.TargetClientTick(1.1, dilation.MarginTicks);

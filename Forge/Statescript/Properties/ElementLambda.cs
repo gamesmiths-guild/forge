@@ -38,7 +38,10 @@ internal static class ElementLambda
 		}
 	}
 
-	internal static bool EvaluatePredicate(GraphContext graphContext, IPropertyResolver predicate, in ElementFrame frame)
+	internal static bool EvaluatePredicate(
+		GraphContext graphContext,
+		IPropertyResolver predicate,
+		in ElementFrame frame)
 	{
 		return Evaluate(graphContext, predicate, in frame).AsBool();
 	}

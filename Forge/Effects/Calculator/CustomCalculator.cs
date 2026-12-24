@@ -71,7 +71,8 @@ public abstract class CustomCalculator
 		IForgeEntity captureTarget,
 		EffectEvaluatedData? effectEvaluatedData)
 	{
-		if (!captureTarget.Attributes.ContainsAttribute(attribute) || effectEvaluatedData?.ModifiersEvaluatedData is null)
+		if (!captureTarget.Attributes.ContainsAttribute(attribute)
+			|| effectEvaluatedData?.ModifiersEvaluatedData is null)
 		{
 			return 0;
 		}

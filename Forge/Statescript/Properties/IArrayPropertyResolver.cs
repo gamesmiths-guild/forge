@@ -8,8 +8,9 @@ namespace Gamesmiths.Forge.Statescript.Properties;
 public interface IArrayPropertyResolver
 {
 	/// <summary>
-	/// Gets the <see cref="Type"/> of the array element this resolver produces. Used for compile-time validation when binding
-	/// array properties to node parameters (e.g., ensuring a node expecting int[] is not bound to a float[] property).
+	/// Gets the <see cref="Type"/> of the array element this resolver produces. Used for compile-time validation when
+	/// binding array properties to node parameters (e.g., ensuring a node expecting int[] is not bound to a float[]
+	/// property).
 	/// </summary>
 	Type ElementType { get; }
 

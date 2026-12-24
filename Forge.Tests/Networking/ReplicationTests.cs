@@ -1412,7 +1412,8 @@ public class ReplicationTests
 		long applied = rig.Server.Clock.Tick;
 		ActiveEffectHandle handle = Rig.Apply(target, guard)!;
 
-		Lands(compensation, target, hit, applied - 2).Should().BeTrue("the guard came up after the tick the instigator saw");
+		Lands(compensation, target, hit, applied - 2)
+			.Should().BeTrue("the guard came up after the tick the instigator saw");
 		Lands(compensation, target, hit, applied).Should().BeFalse();
 		Rig.Apply(target, hit).Should().BeNull("outside a scope the guard is as it is");
 
@@ -1421,7 +1422,8 @@ public class ReplicationTests
 		target.EffectsManager.RemoveEffect(handle);
 		int settled = changes;
 
-		Lands(compensation, target, hit, removed - 0.5).Should().BeFalse("the guard was still up at the tick the instigator saw");
+		Lands(compensation, target, hit, removed - 0.5)
+			.Should().BeFalse("the guard was still up at the tick the instigator saw");
 		Lands(compensation, target, hit, removed).Should().BeTrue();
 		target.Tags.AllTags.HasTag(rig.ServerTag("state.stunned")).Should().BeFalse();
 		changes.Should().Be(settled, "the tags are put as they were without raising anything");

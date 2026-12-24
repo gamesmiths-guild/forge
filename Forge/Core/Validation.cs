@@ -7,8 +7,9 @@ namespace Gamesmiths.Forge.Core;
 /// <summary>
 /// Provides development-time validation checks for Forge consumers.
 /// <para>
-/// Validation is <b>disabled by default</b>. Set <see cref="Enabled"/> to <c>true</c> in editor, test, or debug environments
-/// to catch misconfigurations and logic errors. In production/release, leave it <c>false</c> for optimal performance.
+/// Validation is <b>disabled by default</b>. Set <see cref="Enabled"/> to <c>true</c> in editor, test, or debug
+/// environments to catch misconfigurations and logic errors. In production/release, leave it <c>false</c> for optimal
+/// performance.
 /// </para>
 /// <para>
 /// When enabled, failed validations throw <see cref="ValidationException"/>.
@@ -32,7 +33,8 @@ public static class Validation
 	public static bool Enabled { get; set; }
 
 	/// <summary>
-	/// Asserts that a condition is true, throwing a <see cref="ValidationException"/> if it is not and validation is enabled.
+	/// Asserts that a condition is true, throwing a <see cref="ValidationException"/> if it is not and validation is
+	/// enabled.
 	/// </summary>
 	/// <param name="condition">The condition to check.</param>
 	/// <param name="message">The message to include in the exception if the condition is false.</param>
@@ -48,7 +50,8 @@ public static class Validation
 	}
 
 	/// <summary>
-	/// Explicitly fails validation with a specific message, throwing a <see cref="ValidationException"/> if validation is enabled.
+	/// Explicitly fails validation with a specific message, throwing a <see cref="ValidationException"/> if validation
+	/// is enabled.
 	/// </summary>
 	/// <param name="message">The message to include in the exception.</param>
 	/// <exception cref="ValidationException">

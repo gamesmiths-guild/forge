@@ -966,7 +966,8 @@ public class PredictionTests
 
 		rig.Press("dash");
 
-		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeTrue("the owner never heard of the block");
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing"))
+			.Should().BeTrue("the owner never heard of the block");
 
 		for (int i = 0; i < 60 && rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash); i++)
 		{
@@ -1686,7 +1687,9 @@ public class PredictionTests
 
 		public override NodeNetworkKind NetworkKind => NodeNetworkKind.Presentation;
 
-		protected override void DefineParameters(List<InputProperty> inputProperties, List<OutputVariable> outputVariables)
+		protected override void DefineParameters(
+			List<InputProperty> inputProperties,
+			List<OutputVariable> outputVariables)
 		{
 			inputProperties.Add(new InputProperty("Count", typeof(int)));
 		}

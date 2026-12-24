@@ -59,8 +59,8 @@ internal sealed class ActiveEffect
 		DurationType.HasDuration &&
 		RemainingDuration <= 0;
 
-	// What each of the effect's cues was last applied or updated with, or null while its persistent cues aren't applied:
-	// the application didn't fire them. Replaced rather than changed, so a snapshot can share it.
+	// What each of the effect's cues was last applied or updated with, or null while its persistent cues aren't
+	// applied: the application didn't fire them. Replaced rather than changed, so a snapshot can share it.
 	internal CueParameters[]? AppliedCues { get; set; }
 
 	internal EffectData EffectData => EffectEvaluatedData.Effect.EffectData;
@@ -133,7 +133,11 @@ internal sealed class ActiveEffect
 			StackCount = 1;
 		}
 
-		EffectEvaluatedData = new EffectEvaluatedData(effect, target, StackCount, applicationContext: applicationContext);
+		EffectEvaluatedData = new EffectEvaluatedData(
+			effect,
+			target,
+			StackCount,
+			applicationContext: applicationContext);
 
 		_nonSnapshotSetByCallerTags = [];
 

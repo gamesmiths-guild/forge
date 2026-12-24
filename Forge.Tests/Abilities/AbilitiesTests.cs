@@ -1028,7 +1028,8 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			effectComponents:
 			[
 				new GrantAbilityEffectComponent([grantAbilityConfig]),
-				new TargetTagRequirementsEffectComponent(applicationTagRequirements: new TagRequirements(IgnoreTags: blockingTags)),
+				new TargetTagRequirementsEffectComponent(
+					applicationTagRequirements: new TagRequirements(IgnoreTags: blockingTags)),
 			]);
 
 		var grantAbilityEffect = new Effect(
