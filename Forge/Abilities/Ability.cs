@@ -57,6 +57,9 @@ internal sealed class Ability
 
 	private readonly Action<TagContainer>? _tagChangedHandler;
 
+	// Whether the owner had the trigger's tag at its last tag change, so that only a tag it gains starts the ability.
+	private bool _hadTriggerTag;
+
 	private EventSubscriptionToken? _eventSubscriptionToken;
 
 	private AbilityInstance? _persistentInstance;
@@ -1211,6 +1214,7 @@ internal sealed class Ability
 	{
 		if (_tagChangedHandler is not null)
 		{
+			_hadTriggerTag = Owner.Tags.AllTags.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag);
 			Owner.Tags.OnTagsChanged += _tagChangedHandler;
 			return;
 		}
@@ -1268,19 +1272,22 @@ internal sealed class Ability
 
 	private void TagPresent_OnTagChanged(TagContainer container)
 	{
-		if (container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
-		{
-			TryActivateAbility(null, out _, 0f);
-		}
-		else
+		if (!container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
 		{
 			CancelAllInstances();
+		}
+		else if (!IsActive)
+		{
+			TryActivateAbility(null, out _, 0f);
 		}
 	}
 
 	private void TagAdded_OnTagChanged(TagContainer container)
 	{
-		if (container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
+		bool hadTriggerTag = _hadTriggerTag;
+		_hadTriggerTag = container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag);
+
+		if (_hadTriggerTag && !hadTriggerTag)
 		{
 			TryActivateAbility(null, out _, 0f);
 		}

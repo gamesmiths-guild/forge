@@ -326,6 +326,31 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
+	public void A_restored_ability_trigger_knows_whether_its_tag_was_there()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		AbilityHandle watcher = Grant(entity, Triggered("Watcher", "color.red"));
+		int activations = 0;
+		entity.Abilities.OnAbilityActivated += _ => activations++;
+		EntitySnapshot without = EntitySimulation.CaptureSnapshot(entity);
+
+		ActiveEffectHandle red = Apply(entity, Tagged("Red", "color.red"))!;
+		watcher.Cancel();
+		EntitySnapshot with = EntitySimulation.CaptureSnapshot(entity);
+		activations.Should().Be(1);
+
+		entity.EffectsManager.RemoveEffect(red);
+		EntitySimulation.RestoreSnapshot(entity, with);
+		Apply(entity, Tagged("Blue", "color.blue"));
+		activations.Should().Be(1, "the restored entity has had the tag since before the snapshot");
+
+		EntitySimulation.RestoreSnapshot(entity, without);
+		Apply(entity, Tagged("Red", "color.red"));
+		activations.Should().Be(2, "the restored entity gains the tag again");
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
 	public void Handlers_sharing_an_event_run_in_the_order_they_first_subscribed_after_a_restore()
 	{
 		var log = new List<string>();

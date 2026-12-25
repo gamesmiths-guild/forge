@@ -3815,6 +3815,90 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 	}
 
 	[Fact]
+	[Trait("Event", null)]
+	public void Ability_triggered_by_an_added_tag_starts_once_each_time_it_is_added()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer red = TagsOf("color.red");
+		int activationCount = 0;
+		ActiveEffectHandle? before = CreateAndApplyTagEffect(entity, red);
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagAdded(Tag.RequestTag(_tagsManager, "color.red")),
+			behaviorFactory: () => new CountingAbilityBehavior(() => activationCount++));
+
+		SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		CreateAndApplyTagEffect(entity, TagsOf("color.blue"));
+		activationCount.Should().Be(0, "the entity had the tag before the ability");
+
+		entity.EffectsManager.RemoveEffect(before!);
+		ActiveEffectHandle? added = CreateAndApplyTagEffect(entity, red);
+		activationCount.Should().Be(1);
+
+		CreateAndApplyTagEffect(entity, TagsOf("color.green"));
+		activationCount.Should().Be(1, "the ability ended, and the tag was there all along");
+
+		entity.EffectsManager.RemoveEffect(added!);
+		CreateAndApplyTagEffect(entity, red);
+		activationCount.Should().Be(2, "the tag was added again");
+	}
+
+	[Theory]
+	[Trait("Event", null)]
+	[InlineData(AbilityInstancingPolicy.PerEntity, false)]
+	[InlineData(AbilityInstancingPolicy.PerEntity, true)]
+	[InlineData(AbilityInstancingPolicy.PerExecution, false)]
+	public void Ability_running_while_its_tag_is_present_ignores_the_other_tags(
+		AbilityInstancingPolicy instancingPolicy,
+		bool retriggerInstancedAbility)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		int runs = 0;
+		int failures = 0;
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			instancingPolicy: instancingPolicy,
+			retriggerInstancedAbility: retriggerInstancedAbility,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++, endsAtOnce: false));
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		entity.Abilities.OnAbilityActivationFailed += (_, _) => failures++;
+
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		CreateAndApplyTagEffect(entity, TagsOf("color.blue"));
+
+		abilityHandle!.IsActive.Should().BeTrue();
+		runs.Should().Be(1);
+		failures.Should().Be(0);
+
+		entity.EffectsManager.RemoveEffect(red!);
+		abilityHandle.IsActive.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Event", null)]
+	public void Ability_blocked_when_its_tag_appears_starts_once_nothing_blocks_it()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationBlockedTags: TagsOf("color.blue"));
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		ActiveEffectHandle? blue = CreateAndApplyTagEffect(entity, TagsOf("color.blue"));
+		CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		abilityHandle!.IsActive.Should().BeFalse();
+
+		entity.EffectsManager.RemoveEffect(blue!);
+		abilityHandle.IsActive.Should().BeTrue("its tag is still there");
+	}
+
+	[Fact]
 	[Trait("Ability Ended Event", null)]
 	public void OnAbilityEnded_fires_when_ability_instance_is_canceled()
 	{
@@ -4735,14 +4819,19 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			targetBlockedTags: targetBlockedTags);
 	}
 
-	private sealed class CountingAbilityBehavior(Action onStarted) : IAbilityBehavior
+	private sealed class CountingAbilityBehavior(Action onStarted, bool endsAtOnce = true) : IAbilityBehavior
 	{
 		private readonly Action _onStarted = onStarted;
+		private readonly bool _endsAtOnce = endsAtOnce;
 
 		public void OnStarted(AbilityBehaviorContext context)
 		{
 			_onStarted();
-			context.InstanceHandle.End();
+
+			if (_endsAtOnce)
+			{
+				context.InstanceHandle.End();
+			}
 		}
 
 		public void OnEnded(AbilityBehaviorContext context)

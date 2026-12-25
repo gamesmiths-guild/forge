@@ -887,7 +887,7 @@ var abilityData = new AbilityData(
 
 ### Tag Added Trigger
 
-Activate when a tag is added to the entity:
+Activate once each time a tag is added to the entity. A tag it already has when the ability is granted doesn't count:
 
 ```csharp
 var abilityData = new AbilityData(
@@ -900,7 +900,7 @@ var abilityData = new AbilityData(
 
 ### Tag Present Trigger
 
-Stay active while a tag is present. This acts as a toggle:
+Stay active while a tag is present. This acts as a toggle. If something blocks the ability, or it ends while the tag is still there, it tries again whenever the entity's tags change:
 
 ```csharp
 var abilityData = new AbilityData(
