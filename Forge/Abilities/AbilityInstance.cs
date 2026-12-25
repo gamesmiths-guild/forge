@@ -13,7 +13,12 @@ internal sealed class AbilityInstance
 {
 	private readonly Ability _ability;
 
-	internal bool IsActive { get; private set; }
+	private bool _isCanceled;
+
+	internal bool IsActive { get; private set; } = true;
+
+	// Whether the instance is still getting its tags. Its behavior starts after.
+	internal bool IsStarting { get; private set; } = true;
 
 	// Whether the instance is giving its tags back, still active.
 	internal bool IsEnding { get; private set; }
@@ -24,44 +29,41 @@ internal sealed class AbilityInstance
 
 	// Whether the activation came from outside the owner's own tick: from another entity, the host between ticks or
 	// what the owner doesn't predict. The client predicting the owner takes such a run in from the server.
-	internal bool IsFromOutside { get; private set; }
+	internal bool IsFromOutside { get; }
 
 	// The tick the owner had last advanced through when the activation came, which it came after.
-	internal long AfterTick { get; private set; } = -1;
+	internal long AfterTick { get; }
 
 	internal AbilityInstance(Ability ability, IForgeEntity? target)
 	{
 		_ability = ability;
 		Target = target;
 		Handle = new AbilityInstanceHandle(this);
+		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
+		AfterTick = ability.Owner.EffectsManager.AdvancedTick;
 	}
 
-	internal void Start(float magnitude = 0f, object? payload = null)
+	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given.
+	internal void TakeTags()
 	{
-		if (IsActive)
+		bool takesTags = !_isCanceled;
+
+		try
 		{
-			return;
+			if (takesTags)
+			{
+				ApplyActivationState();
+			}
+		}
+		finally
+		{
+			IsStarting = false;
 		}
 
-		IsFromOutside = _ability.Owner.EffectsManager.FromOutside;
-		AfterTick = _ability.Owner.EffectsManager.AdvancedTick;
-		ApplyActivationState();
-		IsActive = true;
-		_ability.OnInstanceStarted(this, magnitude, payload);
-	}
-
-	internal void Start<TData>(TData data, float magnitude = 0f)
-	{
-		if (IsActive)
+		if (_isCanceled)
 		{
-			return;
+			EndInstance(wasCanceled: true, takesTags);
 		}
-
-		IsFromOutside = _ability.Owner.EffectsManager.FromOutside;
-		AfterTick = _ability.Owner.EffectsManager.AdvancedTick;
-		ApplyActivationState();
-		IsActive = true;
-		_ability.OnInstanceStarted(this, data, magnitude);
 	}
 
 	internal void End()
@@ -71,6 +73,12 @@ internal sealed class AbilityInstance
 
 	internal void Cancel()
 	{
+		if (IsStarting)
+		{
+			_isCanceled = true;
+			return;
+		}
+
 		EndInstance(wasCanceled: true);
 	}
 
@@ -89,7 +97,7 @@ internal sealed class AbilityInstance
 		Handle.Free();
 	}
 
-	private void EndInstance(bool wasCanceled)
+	private void EndInstance(bool wasCanceled, bool hasTags = true)
 	{
 		// Losing its tags may cancel the instance again while it ends.
 		if (!IsActive || IsEnding)
@@ -104,14 +112,14 @@ internal sealed class AbilityInstance
 		try
 		{
 			// Remove activation-owned tags.
-			if (_ability.AbilityData.ActivationOwnedTags is not null)
+			if (hasTags && _ability.AbilityData.ActivationOwnedTags is not null)
 			{
 				_ability.Owner.Tags.RemoveModifierTags(_ability.AbilityData.ActivationOwnedTags);
 			}
 
 			// Unblock abilities with tags for this instance.
 			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
-			if (blockTags is not null)
+			if (hasTags && blockTags is not null)
 			{
 				abilities.BlockedAbilityTags.RemoveModifierTags(blockTags);
 			}

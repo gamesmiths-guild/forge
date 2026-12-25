@@ -445,7 +445,7 @@ The handle is safe to use as a key: it is created once per ability and stays the
 
 **Granted vs. changed.** Granting an ability the entity already has adds a [grant source](#grant-sources-and-policies) rather than a second ability, so it raises `OnAbilityChanged` — and only if the [level override policy](#level-override-policy) actually moved the level, or the new source flipped inhibition. A repeat grant that resolves to the same values is silent.
 
-**Activated and ended are a matched pair.** Both track the *ability*, not its instances, so a second concurrent instance of a [`PerExecution`](#perexecution) ability raises neither: activation reports the inactive-to-active transition, ending reports the last instance going away. `OnAbilityActivated` is raised before the behavior starts, so it always arrives before the matching `OnAbilityEnded` — including for a behavior that finishes inside `OnStarted`.
+**Activated and ended are a matched pair.** Both track the *ability*, not its instances, so a second concurrent instance of a [`PerExecution`](#perexecution) ability raises neither: activation reports the inactive-to-active transition, ending reports the last instance going away. `OnAbilityActivated` is raised before the behavior starts, so it always arrives before the matching `OnAbilityEnded` — including for a behavior that finishes inside `OnStarted`. A listener can cancel the ability there, and its behavior then never starts.
 
 ```csharp
 entity.Abilities.OnAbilityEnded += data =>
