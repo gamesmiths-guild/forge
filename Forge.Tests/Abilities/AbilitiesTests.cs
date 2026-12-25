@@ -3829,6 +3829,87 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 	[Fact]
 	[Trait("Event", null)]
+	public void Run_does_not_start_as_its_tag_goes_when_the_end_of_an_older_one_revokes_the_ability()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		var red = Tag.RequestTag(_tagsManager, "color.red");
+		AbilityHandle? abilityHandle = null;
+		bool hadTag = false;
+		AbilityActivationFailures failures = AbilityActivationFailures.None;
+
+		// It hears of the tag before the ability does.
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			bool starts = hadTag && !tags.HasTag(red);
+			hadTag = tags.HasTag(red);
+
+			if (starts)
+			{
+				abilityHandle!.TryActivate(out failures);
+			}
+		};
+
+		var started = new List<int>();
+		var ended = new List<int>();
+		int runs = 0;
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			instancingPolicy: AbilityInstancingPolicy.PerExecution,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(red),
+			behaviorFactory: () => new RunBehavior(
+				++runs,
+				started.Add,
+				run =>
+				{
+					ended.Add(run);
+					entity.Abilities.RevokeAbility(abilityHandle!, AbilityDeactivationPolicy.CancelImmediately);
+				}));
+
+		abilityHandle = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+		ActiveEffectHandle? redEffect = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		entity.EffectsManager.RemoveEffect(redEffect!);
+
+		started.Should().Equal(1);
+		ended.Should().Equal(1);
+		failures.Should().Be(AbilityActivationFailures.InvalidHandler);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	[Trait("Activation", null)]
+	public void Behavior_does_not_start_when_making_it_ends_its_run(bool withData)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityHandle? abilityHandle = null;
+		int started = 0;
+
+		AbilityData abilityData = new(
+			"Canceled Ability",
+			behaviorFactory: () =>
+			{
+				abilityHandle?.Cancel();
+				return new RunBehavior(1, _ => started++, _ => started--);
+			});
+
+		abilityHandle = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+
+		if (withData)
+		{
+			abilityHandle.TryActivate(1, out _);
+		}
+		else
+		{
+			abilityHandle.TryActivate(out _);
+		}
+
+		started.Should().Be(0);
+		abilityHandle.IsActive.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Event", null)]
 	public void Ability_gets_activated_while_tag_present()
 	{
 		TestEntity entity = new(_tagsManager, _cuesManager);

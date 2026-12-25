@@ -596,6 +596,48 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_lets_nothing_else_start_without_a_grant()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Brace, out AbilityHandle? brace, player).Should().BeTrue();
+
+		Raise("event.shove");
+		rig.Idle(10);
+		brace!.IsActive.Should().BeTrue();
+		player.Abilities.RevokeAbility(brace, AbilityDeactivationPolicy.RemoveOnEnd);
+		rig.Idle(10);
+
+		var failures = new List<AbilityActivationFailures>();
+		bool nested = false;
+
+		player.Abilities.OnAbilityActivated += _ =>
+		{
+			if (!nested)
+			{
+				nested = true;
+				brace.TryActivate(out AbilityActivationFailures failure);
+				failures.Add(failure);
+				nested = false;
+			}
+		};
+
+		Raise("event.hit");
+		rig.Idle(10);
+		failures.Should().NotBeEmpty().And.OnlyContain(x => x == AbilityActivationFailures.InvalidHandler);
+
+		void Raise(string eventTag)
+		{
+			rig.ServerPlayer.Events.Raise(new EventData
+			{
+				EventTags = new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag(eventTag)]),
+				Target = rig.ServerPlayer,
+			});
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_from_elsewhere_of_a_graph_clients_run_nothing_of_is_taken_in_too()
 	{
 		var rig = new Rig(NetworkConditions.Good);

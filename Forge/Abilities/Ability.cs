@@ -185,6 +185,8 @@ internal sealed class Ability
 		float magnitude,
 		object? payload = null)
 	{
+		EndRunsOfLostTag();
+
 		if (CanActivate(abilityTarget, out failureFlags))
 		{
 			Activate(abilityTarget, magnitude, payload);
@@ -201,6 +203,8 @@ internal sealed class Ability
 		TData data,
 		float magnitude)
 	{
+		EndRunsOfLostTag();
+
 		if (CanActivate(abilityTarget, out failureFlags))
 		{
 			Activate(abilityTarget, data, magnitude);
@@ -475,7 +479,7 @@ internal sealed class Ability
 		}
 
 		IAbilityBehavior? behavior = AbilityData.BehaviorFactory.Invoke();
-		if (behavior is null)
+		if (behavior is null || !instance.IsActive)
 		{
 			return;
 		}
@@ -504,7 +508,7 @@ internal sealed class Ability
 		}
 
 		IAbilityBehavior? behavior = AbilityData.BehaviorFactory.Invoke();
-		if (behavior is null)
+		if (behavior is null || !instance.IsActive)
 		{
 			return;
 		}
@@ -684,8 +688,7 @@ internal sealed class Ability
 			canActivate = false;
 		}
 
-		// A run the server started had its grant there.
-		if (!Owner.Abilities.IsGranted(this) && !Owner.Abilities.ActivatingForServer)
+		if (!Owner.Abilities.IsGranted(this))
 		{
 			failureFlags |= AbilityActivationFailures.InvalidHandler;
 			canActivate = false;
@@ -767,7 +770,12 @@ internal sealed class Ability
 
 		try
 		{
-			if (!CanActivate(abilityTarget, out AbilityActivationFailures failureFlags))
+			CanActivate(abilityTarget, out AbilityActivationFailures failureFlags);
+
+			// The server's run had its grant there.
+			failureFlags &= ~AbilityActivationFailures.InvalidHandler;
+
+			if (failureFlags != AbilityActivationFailures.None)
 			{
 				Owner.Abilities.NotifyAbilityActivationFailed(Handle, failureFlags);
 				return null;
@@ -1123,8 +1131,6 @@ internal sealed class Ability
 
 		try
 		{
-			// A listener that heard of the tag going first may be starting this one: the older runs end before it.
-			FollowTriggerTag();
 			AbilityInstance instance = CreateInstance(abilityTarget);
 			_activeInstances.Add(instance);
 			NotifyActivated();
@@ -1149,8 +1155,6 @@ internal sealed class Ability
 
 		try
 		{
-			// A listener that heard of the tag going first may be starting this one: the older runs end before it.
-			FollowTriggerTag();
 			AbilityInstance instance = CreateInstance(abilityTarget);
 			_activeInstances.Add(instance);
 			NotifyActivated();
@@ -1381,11 +1385,7 @@ internal sealed class Ability
 			return;
 		}
 
-		if (_lostTriggerTag)
-		{
-			CancelAllInstances();
-			_lostTriggerTag = false;
-		}
+		EndRunsOfLostTag();
 
 		if (_startsPending > 0 || _triggerTagState != TriggerTagState.Appeared || !Handle.IsValid)
 		{
@@ -1399,6 +1399,29 @@ internal sealed class Ability
 		else if (!IsActive)
 		{
 			TryActivateAbility(null, out _, 0f);
+		}
+	}
+
+	// Before a start is checked too: a listener that heard of the tag going first may be asking for it, and what ends
+	// here can refuse it.
+	private void EndRunsOfLostTag()
+	{
+		if (!_lostTriggerTag
+			|| AbilityData.AbilityTriggerData!.Value.TriggerSource != AbilityTriggerSource.TagPresent)
+		{
+			return;
+		}
+
+		int startsPending = _startsPending++;
+
+		try
+		{
+			CancelAllInstances();
+			_lostTriggerTag = false;
+		}
+		finally
+		{
+			_startsPending = startsPending;
 		}
 	}
 
