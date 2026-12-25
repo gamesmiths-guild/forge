@@ -57,8 +57,14 @@ internal sealed class Ability
 
 	private readonly Action<TagContainer>? _tagChangedHandler;
 
+	private readonly Action<TagContainer>? _tagTrackedHandler;
+
 	// Whether the owner had the trigger's tag at its last tag change, so that only a tag it gains starts the ability.
 	private bool _hadTriggerTag;
+
+	// Whether the trigger is starting the ability, which can change other tags before it counts as active: those of the
+	// abilities it cancels, for one.
+	private bool _isStartingForTag;
 
 	private EventSubscriptionToken? _eventSubscriptionToken;
 
@@ -147,6 +153,7 @@ internal sealed class Ability
 			{
 				case AbilityTriggerSource.TagAdded:
 					_tagChangedHandler = TagAdded_OnTagChanged;
+					_tagTrackedHandler = TagAdded_OnTagTracked;
 					break;
 				case AbilityTriggerSource.TagPresent:
 					_tagChangedHandler = TagPresent_OnTagChanged;
@@ -250,6 +257,7 @@ internal sealed class Ability
 	{
 		if (_tagChangedHandler is not null)
 		{
+			Owner.Tags.OnTagsTracked -= _tagTrackedHandler;
 			Owner.Tags.OnTagsChanged -= _tagChangedHandler;
 		}
 
@@ -1215,6 +1223,7 @@ internal sealed class Ability
 		if (_tagChangedHandler is not null)
 		{
 			_hadTriggerTag = Owner.Tags.AllTags.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag);
+			Owner.Tags.OnTagsTracked += _tagTrackedHandler;
 			Owner.Tags.OnTagsChanged += _tagChangedHandler;
 			return;
 		}
@@ -1272,14 +1281,40 @@ internal sealed class Ability
 
 	private void TagPresent_OnTagChanged(TagContainer container)
 	{
-		if (!container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
+		Tag triggerTag = AbilityData.AbilityTriggerData!.Value.TriggerTag;
+
+		if (!container.HasTag(triggerTag))
 		{
 			CancelAllInstances();
 		}
-		else if (!IsActive)
+
+		// Checked again, since the cancel may have brought the tag back.
+		if (IsActive || _isStartingForTag || !container.HasTag(triggerTag))
+		{
+			return;
+		}
+
+		_isStartingForTag = true;
+
+		try
 		{
 			TryActivateAbility(null, out _, 0f);
 		}
+		finally
+		{
+			_isStartingForTag = false;
+		}
+
+		// Starting it may have taken the tag away before there was a run to cancel.
+		if (!container.HasTag(triggerTag))
+		{
+			CancelAllInstances();
+		}
+	}
+
+	private void TagAdded_OnTagTracked(TagContainer container)
+	{
+		_hadTriggerTag &= container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag);
 	}
 
 	private void TagAdded_OnTagChanged(TagContainer container)

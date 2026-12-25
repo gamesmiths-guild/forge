@@ -3928,6 +3928,133 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 	}
 
 	[Fact]
+	[Trait("Event", null)]
+	public void Ability_triggered_by_an_added_tag_starts_when_the_tag_comes_back_while_it_is_removed()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		var red = Tag.RequestTag(_tagsManager, "color.red");
+		int activationCount = 0;
+		bool keepsRed = false;
+
+		// It hears of the change before the ability does, which then finds the tag back already.
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			if (keepsRed && !tags.HasTag(red))
+			{
+				CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+			}
+		};
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagAdded(red),
+			behaviorFactory: () => new CountingAbilityBehavior(() => activationCount++));
+
+		SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		ActiveEffectHandle? added = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		activationCount.Should().Be(1);
+
+		keepsRed = true;
+		entity.EffectsManager.RemoveEffect(added!);
+		activationCount.Should().Be(2);
+	}
+
+	[Fact]
+	[Trait("Event", null)]
+	public void Ability_running_while_its_tag_is_present_runs_again_when_canceling_it_brings_the_tag_back()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("item.equipment.weapon.sword");
+		bool hadOwned = false;
+
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			bool lostOwned = hadOwned && !tags.HasAny(owned);
+			hadOwned = tags.HasAny(owned);
+
+			if (lostOwned)
+			{
+				CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+			}
+		};
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationOwnedTags: owned);
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+
+		entity.EffectsManager.RemoveEffect(red!);
+		abilityHandle!.IsActive.Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Event", null)]
+	public void Ability_running_while_its_tag_is_present_stops_when_its_own_start_takes_the_tag_away()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("item.equipment.weapon.sword");
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationOwnedTags: owned,
+			activationBlockedTags: TagsOf("color.blue"));
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		ActiveEffectHandle? blue = CreateAndApplyTagEffect(entity, TagsOf("color.blue"));
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			if (tags.HasAny(owned))
+			{
+				entity.EffectsManager.RemoveEffect(red!);
+			}
+		};
+
+		entity.EffectsManager.RemoveEffect(blue!);
+		abilityHandle!.IsActive.Should().BeFalse();
+	}
+
+	[Theory]
+	[Trait("Event", null)]
+	[InlineData(AbilityInstancingPolicy.PerEntity)]
+	[InlineData(AbilityInstancingPolicy.PerExecution)]
+	public void Ability_running_while_its_tag_is_present_starts_once_when_it_cancels_one_that_owns_a_tag(
+		AbilityInstancingPolicy instancingPolicy)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer attackTags = TagsOf("simple.tag");
+		TagContainer owned = TagsOf("item.equipment.weapon.sword");
+		int runs = 0;
+		int endings = 0;
+
+		AbilityData attackData = new("Attack", abilityTags: attackTags, activationOwnedTags: owned);
+
+		AbilityData stunnedData = new(
+			"Stunned",
+			instancingPolicy: instancingPolicy,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			cancelAbilitiesWithTag: attackTags,
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++, endsAtOnce: false));
+
+		AbilityHandle? attackHandle = SetupAbility(entity, attackData, new ScalableInt(1), out _);
+		SetupAbility(entity, stunnedData, new ScalableInt(1), out _);
+		entity.Abilities.OnAbilityEnded += _ => endings++;
+
+		attackHandle!.TryActivate(out _);
+		CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		runs.Should().Be(1);
+		endings.Should().Be(1, "only the attack ended");
+
+		attackHandle.TryActivate(out _);
+		entity.Tags.AllTags.HasAny(owned).Should().BeTrue("the first attack gave it up only once");
+	}
+
+	[Fact]
 	[Trait("Ability Ended Event", null)]
 	public void OnAbilityEnded_fires_when_ability_instance_is_canceled()
 	{

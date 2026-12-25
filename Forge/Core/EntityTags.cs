@@ -28,6 +28,10 @@ public class EntityTags
 	/// </remarks>
 	public event Action<TagContainer>? OnTagsChanged;
 
+	// Raised before OnTagsChanged, for what keeps track of a tag. A handler of that event may change the tags again,
+	// and the later ones then never see a tag that went and came back.
+	internal event Action<TagContainer>? OnTagsTracked;
+
 	/// <summary>
 	/// Gets a container with the base tags for this entity.
 	/// </summary>
@@ -66,7 +70,7 @@ public class EntityTags
 		BaseTags.AddTagFast(tag);
 		AllTags.AddTagFast(tag);
 
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
 	internal void AddBaseTags(TagContainer tags)
@@ -79,7 +83,7 @@ public class EntityTags
 		BaseTags.AppendTags(tags);
 		AllTags.AppendTags(tags);
 
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
 	internal void RemoveBaseTag(Tag tag)
@@ -98,7 +102,7 @@ public class EntityTags
 
 		if (removedAnyTag)
 		{
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
@@ -118,7 +122,7 @@ public class EntityTags
 
 		if (removedAnyTag)
 		{
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
@@ -149,7 +153,7 @@ public class EntityTags
 
 		if (changed)
 		{
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
@@ -165,7 +169,7 @@ public class EntityTags
 		ModifierTags.Reset(0);
 		AllTags.Reset(0);
 		_modifierTagCounts.Clear();
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
 	internal void AddModifierTag(Tag tag)
@@ -187,7 +191,7 @@ public class EntityTags
 		ModifierTags.AddTagFast(tag);
 		AllTags.AddTagFast(tag);
 
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
 	internal void AddModifierTags(TagContainer tags)
@@ -220,7 +224,7 @@ public class EntityTags
 				AllTags.RemoveTagExact(tag);
 			}
 
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
@@ -298,5 +302,11 @@ public class EntityTags
 		AllTags.Reset(BaseTags.InternalTags.Count + ModifierTags.InternalTags.Count);
 		AllTags.AppendTags(BaseTags);
 		AllTags.AppendTags(ModifierTags);
+	}
+
+	private void NotifyTagsChanged()
+	{
+		OnTagsTracked?.Invoke(AllTags);
+		OnTagsChanged?.Invoke(AllTags);
 	}
 }
