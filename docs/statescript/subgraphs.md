@@ -115,12 +115,12 @@ A parent timer owns a child subgraph. When the parent expires, the child is clea
 
 ```
 Entry → Timer(5s)
-            ├── Subgraph → [apply buff effect]
-            │                    └── Tick(1s) → [apply periodic heal]
-            └── OnDeactivate → [remove buff, play end animation]
+            ├── Subgraph → Effect(buff)
+            │                    └── Tick(1s) → [execute pulse cue]
+            └── OnDeactivate → [play end animation]
 ```
 
-The buff is applied immediately when the parent timer starts. Periodic healing runs inside the subgraph. When the 5-second timer expires, the child tick is disabled and the OnDeactivate path runs cleanup logic.
+The `Effect` node holds the buff from the moment the parent timer starts, and the cue pulses inside the subgraph. When the 5-second timer expires, the buff is removed, the child tick is disabled and the OnDeactivate path plays the end animation.
 
 ### Branching Within a Subgraph
 
