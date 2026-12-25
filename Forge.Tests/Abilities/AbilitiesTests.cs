@@ -3782,6 +3782,53 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 	[Fact]
 	[Trait("Event", null)]
+	public void Run_started_as_its_tag_goes_is_not_canceled_by_the_end_of_an_older_one()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		var red = Tag.RequestTag(_tagsManager, "color.red");
+		AbilityHandle? abilityHandle = null;
+		bool hadTag = false;
+
+		// It hears of the tag before the ability does.
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			bool starts = hadTag && !tags.HasTag(red);
+			hadTag = tags.HasTag(red);
+
+			if (starts)
+			{
+				abilityHandle!.TryActivate(out _);
+			}
+		};
+
+		var started = new List<int>();
+		var ended = new List<int>();
+		int runs = 0;
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			instancingPolicy: AbilityInstancingPolicy.PerExecution,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(red),
+			behaviorFactory: () => new RunBehavior(
+				++runs,
+				started.Add,
+				run =>
+				{
+					ended.Add(run);
+					abilityHandle!.Cancel();
+				}));
+
+		abilityHandle = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+		ActiveEffectHandle? redEffect = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		entity.EffectsManager.RemoveEffect(redEffect!);
+
+		started.Should().Equal(1, 2);
+		ended.Should().Equal(1);
+		abilityHandle.IsActive.Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Event", null)]
 	public void Ability_gets_activated_while_tag_present()
 	{
 		TestEntity entity = new(_tagsManager, _cuesManager);
@@ -5429,6 +5476,19 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			sourceBlockedTags: sourceBlockedTags,
 			targetRequiredTags: targetRequiredTags,
 			targetBlockedTags: targetBlockedTags);
+	}
+
+	private sealed class RunBehavior(int run, Action<int> onStarted, Action<int> onEnded) : IAbilityBehavior
+	{
+		public void OnStarted(AbilityBehaviorContext context)
+		{
+			onStarted(run);
+		}
+
+		public void OnEnded(AbilityBehaviorContext context)
+		{
+			onEnded(run);
+		}
 	}
 
 	private sealed class CountingAbilityBehavior(

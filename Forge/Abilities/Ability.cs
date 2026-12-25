@@ -467,7 +467,7 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
-		FinishStarting(instance);
+		FinishStarting();
 
 		if (AbilityData.BehaviorFactory is null)
 		{
@@ -496,7 +496,7 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted<TPayload>(AbilityInstance instance, TPayload payload, float magnitude)
 	{
-		FinishStarting(instance);
+		FinishStarting();
 
 		if (AbilityData.BehaviorFactory is null)
 		{
@@ -684,7 +684,8 @@ internal sealed class Ability
 			canActivate = false;
 		}
 
-		if (!Owner.Abilities.IsGranted(this))
+		// A run the server started had its grant there.
+		if (!Owner.Abilities.IsGranted(this) && !Owner.Abilities.ActivatingForServer)
 		{
 			failureFlags |= AbilityActivationFailures.InvalidHandler;
 			canActivate = false;
@@ -1122,6 +1123,8 @@ internal sealed class Ability
 
 		try
 		{
+			// A listener that heard of the tag going first may be starting this one: the older runs end before it.
+			FollowTriggerTag();
 			AbilityInstance instance = CreateInstance(abilityTarget);
 			_activeInstances.Add(instance);
 			NotifyActivated();
@@ -1146,6 +1149,8 @@ internal sealed class Ability
 
 		try
 		{
+			// A listener that heard of the tag going first may be starting this one: the older runs end before it.
+			FollowTriggerTag();
 			AbilityInstance instance = CreateInstance(abilityTarget);
 			_activeInstances.Add(instance);
 			NotifyActivated();
@@ -1387,7 +1392,7 @@ internal sealed class Ability
 			return;
 		}
 
-		if (_activeInstances.Exists(x => !x.IsEnding))
+		if (_activeInstances.Exists(x => !x.IsEnding) || IsLeftToServer())
 		{
 			_triggerTagState = TriggerTagState.Answered;
 		}
@@ -1395,6 +1400,13 @@ internal sealed class Ability
 		{
 			TryActivateAbility(null, out _, 0f);
 		}
+	}
+
+	// The server answers a tag that came from outside the owner's ticks, and sends the run.
+	private bool IsLeftToServer()
+	{
+		return !CanActivate(null, out AbilityActivationFailures failureFlags)
+			&& failureFlags == AbilityActivationFailures.ServerOnly;
 	}
 
 	private void TagAdded_OnTagChanged(TagContainer container)
@@ -1414,34 +1426,14 @@ internal sealed class Ability
 	}
 
 	// From here on the run can be canceled. It answers the tag if that's there, even one that went and came back.
-	private void FinishStarting(AbilityInstance started)
+	private void FinishStarting()
 	{
 		_startsPending--;
 
-		if (AbilityData.AbilityTriggerData is not { TriggerSource: AbilityTriggerSource.TagPresent })
-		{
-			return;
-		}
-
-		if (_triggerTagState == TriggerTagState.Appeared)
+		if (_triggerTagState == TriggerTagState.Appeared
+			&& AbilityData.AbilityTriggerData!.Value.TriggerSource == AbilityTriggerSource.TagPresent)
 		{
 			_triggerTagState = TriggerTagState.Answered;
-		}
-
-		if (!_lostTriggerTag)
-		{
-			return;
-		}
-
-		// The tag went before the older runs heard of it. This one is settled when its start is.
-		_lostTriggerTag = false;
-
-		foreach (AbilityInstance instance in _activeInstances.ToArray())
-		{
-			if (instance != started)
-			{
-				instance.Cancel();
-			}
 		}
 	}
 

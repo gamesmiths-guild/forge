@@ -427,6 +427,18 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
+	public void A_checksum_tells_whether_an_ability_waits_to_be_removed()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		AbilityHandle ability = Grant(entity, new AbilityData("Aura"));
+		ability.TryActivate(out _);
+		ulong granted = EntitySimulation.Checksum(entity);
+		entity.Abilities.RevokeAbility(ability, AbilityDeactivationPolicy.RemoveOnEnd).Should().BeTrue();
+		EntitySimulation.Checksum(entity).Should().NotBe(granted);
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
 	public void Handlers_sharing_an_event_run_in_the_order_they_first_subscribed_after_a_restore()
 	{
 		var log = new List<string>();
