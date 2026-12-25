@@ -45,6 +45,8 @@ public class PredictionTests
 		"state.dashing",
 		"state.slowed",
 		"state.marked",
+		"state.alarmed",
+		"state.alert",
 		"ability.dash",
 		"cue.dash",
 		"cue.trail",
@@ -520,6 +522,23 @@ public class PredictionTests
 
 		player.Attributes[Health].BaseValue
 			.Should().Be(80, "the entity's state went with that send, and isn't sent again");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_for_a_tag_the_owner_hears_of_later_is_taken_in_whole()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Alarm, new EffectOwnership(null, null)));
+		rig.Idle(50);
+
+		rig.ServerAssets.Log.Should().Equal("glow on Link", "glow off");
+		rig.Assets.Log.Should().Equal("glow on Link", "glow shown", "glow off", "glow hidden");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "taking the run in is the one correction");
 	}
 
 	[Fact]
@@ -1248,6 +1267,9 @@ public class PredictionTests
 		// Half a second, for the server alone to know of: the state.marked tag.
 		public EffectData Mark { get; }
 
+		// A second, for the server alone to know of: the state.alarmed tag.
+		public EffectData Alarm { get; }
+
 		// Half a second, for the server alone to know of: blocks the dash.
 		public EffectData Stun { get; }
 
@@ -1256,6 +1278,9 @@ public class PredictionTests
 
 		// Bound to guard: sparks at every event.blow from then on.
 		public AbilityData Guard { get; }
+
+		// Runs while state.alarmed is there: glows for half a second, with the state.alert tag.
+		public AbilityData Alert { get; }
 
 		// Triggered by event.shove: waits half a second, with nothing for a client to run.
 		public AbilityData Brace { get; }
@@ -1326,6 +1351,14 @@ public class PredictionTests
 				effectComponents: [new ModifierTagsEffectComponent(Container("state.marked"))],
 				visibility: EffectVisibility.ServerOnly);
 
+			Alarm = new EffectData(
+				"Alarm",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
+				effectComponents: [new ModifierTagsEffectComponent(Container("state.alarmed"))],
+				visibility: EffectVisibility.ServerOnly);
+
 			Stun = new EffectData(
 				"Stun",
 				new DurationData(
@@ -1359,6 +1392,12 @@ public class PredictionTests
 				"Flinch",
 				abilityTags: Container("ability.dash"),
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.hit")),
+				behaviorFactory: () => new GraphAbilityBehavior(glow));
+
+			Alert = new AbilityData(
+				"Alert",
+				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag("state.alarmed")),
+				activationOwnedTags: Container("state.alert"),
 				behaviorFactory: () => new GraphAbilityBehavior(glow));
 
 			Graph spark = Spark();
@@ -1405,6 +1444,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);
 			Registry.Register(AssetKind.Ability, "uid://sparks", Sparks);
 			Registry.Register(AssetKind.Ability, "uid://brace", Brace);
+			Registry.Register(AssetKind.Ability, "uid://alert", Alert);
 			Registry.Register(AssetKind.Ability, "uid://guard", Guard);
 			Registry.Register(AssetKind.Ability, "uid://shoot", Shoot);
 			Registry.Register(AssetKind.Ability, "uid://server-volley", ServerVolley);
@@ -1791,6 +1831,7 @@ public class PredictionTests
 			Abilities.GrantAbilityPermanently(assets.Flinch, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Sparks, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Brace, 1, LevelComparison.None, this);
+			Abilities.GrantAbilityPermanently(assets.Alert, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Guard, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Shoot, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.ServerVolley, 1, LevelComparison.None, this);

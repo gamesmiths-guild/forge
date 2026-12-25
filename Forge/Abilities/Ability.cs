@@ -73,8 +73,12 @@ internal sealed class Ability
 	// Whether the trigger's tag went since the runs were last checked against it. It may be back already.
 	private bool _lostTriggerTag;
 
-	// Whether a run is starting and can't be canceled yet. The tags that change meanwhile are settled once it can.
-	private bool _isStarting;
+	// How often the trigger's tag went, for a start to tell whether it did meanwhile.
+	private int _triggerTagLosses;
+
+	// How many runs are starting and can't be canceled yet, one inside another. What their tag does meanwhile is
+	// settled once they can.
+	private int _startsPending;
 
 	private EventSubscriptionToken? _eventSubscriptionToken;
 
@@ -463,7 +467,7 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
-		FinishStarting();
+		FinishStarting(instance);
 
 		if (AbilityData.BehaviorFactory is null)
 		{
@@ -492,7 +496,7 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted<TPayload>(AbilityInstance instance, TPayload payload, float magnitude)
 	{
-		FinishStarting();
+		FinishStarting(instance);
 
 		if (AbilityData.BehaviorFactory is null)
 		{
@@ -1113,20 +1117,21 @@ internal sealed class Ability
 	{
 		Owner.Abilities.BeginChange();
 		bool unpredicted = EnterUnpredicted();
+		int startsPending = _startsPending++;
+		int triggerTagLosses = _triggerTagLosses;
 
 		try
 		{
-			_isStarting = true;
 			AbilityInstance instance = CreateInstance(abilityTarget);
 			_activeInstances.Add(instance);
 			NotifyActivated();
 			instance.Start(magnitude, payload);
-			SettleStart();
+			SettleStart(instance, triggerTagLosses);
 			return instance;
 		}
 		finally
 		{
-			_isStarting = false;
+			_startsPending = startsPending;
 			ExitUnpredicted(unpredicted);
 			Owner.Abilities.EndChange();
 		}
@@ -1136,19 +1141,20 @@ internal sealed class Ability
 	{
 		Owner.Abilities.BeginChange();
 		bool unpredicted = EnterUnpredicted();
+		int startsPending = _startsPending++;
+		int triggerTagLosses = _triggerTagLosses;
 
 		try
 		{
-			_isStarting = true;
 			AbilityInstance instance = CreateInstance(abilityTarget);
 			_activeInstances.Add(instance);
 			NotifyActivated();
 			instance.Start(data, magnitude);
-			SettleStart();
+			SettleStart(instance, triggerTagLosses);
 		}
 		finally
 		{
-			_isStarting = false;
+			_startsPending = startsPending;
 			ExitUnpredicted(unpredicted);
 			Owner.Abilities.EndChange();
 		}
@@ -1176,14 +1182,18 @@ internal sealed class Ability
 	}
 
 	// What starting the run set off may have taken its tag, or the ability itself, before there was a run to cancel.
-	private void SettleStart()
+	private void SettleStart(AbilityInstance instance, int triggerTagLosses)
 	{
-		FollowTriggerTag();
+		bool lostTriggerTag = _triggerTagLosses != triggerTagLosses
+			&& _triggerTagState == TriggerTagState.Absent
+			&& AbilityData.AbilityTriggerData!.Value.TriggerSource == AbilityTriggerSource.TagPresent;
 
-		if (!Handle.IsValid)
+		if (lostTriggerTag || !Handle.IsValid)
 		{
-			CancelAllInstances();
+			instance.Cancel();
 		}
+
+		FollowTriggerTag();
 	}
 
 	private void NotifyActivated()
@@ -1335,14 +1345,20 @@ internal sealed class Ability
 	// Hears of every tag change first, before a listener can change the tags again.
 	private void TrackTriggerTag(TagContainer container)
 	{
-		if (!container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
+		bool wasAbsent = _triggerTagState == TriggerTagState.Absent;
+		bool isAbsent = !container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag);
+
+		if (isAbsent == wasAbsent)
 		{
-			_triggerTagState = TriggerTagState.Absent;
-			_lostTriggerTag = true;
+			return;
 		}
-		else if (_triggerTagState == TriggerTagState.Absent)
+
+		_triggerTagState = isAbsent ? TriggerTagState.Absent : TriggerTagState.Appeared;
+
+		if (isAbsent)
 		{
-			_triggerTagState = TriggerTagState.Appeared;
+			_lostTriggerTag = true;
+			_triggerTagLosses++;
 		}
 	}
 
@@ -1362,12 +1378,11 @@ internal sealed class Ability
 
 		if (_lostTriggerTag)
 		{
-			// A run that's starting can't be canceled yet, so the loss is kept for it.
 			CancelAllInstances();
-			_lostTriggerTag = _isStarting;
+			_lostTriggerTag = false;
 		}
 
-		if (_isStarting || _triggerTagState != TriggerTagState.Appeared || !Handle.IsValid)
+		if (_startsPending > 0 || _triggerTagState != TriggerTagState.Appeared || !Handle.IsValid)
 		{
 			return;
 		}
@@ -1399,15 +1414,34 @@ internal sealed class Ability
 	}
 
 	// From here on the run can be canceled. It answers the tag if that's there, even one that went and came back.
-	private void FinishStarting()
+	private void FinishStarting(AbilityInstance started)
 	{
-		_isStarting = false;
+		_startsPending--;
 
-		if (_triggerTagState == TriggerTagState.Appeared
-			&& AbilityData.AbilityTriggerData!.Value.TriggerSource == AbilityTriggerSource.TagPresent)
+		if (AbilityData.AbilityTriggerData is not { TriggerSource: AbilityTriggerSource.TagPresent })
+		{
+			return;
+		}
+
+		if (_triggerTagState == TriggerTagState.Appeared)
 		{
 			_triggerTagState = TriggerTagState.Answered;
-			_lostTriggerTag = false;
+		}
+
+		if (!_lostTriggerTag)
+		{
+			return;
+		}
+
+		// The tag went before the older runs heard of it. This one is settled when its start is.
+		_lostTriggerTag = false;
+
+		foreach (AbilityInstance instance in _activeInstances.ToArray())
+		{
+			if (instance != started)
+			{
+				instance.Cancel();
+			}
 		}
 	}
 

@@ -4226,6 +4226,81 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 	}
 
 	[Theory]
+	[Trait("Event", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Run_started_by_hand_without_its_tag_present_goes_on(bool hadTag)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationOwnedTags: TagsOf("color.blue"));
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+
+		if (hadTag)
+		{
+			ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+			entity.EffectsManager.RemoveEffect(red!);
+		}
+
+		abilityHandle!.TryActivate(out _).Should().BeTrue();
+		abilityHandle.IsActive.Should().BeTrue();
+		CreateAndApplyTagEffect(entity, TagsOf("item.equipment.weapon.sword"));
+		abilityHandle.IsActive.Should().BeTrue();
+	}
+
+	[Theory]
+	[Trait("Event", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Run_ends_when_its_tag_goes_while_it_starts_and_starts_another(bool startsAnother)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		int runs = 0;
+		var ended = new List<int>();
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			instancingPolicy: AbilityInstancingPolicy.PerExecution,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			behaviorFactory: () =>
+			{
+				int run = ++runs;
+				return new CountingAbilityBehavior(() => { }, endsAtOnce: false, () => ended.Add(run));
+			});
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		abilityHandle!.Cancel();
+		bool reacted = false;
+
+		entity.Abilities.OnAbilityActivated += x =>
+		{
+			if (reacted)
+			{
+				return;
+			}
+
+			reacted = true;
+			entity.EffectsManager.RemoveEffect(red!);
+
+			if (startsAnother)
+			{
+				x.TryActivate(out AbilityActivationFailures _);
+			}
+		};
+
+		abilityHandle.TryActivate(out _);
+
+		// The other one was started by hand once the tag was gone, so it goes on.
+		ended.Should().Equal(1, startsAnother ? 3 : 2);
+		abilityHandle.IsActive.Should().Be(startsAnother);
+	}
+
+	[Theory]
 	[Trait("Revoke", null)]
 	[InlineData(true)]
 	[InlineData(false)]
