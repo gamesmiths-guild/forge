@@ -45,7 +45,8 @@ internal sealed class AbilityInstance
 		AfterTick = ability.Owner.EffectsManager.AdvancedTick;
 	}
 
-	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given.
+	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given, and so does a
+	// listener that threw.
 	internal void TakeTags()
 	{
 		bool takesTags = !_isCanceled;
@@ -57,14 +58,19 @@ internal sealed class AbilityInstance
 				ApplyActivationState();
 			}
 		}
+		catch
+		{
+			_isCanceled = true;
+			throw;
+		}
 		finally
 		{
 			IsStarting = false;
-		}
 
-		if (_isCanceled)
-		{
-			EndInstance(wasCanceled: true, takesTags);
+			if (_isCanceled)
+			{
+				EndInstance(wasCanceled: true, takesTags);
+			}
 		}
 	}
 
@@ -113,42 +119,65 @@ internal sealed class AbilityInstance
 
 		try
 		{
-			// Remove activation-owned tags.
-			if (hasTags && _ability.AbilityData.ActivationOwnedTags is not null)
+			if (hasTags)
 			{
-				_ability.Owner.Tags.RemoveModifierTags(_ability.AbilityData.ActivationOwnedTags);
+				RemoveActivationState();
 			}
-
-			// Unblock abilities with tags for this instance.
-			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
-			if (hasTags && blockTags is not null)
-			{
-				abilities.BlockedAbilityTags.RemoveModifierTags(blockTags);
-			}
-
-			IsActive = false;
-			_ability.OnInstanceEnded(this, wasCanceled);
 		}
 		finally
 		{
-			_isEnding = false;
-			abilities.EndChange();
+			try
+			{
+				IsActive = false;
+				_ability.OnInstanceEnded(this, wasCanceled);
+			}
+			finally
+			{
+				_isEnding = false;
+				abilities.EndChange();
+			}
 		}
 	}
 
 	private void ApplyActivationState()
 	{
-		// Apply activation-owned tags.
-		if (_ability.AbilityData.ActivationOwnedTags is not null)
+		try
 		{
-			_ability.Owner.Tags.AddModifierTags(_ability.AbilityData.ActivationOwnedTags);
+			// Apply activation-owned tags.
+			if (_ability.AbilityData.ActivationOwnedTags is not null)
+			{
+				_ability.Owner.Tags.AddModifierTags(_ability.AbilityData.ActivationOwnedTags);
+			}
 		}
-
-		// Block abilities with tags while this instance is active.
-		TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
-		if (blockTags is not null)
+		finally
 		{
-			_ability.Owner.Abilities.BlockedAbilityTags.AddModifierTags(blockTags);
+			// Block abilities with tags while this instance is active.
+			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
+			if (blockTags is not null)
+			{
+				_ability.Owner.Abilities.BlockedAbilityTags.AddModifierTags(blockTags);
+			}
+		}
+	}
+
+	private void RemoveActivationState()
+	{
+		try
+		{
+			// Remove activation-owned tags.
+			if (_ability.AbilityData.ActivationOwnedTags is not null)
+			{
+				_ability.Owner.Tags.RemoveModifierTags(_ability.AbilityData.ActivationOwnedTags);
+			}
+		}
+		finally
+		{
+			// Unblock abilities with tags for this instance.
+			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
+			if (blockTags is not null)
+			{
+				_ability.Owner.Abilities.BlockedAbilityTags.RemoveModifierTags(blockTags);
+			}
 		}
 	}
 }

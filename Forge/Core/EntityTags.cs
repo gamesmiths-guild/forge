@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Core;
@@ -194,12 +195,25 @@ public class EntityTags
 		NotifyTagsChanged();
 	}
 
+	// A listener that throws does not keep the other tags from being counted, so what adds a set can always take all of
+	// it back. The first exception is rethrown after.
 	internal void AddModifierTags(TagContainer tags)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Tag tag in tags)
 		{
-			AddModifierTag(tag);
+			try
+			{
+				AddModifierTag(tag);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	internal void RemoveModifierTag(Tag tag)
@@ -230,10 +244,21 @@ public class EntityTags
 
 	internal void RemoveModifierTags(TagContainer tags)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Tag tag in tags)
 		{
-			RemoveModifierTag(tag);
+			try
+			{
+				RemoveModifierTag(tag);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	// After a restore, counts tags for a holder the snapshot didn't count them for, or stops counting them for one it

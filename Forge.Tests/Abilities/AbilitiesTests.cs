@@ -4169,6 +4169,109 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
 	}
 
+	[Theory]
+	[Trait("Activation", null)]
+	[InlineData("color.blue")]
+	[InlineData("color.dark.blue")]
+	public void Start_a_tag_listener_throws_in_leaves_nothing_behind(string throwsAt)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer blocked = TagsOf("color.dark.red");
+		TagContainer owned = TagsOf("color.blue", "color.dark.blue");
+		int runs = 0;
+		bool throws = true;
+
+		AbilityHandle blocker = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData("Blocker", blockAbilitiesWithTag: blocked),
+			1,
+			LevelComparison.None,
+			null);
+		AbilityHandle abilityHandle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Ability",
+				blockAbilitiesWithTag: blocked,
+				activationOwnedTags: owned,
+				behaviorFactory: () => new RunBehavior(++runs, _ => { }, _ => { })),
+			1,
+			LevelComparison.None,
+			null);
+		blocker.TryActivate(out _);
+
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			if (throws && tags.HasTag(Tag.RequestTag(_tagsManager, throwsAt)))
+			{
+				throw new InvalidOperationException("listener");
+			}
+		};
+
+		Action start = () => abilityHandle.TryActivate(out _);
+		start.Should().Throw<InvalidOperationException>().WithMessage("listener");
+
+		runs.Should().Be(0);
+		abilityHandle.IsActive.Should().BeFalse();
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+		entity.Abilities.BlockedAbilityTags.AllTags.HasAll(blocked).Should().BeTrue();
+
+		blocker.Cancel();
+		entity.Abilities.BlockedAbilityTags.AllTags.IsEmpty.Should().BeTrue();
+
+		throws = false;
+		abilityHandle.TryActivate(out _).Should().BeTrue();
+		runs.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Activation", null)]
+	public void End_a_tag_listener_throws_in_still_ends_the_run()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("color.blue", "color.dark.blue");
+		var ended = new List<int>();
+
+		AbilityHandle abilityHandle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Ability",
+				blockAbilitiesWithTag: TagsOf("color.dark.red"),
+				activationOwnedTags: owned,
+				behaviorFactory: () => new RunBehavior(1, _ => { }, ended.Add)),
+			1,
+			LevelComparison.None,
+			null);
+		abilityHandle.TryActivate(out _);
+		entity.Tags.OnTagsChanged += _ => throw new InvalidOperationException("listener");
+
+		Action cancel = abilityHandle.Cancel;
+		cancel.Should().Throw<InvalidOperationException>().WithMessage("listener");
+
+		ended.Should().Equal(1);
+		abilityHandle.IsActive.Should().BeFalse();
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+		entity.Abilities.BlockedAbilityTags.AllTags.IsEmpty.Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Activation", null)]
+	public void Ability_whose_behavior_cannot_be_created_does_not_stay_active()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("color.blue");
+
+		AbilityHandle abilityHandle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Ability",
+				activationOwnedTags: owned,
+				behaviorFactory: () => throw new InvalidOperationException("factory")),
+			1,
+			LevelComparison.None,
+			null);
+
+		Action start = () => abilityHandle.TryActivate(out _);
+		start.Should().Throw<InvalidOperationException>().WithMessage("factory");
+		abilityHandle.IsActive.Should().BeFalse();
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+	}
+
 	[Fact]
 	[Trait("Event", null)]
 	public void Ability_gets_activated_while_tag_present()

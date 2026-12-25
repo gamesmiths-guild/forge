@@ -267,14 +267,27 @@ internal sealed class Ability
 		last.End();
 	}
 
+	// A listener that throws does not keep the other instances from being canceled, and the first exception is rethrown
+	// after.
 	internal void CancelAllInstances()
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		// Copy to avoid modification during iteration. OnInstanceEnded raises the ability-ended notification (with
 		// the canceled flag) when the last instance ends.
 		foreach (AbilityInstance instance in _activeInstances.ToArray())
 		{
-			instance.Cancel();
+			try
+			{
+				instance.Cancel();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	internal void Cleanup()
@@ -480,12 +493,7 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
-		if (AbilityData.BehaviorFactory is null)
-		{
-			return;
-		}
-
-		IAbilityBehavior? behavior = AbilityData.BehaviorFactory.Invoke();
+		IAbilityBehavior? behavior = CreateBehavior(instance);
 		if (behavior is null || !instance.IsActive)
 		{
 			return;
@@ -507,12 +515,7 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted<TPayload>(AbilityInstance instance, TPayload payload, float magnitude)
 	{
-		if (AbilityData.BehaviorFactory is null)
-		{
-			return;
-		}
-
-		IAbilityBehavior? behavior = AbilityData.BehaviorFactory.Invoke();
+		IAbilityBehavior? behavior = CreateBehavior(instance);
 		if (behavior is null || !instance.IsActive)
 		{
 			return;
@@ -581,8 +584,16 @@ internal sealed class Ability
 			// OnAbilityDeactivated may free the handle (e.g. RemoveOnEnd grants), so AbilityData is captured in the
 			// payload beforehand.
 			AbilityEndedData endedData = new(Handle, AbilityData, wasCanceled);
-			OnAbilityDeactivated?.Invoke(this);
-			Owner.Abilities.NotifyAbilityEnded(endedData);
+
+			try
+			{
+				OnAbilityDeactivated?.Invoke(this);
+			}
+			finally
+			{
+				Owner.Abilities.NotifyAbilityEnded(endedData);
+			}
+
 			FollowTriggerTag();
 		}
 	}
@@ -1258,6 +1269,19 @@ internal sealed class Ability
 		}
 
 		return instance;
+	}
+
+	private IAbilityBehavior? CreateBehavior(AbilityInstance instance)
+	{
+		try
+		{
+			return AbilityData.BehaviorFactory?.Invoke();
+		}
+		catch
+		{
+			instance.Cancel();
+			throw;
+		}
 	}
 
 	// Whether the ability is there to run. A run the server started had its grant there.
