@@ -1191,6 +1191,9 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			abilityToRemove.Cleanup();
 
+			// A listener of its last run's end may have started it again.
+			abilityToRemove.CancelAllInstances();
+
 			// Raised before the handle is freed, so handlers can still read what went away.
 			OnAbilityRemoved?.Invoke(abilityToRemove.Handle);
 

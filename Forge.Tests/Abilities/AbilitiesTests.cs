@@ -4078,6 +4078,39 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		runs.Should().Be(1);
 	}
 
+	[Fact]
+	[Trait("Event", null)]
+	public void Removed_ability_leaves_no_run_behind_when_its_tag_comes_back_during_the_removal()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("item.equipment.weapon.sword");
+		int runs = 0;
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationOwnedTags: owned,
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++, endsAtOnce: false));
+
+		AbilityHandle abilityHandle =
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
+
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+
+		entity.Abilities.OnAbilityEnded += _ =>
+		{
+			if (runs == 1)
+			{
+				entity.EffectsManager.RemoveEffect(red!);
+				CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+			}
+		};
+
+		entity.Abilities.RevokeAbility(abilityHandle);
+		abilityHandle.IsValid.Should().BeFalse();
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+	}
+
 	[Theory]
 	[Trait("Event", null)]
 	[InlineData(true)]
