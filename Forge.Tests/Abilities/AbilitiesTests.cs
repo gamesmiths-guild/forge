@@ -4187,6 +4187,44 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.TryActivate(out _).Should().BeTrue();
 	}
 
+	[Fact]
+	[Trait("Event", null)]
+	public void Older_run_ends_when_its_tag_goes_and_comes_back_while_another_starts()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer attackTags = TagsOf("color.blue");
+		int runs = 0;
+		int ends = 0;
+
+		AbilityData triggeredData = new(
+			"Triggered Ability",
+			instancingPolicy: AbilityInstancingPolicy.PerExecution,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			cancelAbilitiesWithTag: attackTags,
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++, endsAtOnce: false, () => ends++));
+
+		AbilityHandle? triggeredHandle = SetupAbility(entity, triggeredData, new ScalableInt(1), out _);
+		AbilityHandle? attackHandle =
+			SetupAbility(entity, new AbilityData("Attack", abilityTags: attackTags), new ScalableInt(1), out _);
+
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		attackHandle!.TryActivate(out _);
+
+		entity.Abilities.OnAbilityEnded += x =>
+		{
+			if (x.AbilityData.Name == "Attack")
+			{
+				entity.EffectsManager.RemoveEffect(red!);
+				CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+			}
+		};
+
+		triggeredHandle!.TryActivate(out _);
+		runs.Should().Be(2);
+		ends.Should().Be(1);
+		triggeredHandle.IsActive.Should().BeTrue("the new run answers the tag that came back");
+	}
+
 	[Theory]
 	[Trait("Revoke", null)]
 	[InlineData(true)]

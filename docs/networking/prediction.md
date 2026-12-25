@@ -50,7 +50,7 @@ The margin is `MarginTicks` (2), and a tick more while the server's last pong sa
 
 ## Checking a tick
 
-Every send, the server sends an entity's owner a **prediction checksum** of the entity as the tick left it: its attributes, its tags and the tags blocking its abilities, the effects the owner hears of, its abilities with the runs the owner predicts, and its random. Times count in whole ticks. Shared variables, input and state outside Forge aren't in it, since they aren't sent and couldn't be put right. The body is compared on its own: within one step of its [quantization](replication.md#what-replicates) on each axis counts as the same, since a body put back can settle that far off at a contact.
+Every send, the server sends an entity's owner a **prediction checksum** of the entity as the tick left it: its attributes, its tags and the tags blocking its abilities, the effects the owner hears of, its abilities with the runs the owner predicts, and its random. Times count in whole ticks. Shared variables, input, whether an ability already ran for its trigger's tag, and state outside Forge aren't in it, since they aren't sent and couldn't be put right. The body is compared on its own: within one step of its [quantization](replication.md#what-replicates) on each axis counts as the same, since a body put back can settle that far off at a contact.
 
 The client hashes its record of that tick the same way. When they agree, the tick is confirmed (`Confirmations`). When they don't, or the server says an effect landed from elsewhere, the client corrects its entities.
 

@@ -380,6 +380,53 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
+	public void A_restored_run_outlives_a_start_that_threw_after_its_tag_went()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+
+		AbilityHandle attack = Grant(entity, new AbilityData("Attack", abilityTags: Tags("color.blue")));
+
+		AbilityHandle ability = Grant(entity, new AbilityData(
+			"Aura",
+			instancingPolicy: AbilityInstancingPolicy.PerExecution,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			cancelAbilitiesWithTag: Tags("color.blue")));
+
+		ActiveEffectHandle red = Apply(entity, Tagged("Red", "color.red"))!;
+		attack.TryActivate(out _);
+		EntitySnapshot snapshot = EntitySimulation.CaptureSnapshot(entity);
+
+		entity.Abilities.OnAbilityEnded += _ =>
+		{
+			entity.EffectsManager.RemoveEffect(red);
+			throw new InvalidOperationException("listener");
+		};
+
+		ability.Invoking(x => x.TryActivate(out _)).Should().Throw<InvalidOperationException>();
+		EntitySimulation.RestoreSnapshot(entity, snapshot);
+		Apply(entity, Tagged("Blue", "color.blue"));
+		ability.IsActive.Should().BeTrue("the restored entity has the tag");
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
+	public void A_checksum_tells_whether_a_run_answered_an_ability_triggers_tag()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		Apply(entity, Tagged("Red", "color.red"));
+
+		AbilityHandle ability = Grant(entity, new AbilityData(
+			"Aura",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red"))));
+
+		ulong waiting = EntitySimulation.Checksum(entity);
+		ability.TryActivate(out _).Should().BeTrue();
+		ability.Cancel();
+		EntitySimulation.Checksum(entity).Should().NotBe(waiting);
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
 	public void Handlers_sharing_an_event_run_in_the_order_they_first_subscribed_after_a_restore()
 	{
 		var log = new List<string>();

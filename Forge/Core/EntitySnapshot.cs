@@ -137,6 +137,7 @@ public sealed class EntitySnapshot
 			writer.Write("Ability", ability.Ability.AbilityData.Name);
 			writer.Write("Level", ability.State.Level);
 			writer.Write("Inhibited", ability.State.IsInhibited ? 1 : 0);
+			writer.Write("Trigger tag", (int)ability.State.TriggerTagState);
 			writer.Write("Instances", ability.State.ActiveInstances.Length);
 			WriteGraphs(writer, ability, predicted: false);
 			writer.Close();

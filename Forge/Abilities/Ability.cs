@@ -388,6 +388,7 @@ internal sealed class Ability
 
 		OnAbilityDeactivated = snapshot.OnAbilityDeactivated;
 		_triggerTagState = snapshot.TriggerTagState;
+		_lostTriggerTag = false;
 	}
 
 	// Takes the ability away without raising anything, for a restore to before it was granted.
@@ -1354,18 +1355,19 @@ internal sealed class Ability
 	// time it appears one run answers it.
 	private void FollowTriggerTag()
 	{
-		if (AbilityData.AbilityTriggerData is not { TriggerSource: AbilityTriggerSource.TagPresent } || _isStarting)
+		if (AbilityData.AbilityTriggerData is not { TriggerSource: AbilityTriggerSource.TagPresent })
 		{
 			return;
 		}
 
 		if (_lostTriggerTag)
 		{
+			// A run that's starting can't be canceled yet, so the loss is kept for it.
 			CancelAllInstances();
-			_lostTriggerTag = false;
+			_lostTriggerTag = _isStarting;
 		}
 
-		if (_triggerTagState != TriggerTagState.Appeared || !Handle.IsValid)
+		if (_isStarting || _triggerTagState != TriggerTagState.Appeared || !Handle.IsValid)
 		{
 			return;
 		}
