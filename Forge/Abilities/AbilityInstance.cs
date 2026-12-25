@@ -13,6 +13,8 @@ internal sealed class AbilityInstance
 {
 	private readonly Ability _ability;
 
+	private bool _isEnding;
+
 	internal bool IsActive { get; private set; }
 
 	internal IForgeEntity? Target { get; }
@@ -88,11 +90,13 @@ internal sealed class AbilityInstance
 
 	private void EndInstance(bool wasCanceled)
 	{
-		if (!IsActive)
+		// Losing its tags may cancel the instance again while it ends.
+		if (!IsActive || _isEnding)
 		{
 			return;
 		}
 
+		_isEnding = true;
 		EntityAbilities abilities = _ability.Owner.Abilities;
 		abilities.BeginChange();
 
@@ -116,6 +120,7 @@ internal sealed class AbilityInstance
 		}
 		finally
 		{
+			_isEnding = false;
 			abilities.EndChange();
 		}
 	}

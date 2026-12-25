@@ -3878,6 +3878,35 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.IsActive.Should().BeFalse();
 	}
 
+	[Theory]
+	[Trait("Event", null)]
+	[InlineData(AbilityInstancingPolicy.PerEntity)]
+	[InlineData(AbilityInstancingPolicy.PerExecution)]
+	public void Ability_running_while_its_tag_is_present_ends_once_when_it_loses_its_owned_tag_too(
+		AbilityInstancingPolicy instancingPolicy)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("item.equipment.weapon.sword");
+		int endings = 0;
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			instancingPolicy: instancingPolicy,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationOwnedTags: owned);
+
+		SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		entity.Abilities.OnAbilityEnded += _ => endings++;
+
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		entity.EffectsManager.RemoveEffect(red!);
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+		endings.Should().Be(1);
+
+		CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		entity.Tags.AllTags.HasAny(owned).Should().BeTrue("the first run gave it up only once");
+	}
+
 	[Fact]
 	[Trait("Event", null)]
 	public void Ability_blocked_when_its_tag_appears_starts_once_nothing_blocks_it()
