@@ -84,6 +84,10 @@ internal sealed class Ability
 
 	private AbilityInstance? _persistentInstance;
 
+	// Whether the ability was announced as activated, and not as ended yet. One started again by the end of its last
+	// run never stopped being active.
+	private bool _isAnnounced;
+
 	private bool _updating;
 
 	private bool? _behaviorIsPredictable;
@@ -106,6 +110,9 @@ internal sealed class Ability
 	internal bool IsInhibited { get; set; }
 
 	internal bool IsActive => _activeInstances.Count > 0;
+
+	// Whether a run goes on that isn't already ending.
+	internal bool IsRunning => _activeInstances.Exists(x => !x.IsEnding);
 
 	// When the grant took hold of what the ability's trigger watches.
 	internal long HoldOrder { get; } = HoldSequence.Next();
@@ -395,6 +402,7 @@ internal sealed class Ability
 		}
 
 		OnAbilityDeactivated = snapshot.OnAbilityDeactivated;
+		_isAnnounced = IsActive;
 		_triggerTagState = snapshot.TriggerTagState;
 		_lostTriggerTag = false;
 	}
@@ -410,6 +418,7 @@ internal sealed class Ability
 		_activeInstances.Clear();
 		_behaviors.Clear();
 		_persistentInstance = null;
+		_isAnnounced = false;
 		Handle.Free();
 	}
 
@@ -565,8 +574,10 @@ internal sealed class Ability
 
 		instance.Handle.Free();
 
-		if (_activeInstances.Count == 0)
+		if (_activeInstances.Count == 0 && _isAnnounced)
 		{
+			_isAnnounced = false;
+
 			// OnAbilityDeactivated may free the handle (e.g. RemoveOnEnd grants), so AbilityData is captured in the
 			// payload beforehand.
 			AbilityEndedData endedData = new(Handle, AbilityData, wasCanceled);
@@ -701,8 +712,8 @@ internal sealed class Ability
 
 		// Check instance policy for non re-triggerable persistent instance.
 		if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity
-			&& !AbilityData.RetriggerInstancedAbility
-			&& _persistentInstance?.IsActive == true)
+			&& _persistentInstance is not null
+			&& (!AbilityData.RetriggerInstancedAbility || _persistentInstance.IsEnding))
 		{
 			failureFlags |= AbilityActivationFailures.PersistentInstanceActive;
 			canActivate = false;
@@ -1278,11 +1289,12 @@ internal sealed class Ability
 
 	private void NotifyActivated()
 	{
-		if (_activeInstances.Count != 1)
+		if (_isAnnounced)
 		{
 			return;
 		}
 
+		_isAnnounced = true;
 		Owner.Abilities.NotifyAbilityActivated(Handle);
 	}
 
@@ -1299,8 +1311,8 @@ internal sealed class Ability
 		{
 			running.Cancel();
 
-			// One that's starting ends later, and a listener may have started another.
-			if (_persistentInstance == running)
+			// One that's starting ends later, without getting to its behavior.
+			if (_persistentInstance == running && running.IsStarting)
 			{
 				_persistentInstance = null;
 			}
@@ -1457,7 +1469,7 @@ internal sealed class Ability
 			return;
 		}
 
-		if (_activeInstances.Exists(x => !x.IsEnding) || IsLeftToServer())
+		if (IsRunning || IsLeftToServer())
 		{
 			_triggerTagState = TriggerTagState.Answered;
 		}

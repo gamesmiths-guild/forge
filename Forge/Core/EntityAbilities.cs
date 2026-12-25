@@ -1126,7 +1126,12 @@ public class EntityAbilities(IForgeEntity owner)
 					abilityToRemove.CancelAllInstances();
 				}
 
-				RemoveAbility(abilityToRemove);
+				// A listener may have granted and started it again, then left it to finish.
+				if (!abilityToRemove.IsRunning)
+				{
+					RemoveAbility(abilityToRemove);
+				}
+
 				return;
 
 			case AbilityDeactivationPolicy.RemoveOnEnd:

@@ -15,13 +15,15 @@ internal sealed class AbilityInstance
 
 	private bool _isCanceled;
 
+	private bool _isEnding;
+
 	internal bool IsActive { get; private set; } = true;
 
 	// Whether the instance is still getting its tags. Its behavior starts after.
 	internal bool IsStarting { get; private set; } = true;
 
-	// Whether the instance is giving its tags back, still active.
-	internal bool IsEnding { get; private set; }
+	// Whether the instance is giving its tags back or was canceled as it started, still active.
+	internal bool IsEnding => _isEnding || _isCanceled;
 
 	internal IForgeEntity? Target { get; }
 
@@ -100,12 +102,12 @@ internal sealed class AbilityInstance
 	private void EndInstance(bool wasCanceled, bool hasTags = true)
 	{
 		// Losing its tags may cancel the instance again while it ends.
-		if (!IsActive || IsEnding)
+		if (!IsActive || _isEnding)
 		{
 			return;
 		}
 
-		IsEnding = true;
+		_isEnding = true;
 		EntityAbilities abilities = _ability.Owner.Abilities;
 		abilities.BeginChange();
 
@@ -129,7 +131,7 @@ internal sealed class AbilityInstance
 		}
 		finally
 		{
-			IsEnding = false;
+			_isEnding = false;
 			abilities.EndChange();
 		}
 	}

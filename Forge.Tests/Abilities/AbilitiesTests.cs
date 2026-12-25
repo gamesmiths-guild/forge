@@ -4055,6 +4055,121 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 	}
 
 	[Fact]
+	[Trait("Activation", null)]
+	public void Ability_the_end_of_its_run_starts_again_stays_activated()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityHandle? abilityHandle = null;
+		var heard = new List<string>();
+		int runs = 0;
+
+		AbilityData abilityData = new(
+			"Ability",
+			behaviorFactory: () => new RunBehavior(
+				++runs,
+				_ => { },
+				run =>
+				{
+					if (run == 1)
+					{
+						abilityHandle!.TryActivate(out _);
+					}
+				}));
+
+		abilityHandle = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+		entity.Abilities.OnAbilityActivated += _ => heard.Add("activated");
+		entity.Abilities.OnAbilityEnded += _ => heard.Add("ended");
+
+		abilityHandle.TryActivate(out _);
+		abilityHandle.Cancel();
+		runs.Should().Be(2);
+		abilityHandle.IsActive.Should().BeTrue();
+		heard.Should().Equal("activated");
+
+		abilityHandle.Cancel();
+		abilityHandle.IsActive.Should().BeFalse();
+		heard.Should().Equal("activated", "ended");
+	}
+
+	[Fact]
+	[Trait("Activation", null)]
+	public void Ability_is_not_retriggered_while_its_run_ends()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("color.blue");
+		var heard = new List<string>();
+		int runs = 0;
+
+		AbilityData abilityData = new(
+			"Ability",
+			retriggerInstancedAbility: true,
+			activationOwnedTags: owned,
+			behaviorFactory: () => new RunBehavior(
+				++runs,
+				run => heard.Add("start " + run),
+				run => heard.Add("end " + run)));
+
+		AbilityHandle abilityHandle =
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+		abilityHandle.TryActivate(out _);
+		AbilityActivationFailures failures = AbilityActivationFailures.None;
+
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			if (!tags.HasAny(owned))
+			{
+				abilityHandle.TryActivate(out failures);
+			}
+		};
+
+		abilityHandle.Cancel();
+		failures.Should().Be(AbilityActivationFailures.PersistentInstanceActive);
+		heard.Should().Equal("start 1", "end 1");
+		abilityHandle.IsActive.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Revoke", null)]
+	public void Ability_granted_and_started_again_as_it_is_revoked_finishes_its_run()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("color.blue");
+		AbilityData abilityData = default;
+		AbilityHandle? abilityHandle = null;
+		int runs = 0;
+		int running = 0;
+
+		abilityData = new AbilityData(
+			"Ability",
+			activationOwnedTags: owned,
+			behaviorFactory: () => new RunBehavior(
+				++runs,
+				_ => running++,
+				run =>
+				{
+					running--;
+
+					if (run == 1)
+					{
+						entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+						abilityHandle!.TryActivate(out _);
+						entity.Abilities.RevokeAbility(abilityHandle, AbilityDeactivationPolicy.RemoveOnEnd);
+					}
+				}));
+
+		abilityHandle = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+		abilityHandle.TryActivate(out _);
+		entity.Abilities.RevokeAbility(abilityHandle);
+		running.Should().Be(1);
+		abilityHandle.IsActive.Should().BeTrue();
+
+		abilityHandle.Cancel();
+		running.Should().Be(0);
+		abilityHandle.IsValid.Should().BeFalse();
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+	}
+
+	[Fact]
 	[Trait("Event", null)]
 	public void Ability_gets_activated_while_tag_present()
 	{

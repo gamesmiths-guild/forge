@@ -445,7 +445,7 @@ The handle is safe to use as a key: it is created once per ability and stays the
 
 **Granted vs. changed.** Granting an ability the entity already has adds a [grant source](#grant-sources-and-policies) rather than a second ability, so it raises `OnAbilityChanged` — and only if the [level override policy](#level-override-policy) actually moved the level, or the new source flipped inhibition. A repeat grant that resolves to the same values is silent.
 
-**Activated and ended are a matched pair.** Both track the *ability*, not its instances, so a second concurrent instance of a [`PerExecution`](#perexecution) ability raises neither: activation reports the inactive-to-active transition, ending reports the last instance going away. `OnAbilityActivated` is raised before the behavior starts, so it always arrives before the matching `OnAbilityEnded` — including for a behavior that finishes inside `OnStarted`. A listener can cancel the ability there, and its behavior then never starts.
+**Activated and ended are a matched pair.** Both track the *ability*, not its instances, so a second concurrent instance of a [`PerExecution`](#perexecution) ability raises neither: activation reports the inactive-to-active transition, ending reports the last instance going away. An ability its own behavior starts again in `OnEnded` stays active, so it raises neither. `OnAbilityActivated` is raised before the behavior starts, so it always arrives before the matching `OnAbilityEnded` — including for a behavior that finishes inside `OnStarted`. A listener can cancel the ability there, and its behavior then never starts.
 
 ```csharp
 entity.Abilities.OnAbilityEnded += data =>
@@ -532,7 +532,7 @@ if (entity.Abilities.TryGetAbility(abilityData, out AbilityHandle? handle))
 - **None**: Successfully activated.
 - **InvalidHandler**: The ability handle is invalid, or nothing grants the ability anymore.
 - **Inhibited**: Ability is inhibited by its granting effect.
-- **PersistentInstanceActive**: A non-retriggerable persistent instance is already active.
+- **PersistentInstanceActive**: A persistent instance is already active, and the ability doesn't retrigger or that instance is just ending.
 - **Cooldown**: Ability is on cooldown.
 - **InsufficientResources**: Cannot afford the cost.
 - **OwnerTagRequirements**: Owner doesn't meet tag requirements.

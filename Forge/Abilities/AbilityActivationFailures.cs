@@ -29,7 +29,8 @@ public enum AbilityActivationFailures
 	Inhibited = 1 << 1,
 
 	/// <summary>
-	/// Failed to activate the ability because a persistent instance is already active.
+	/// Failed to activate the ability because a persistent instance is already active, and the ability doesn't
+	/// retrigger or that instance is just ending.
 	/// </summary>
 	PersistentInstanceActive = 1 << 2,
 
