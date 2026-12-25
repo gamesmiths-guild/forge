@@ -19,7 +19,7 @@ public enum AbilityActivationFailures
 	None = 0,
 
 	/// <summary>
-	/// Failed to activate the ability due to an invalid handler.
+	/// Failed to activate the ability due to an invalid handler, or because nothing grants it anymore.
 	/// </summary>
 	InvalidHandler = 1 << 0,
 

@@ -262,7 +262,7 @@ entity.EffectsManager.ApplyEffect(grantEffect3);
 `AbilityDeactivationPolicy` controls behavior when a grant source is removed or inhibited:
 
 - **CancelImmediately**: Cancel all active instances and remove/inhibit immediately.
-- **RemoveOnEnd**: Wait for all active instances to end before removing/inhibiting.
+- **RemoveOnEnd**: Wait for all active instances to end before removing/inhibiting. An ability waiting to be removed can't start new ones, unless it's granted again.
 - **Ignore**: The grant source ignores removal/inhibition requests entirely.
 
 A removal or an inhibition under `CancelImmediately` cancels **every** active instance, which matters for [`PerExecution`](#perexecution) abilities running several at once, and reports `AbilityEndedData.WasCanceled == true` — the ability was torn away rather than allowed to finish.
@@ -530,7 +530,7 @@ if (entity.Abilities.TryGetAbility(abilityData, out AbilityHandle? handle))
 `AbilityActivationFailures` is a **Flags Enum** that indicates all reasons why an activation failed. Unlike a simple result code, this allows the system to report multiple failures simultaneously (e.g., Insufficient Resources AND Cooldown).
 
 - **None**: Successfully activated.
-- **InvalidHandler**: The ability handle is invalid.
+- **InvalidHandler**: The ability handle is invalid, or nothing grants the ability anymore.
 - **Inhibited**: Ability is inhibited by its granting effect.
 - **PersistentInstanceActive**: A non-retriggerable persistent instance is already active.
 - **Cooldown**: Ability is on cooldown.

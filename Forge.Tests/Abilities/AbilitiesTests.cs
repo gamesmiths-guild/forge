@@ -4109,6 +4109,123 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Abilities.RevokeAbility(abilityHandle);
 		abilityHandle.IsValid.Should().BeFalse();
 		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+		runs.Should().Be(1);
+	}
+
+	[Theory]
+	[Trait("Revoke", null)]
+	[InlineData(AbilityInstancingPolicy.PerEntity)]
+	[InlineData(AbilityInstancingPolicy.PerExecution)]
+	public void Ability_cannot_start_while_it_is_being_removed(AbilityInstancingPolicy instancingPolicy)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("item.equipment.weapon.sword");
+		int runs = 0;
+		int removals = 0;
+
+		AbilityData abilityData = new(
+			"Ability",
+			instancingPolicy: instancingPolicy,
+			activationOwnedTags: owned,
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++, endsAtOnce: false));
+
+		AbilityHandle abilityHandle =
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
+
+		abilityHandle.TryActivate(out _);
+		entity.Abilities.OnAbilityEnded += _ => abilityHandle.TryActivate(out AbilityActivationFailures _);
+
+		entity.Abilities.OnAbilityRemoved += x =>
+		{
+			removals++;
+			x.TryActivate(out _);
+		};
+
+		entity.Abilities.RevokeAbility(abilityHandle);
+		abilityHandle.IsValid.Should().BeFalse();
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+		runs.Should().Be(1);
+		removals.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Revoke", null)]
+	public void Ability_waiting_for_its_last_run_to_be_removed_starts_no_other()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityData abilityData = new("Ability", instancingPolicy: AbilityInstancingPolicy.PerExecution);
+
+		AbilityHandle abilityHandle =
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
+
+		abilityHandle.TryActivate(out _);
+		entity.Abilities.RevokeAbility(abilityHandle, AbilityDeactivationPolicy.RemoveOnEnd);
+		abilityHandle.TryActivate(out AbilityActivationFailures failures).Should().BeFalse();
+		failures.Should().Be(AbilityActivationFailures.InvalidHandler);
+
+		entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
+		abilityHandle.TryActivate(out _).Should().BeTrue("it's granted again");
+	}
+
+	[Fact]
+	[Trait("Revoke", null)]
+	public void Ability_granted_again_by_a_listener_of_its_removal_stays_granted()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityData abilityData = new("Ability");
+
+		AbilityHandle abilityHandle =
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
+
+		abilityHandle.TryActivate(out _);
+
+		entity.Abilities.OnAbilityEnded += _ =>
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
+
+		entity.Abilities.RevokeAbility(abilityHandle);
+		abilityHandle.IsValid.Should().BeTrue();
+		abilityHandle.TryActivate(out _).Should().BeTrue();
+	}
+
+	[Theory]
+	[Trait("Revoke", null)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Ability_removed_while_it_starts_leaves_no_run_behind(bool whileCancelingAnother)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer attackTags = TagsOf("color.blue");
+		TagContainer owned = TagsOf("item.equipment.weapon.sword");
+		int runs = 0;
+		int ends = 0;
+
+		AbilityData abilityData = new(
+			"Ability",
+			cancelAbilitiesWithTag: attackTags,
+			activationOwnedTags: owned,
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++, endsAtOnce: false, () => ends++));
+
+		AbilityHandle abilityHandle =
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, sourceEntity: null);
+
+		AbilityHandle? attackHandle =
+			SetupAbility(entity, new AbilityData("Attack", abilityTags: attackTags), new ScalableInt(1), out _);
+
+		attackHandle!.TryActivate(out _);
+
+		if (whileCancelingAnother)
+		{
+			entity.Abilities.OnAbilityEnded += _ => entity.Abilities.RevokeAbility(abilityHandle);
+		}
+		else
+		{
+			entity.Abilities.OnAbilityActivated += x => entity.Abilities.RevokeAbility(x);
+		}
+
+		abilityHandle.TryActivate(out _);
+		abilityHandle.IsValid.Should().BeFalse();
+		ends.Should().Be(runs);
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
 	}
 
 	[Theory]
@@ -5201,10 +5318,14 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			targetBlockedTags: targetBlockedTags);
 	}
 
-	private sealed class CountingAbilityBehavior(Action onStarted, bool endsAtOnce = true) : IAbilityBehavior
+	private sealed class CountingAbilityBehavior(
+		Action onStarted,
+		bool endsAtOnce = true,
+		Action? onEnded = null) : IAbilityBehavior
 	{
 		private readonly Action _onStarted = onStarted;
 		private readonly bool _endsAtOnce = endsAtOnce;
+		private readonly Action? _onEnded = onEnded;
 
 		public void OnStarted(AbilityBehaviorContext context)
 		{
@@ -5218,6 +5339,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 		public void OnEnded(AbilityBehaviorContext context)
 		{
+			_onEnded?.Invoke();
 		}
 	}
 }

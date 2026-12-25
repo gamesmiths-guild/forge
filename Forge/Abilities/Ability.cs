@@ -679,6 +679,12 @@ internal sealed class Ability
 			canActivate = false;
 		}
 
+		if (!Owner.Abilities.IsGranted(this))
+		{
+			failureFlags |= AbilityActivationFailures.InvalidHandler;
+			canActivate = false;
+		}
+
 		if (IsInhibited)
 		{
 			failureFlags |= AbilityActivationFailures.Inhibited;
@@ -1114,7 +1120,7 @@ internal sealed class Ability
 			_activeInstances.Add(instance);
 			NotifyActivated();
 			instance.Start(magnitude, payload);
-			FollowTriggerTag();
+			SettleStart();
 			return instance;
 		}
 		finally
@@ -1137,7 +1143,7 @@ internal sealed class Ability
 			_activeInstances.Add(instance);
 			NotifyActivated();
 			instance.Start(data, magnitude);
-			FollowTriggerTag();
+			SettleStart();
 		}
 		finally
 		{
@@ -1165,6 +1171,17 @@ internal sealed class Ability
 		if (entered)
 		{
 			Owner.Abilities.UnpredictedDepth--;
+		}
+	}
+
+	// What starting the run set off may have taken its tag, or the ability itself, before there was a run to cancel.
+	private void SettleStart()
+	{
+		FollowTriggerTag();
+
+		if (!Handle.IsValid)
+		{
+			CancelAllInstances();
 		}
 	}
 

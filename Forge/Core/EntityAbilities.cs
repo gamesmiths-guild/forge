@@ -873,6 +873,12 @@ public class EntityAbilities(IForgeEntity owner)
 		InhibitAbilityBasedOnPolicy(abilityToInhibit, grantSource.InhibitionPolicy);
 	}
 
+	// An ability whose last grant is gone may still finish what it runs, under RemoveOnEnd.
+	internal bool IsGranted(Ability ability)
+	{
+		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) && sources.Count > 0;
+	}
+
 	internal void BeginChange()
 	{
 		_changeDepth++;
@@ -1190,9 +1196,6 @@ public class EntityAbilities(IForgeEntity owner)
 		try
 		{
 			abilityToRemove.Cleanup();
-
-			// A listener of its last run's end may have started it again.
-			abilityToRemove.CancelAllInstances();
 
 			// Raised before the handle is freed, so handlers can still read what went away.
 			OnAbilityRemoved?.Invoke(abilityToRemove.Handle);
