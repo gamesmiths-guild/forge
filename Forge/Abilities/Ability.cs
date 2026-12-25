@@ -62,9 +62,9 @@ internal sealed class Ability
 	// Whether the owner had the trigger's tag at its last tag change, so that only a tag it gains starts the ability.
 	private bool _hadTriggerTag;
 
-	// Whether the trigger is starting the ability, which can change other tags before it counts as active: those of the
-	// abilities it cancels, for one.
-	private bool _isStartingForTag;
+	// Whether a start is getting its instance. It cancels other abilities first, and a tag they lose must not make the
+	// trigger start the ability a second time.
+	private bool _isCreatingInstance;
 
 	private EventSubscriptionToken? _eventSubscriptionToken;
 
@@ -1158,29 +1158,39 @@ internal sealed class Ability
 
 	private AbilityInstance CreateInstance(IForgeEntity? abilityTarget)
 	{
-		// Cancel conflicting abilities before we start this one. An empty container means this ability conflicts with
-		// nothing, so it must not reach CancelAbilities, where an empty filter would match every ability instead.
-		if (AbilityData.CancelAbilitiesWithTag?.IsEmpty == false)
-		{
-			Owner.Abilities.CancelAbilities(AbilityData.CancelAbilitiesWithTag, null);
-		}
+		_isCreatingInstance = true;
 
-		if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
+		try
 		{
-			if (_persistentInstance?.IsActive == true)
+			// Cancel conflicting abilities before we start this one. An empty container means this ability conflicts
+			// with nothing, so it must not reach CancelAbilities, where an empty filter would match every ability
+			// instead.
+			if (AbilityData.CancelAbilitiesWithTag?.IsEmpty == false)
 			{
-				Validation.Assert(
-					AbilityData.RetriggerInstancedAbility, "Should not reach here due to CanActivate check.");
-
-				_persistentInstance.Cancel();
-				_persistentInstance = null;
+				Owner.Abilities.CancelAbilities(AbilityData.CancelAbilitiesWithTag, null);
 			}
 
-			_persistentInstance ??= new AbilityInstance(this, abilityTarget);
-			return _persistentInstance;
-		}
+			if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
+			{
+				if (_persistentInstance?.IsActive == true)
+				{
+					Validation.Assert(
+						AbilityData.RetriggerInstancedAbility, "Should not reach here due to CanActivate check.");
 
-		return new AbilityInstance(this, abilityTarget);
+					_persistentInstance.Cancel();
+					_persistentInstance = null;
+				}
+
+				_persistentInstance ??= new AbilityInstance(this, abilityTarget);
+				return _persistentInstance;
+			}
+
+			return new AbilityInstance(this, abilityTarget);
+		}
+		finally
+		{
+			_isCreatingInstance = false;
+		}
 	}
 
 	private ModifierEvaluatedData[] EvaluateInstantModifiers(Effect effect, StringKey? specificAttribute = null)
@@ -1288,22 +1298,13 @@ internal sealed class Ability
 			CancelAllInstances();
 		}
 
-		// Checked again, since the cancel may have brought the tag back.
-		if (IsActive || _isStartingForTag || !container.HasTag(triggerTag))
+		// Checked again, since the cancel may have brought the tag back, or been the end a removal waited for.
+		if (IsActive || _isCreatingInstance || !Handle.IsValid || !container.HasTag(triggerTag))
 		{
 			return;
 		}
 
-		_isStartingForTag = true;
-
-		try
-		{
-			TryActivateAbility(null, out _, 0f);
-		}
-		finally
-		{
-			_isStartingForTag = false;
-		}
+		TryActivateAbility(null, out _, 0f);
 
 		// Starting it may have taken the tag away before there was a run to cancel.
 		if (!container.HasTag(triggerTag))
@@ -1322,7 +1323,8 @@ internal sealed class Ability
 		bool hadTriggerTag = _hadTriggerTag;
 		_hadTriggerTag = container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag);
 
-		if (_hadTriggerTag && !hadTriggerTag)
+		// An earlier listener of the same change may have had the ability removed.
+		if (_hadTriggerTag && !hadTriggerTag && Handle.IsValid)
 		{
 			TryActivateAbility(null, out _, 0f);
 		}
