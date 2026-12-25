@@ -120,7 +120,7 @@ Entry → Timer(5s)
             └── OnDeactivate → [play end animation]
 ```
 
-The `Effect` node holds the buff from the moment the parent timer starts, and the cue pulses inside the subgraph. When the 5-second timer expires, the buff is removed, the child tick is disabled and the OnDeactivate path plays the end animation.
+The buff is an infinite effect, so the timer alone decides how long it lasts. The `Effect` node holds it from the moment the parent timer starts, and the cue pulses inside the subgraph. When the 5-second timer expires, the buff is removed, the child tick is disabled and the OnDeactivate path plays the end animation.
 
 ### Branching Within a Subgraph
 
