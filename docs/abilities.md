@@ -900,7 +900,7 @@ var abilityData = new AbilityData(
 
 ### Tag Present Trigger
 
-Stay active while a tag is present. This acts as a toggle. If something blocks the ability, or it ends while the tag is still there, it tries again whenever the entity's tags change:
+Stay active while a tag is present. This acts as a toggle. The ability starts once each time the tag appears. If it ends or is canceled while the tag is still there, it stays off until the tag goes away and appears again. If something blocks it when the tag appears, it tries again whenever the entity's tags change, until it starts:
 
 ```csharp
 var abilityData = new AbilityData(

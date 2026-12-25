@@ -351,6 +351,35 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
+	public void A_restored_ability_trigger_knows_whether_a_run_answered_its_tag()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+
+		AbilityHandle ability = Grant(entity, new AbilityData(
+			"Aura",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationBlockedTags: Tags("item.equipment.weapon.sword")));
+
+		ActiveEffectHandle blocker = Apply(entity, Tagged("Blocker", "item.equipment.weapon.sword"))!;
+		Apply(entity, Tagged("Red", "color.red"));
+		EntitySnapshot blocked = EntitySimulation.CaptureSnapshot(entity);
+
+		entity.EffectsManager.RemoveEffect(blocker);
+		ability.IsActive.Should().BeTrue();
+		ability.Cancel();
+		EntitySnapshot canceled = EntitySimulation.CaptureSnapshot(entity);
+
+		EntitySimulation.RestoreSnapshot(entity, blocked);
+		entity.EffectsManager.RemoveEffect(blocker);
+		ability.IsActive.Should().BeTrue("the restored ability still waits to answer its tag");
+
+		EntitySimulation.RestoreSnapshot(entity, canceled);
+		Apply(entity, Tagged("Blue", "color.blue"));
+		ability.IsActive.Should().BeFalse("the restored ability had answered its tag already");
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
 	public void Handlers_sharing_an_event_run_in_the_order_they_first_subscribed_after_a_restore()
 	{
 		var log = new List<string>();

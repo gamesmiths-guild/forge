@@ -4113,6 +4113,93 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 	[Theory]
 	[Trait("Event", null)]
+	[InlineData(AbilityInstancingPolicy.PerEntity, false)]
+	[InlineData(AbilityInstancingPolicy.PerEntity, true)]
+	[InlineData(AbilityInstancingPolicy.PerExecution, false)]
+	[InlineData(AbilityInstancingPolicy.PerExecution, true)]
+	public void Ability_running_while_its_tag_is_present_stays_canceled_until_the_tag_appears_again(
+		AbilityInstancingPolicy instancingPolicy,
+		bool ownsTag)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			instancingPolicy: instancingPolicy,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationOwnedTags: ownsTag ? TagsOf("item.equipment.weapon.sword") : null);
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+
+		abilityHandle!.Cancel();
+		CreateAndApplyTagEffect(entity, TagsOf("color.blue"));
+		abilityHandle.IsActive.Should().BeFalse();
+
+		entity.EffectsManager.RemoveEffect(red!);
+		CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		abilityHandle.IsActive.Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Event", null)]
+	public void Ability_that_ends_while_its_tag_is_present_runs_once_each_time_the_tag_appears()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		int runs = 0;
+
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++));
+
+		SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		ActiveEffectHandle? red = CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		CreateAndApplyTagEffect(entity, TagsOf("color.blue"));
+		runs.Should().Be(1);
+
+		entity.EffectsManager.RemoveEffect(red!);
+		CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+		runs.Should().Be(2);
+	}
+
+	[Theory]
+	[Trait("Event", null)]
+	[InlineData(AbilityInstancingPolicy.PerEntity)]
+	[InlineData(AbilityInstancingPolicy.PerExecution)]
+	public void Ability_running_while_its_tag_is_present_runs_again_when_the_tag_comes_back_during_a_cancel(
+		AbilityInstancingPolicy instancingPolicy)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		var red = Tag.RequestTag(_tagsManager, "color.red");
+		int runs = 0;
+
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			if (runs == 1 && !tags.HasTag(red))
+			{
+				CreateAndApplyTagEffect(entity, TagsOf("color.red"));
+			}
+		};
+
+		// It holds its own tag, which the cancel takes away.
+		AbilityData abilityData = new(
+			"Triggered Ability",
+			instancingPolicy: instancingPolicy,
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(red),
+			activationOwnedTags: TagsOf("color.red"),
+			behaviorFactory: () => new CountingAbilityBehavior(() => runs++, endsAtOnce: false));
+
+		AbilityHandle? abilityHandle = SetupAbility(entity, abilityData, new ScalableInt(1), out _);
+		abilityHandle!.TryActivate(out _);
+
+		abilityHandle.Cancel();
+		abilityHandle.IsActive.Should().BeTrue();
+		runs.Should().Be(2);
+	}
+
+	[Theory]
+	[Trait("Event", null)]
 	[InlineData(true)]
 	[InlineData(false)]
 	public void Ability_revoked_by_an_earlier_listener_of_its_tag_does_not_start(bool startsOnTagAdded)
