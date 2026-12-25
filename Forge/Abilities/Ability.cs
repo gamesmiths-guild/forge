@@ -111,9 +111,6 @@ internal sealed class Ability
 
 	internal bool IsActive => _activeInstances.Count > 0;
 
-	// Whether a run goes on that isn't already ending.
-	internal bool IsRunning => _activeInstances.Exists(x => !x.IsEnding);
-
 	// When the grant took hold of what the ability's trigger watches.
 	internal long HoldOrder { get; } = HoldSequence.Next();
 
@@ -1493,7 +1490,7 @@ internal sealed class Ability
 			return;
 		}
 
-		if (IsRunning || IsLeftToServer())
+		if (_activeInstances.Exists(x => !x.IsEnding) || IsLeftToServer())
 		{
 			_triggerTagState = TriggerTagState.Answered;
 		}

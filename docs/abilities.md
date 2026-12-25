@@ -441,7 +441,7 @@ entity.Abilities.OnAbilityRemoved += handle =>
 };
 ```
 
-The handle is safe to use as a key: it is created once per ability and stays the same object for that ability's whole life. Inside the removed handler it can still be read, and becomes invalid immediately after.
+The handle is safe to use as a key: it is created once per ability and stays the same object for that ability's whole life. Inside the removed handler it can still be read, and becomes invalid immediately after. The ability is off the entity by then, so granting it again there adds a new one with its own handle.
 
 **Granted vs. changed.** Granting an ability the entity already has adds a [grant source](#grant-sources-and-policies) rather than a second ability, so it raises `OnAbilityChanged` — and only if the [level override policy](#level-override-policy) actually moved the level, or the new source flipped inhibition. A repeat grant that resolves to the same values is silent.
 

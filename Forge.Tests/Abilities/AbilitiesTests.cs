@@ -4272,6 +4272,41 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
 	}
 
+	[Theory]
+	[Trait("Revoke", null)]
+	[InlineData(AbilityDeactivationPolicy.CancelImmediately)]
+	[InlineData(AbilityDeactivationPolicy.RemoveOnEnd)]
+	public void Ability_revoked_as_its_run_ends_is_removed_after_it(AbilityDeactivationPolicy removalPolicy)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("color.blue");
+		var heard = new List<string>();
+
+		AbilityHandle abilityHandle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Ability",
+				activationOwnedTags: owned,
+				behaviorFactory: () => new RunBehavior(1, _ => { }, _ => heard.Add("run ended"))),
+			1,
+			LevelComparison.None,
+			null);
+		abilityHandle.TryActivate(out _);
+
+		entity.Abilities.OnAbilityRemoved += _ => heard.Add("ability removed");
+		entity.Tags.OnTagsChanged += tags =>
+		{
+			if (!tags.HasAny(owned))
+			{
+				entity.Abilities.RevokeAbility(abilityHandle, removalPolicy);
+			}
+		};
+
+		abilityHandle.Cancel();
+		heard.Should().Equal("run ended", "ability removed");
+		abilityHandle.IsValid.Should().BeFalse();
+		entity.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
 	[Fact]
 	[Trait("Event", null)]
 	public void Ability_gets_activated_while_tag_present()
