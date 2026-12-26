@@ -714,7 +714,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < count; i++)
 		{
-			int index = ReplicationCodec.ReadCount(reader);
+			int index = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			int value = ReplicationCodec.ReadInt(reader);
 			bool range = reader.ReadBool();
 			int? min = null;
@@ -1010,7 +1010,7 @@ public sealed class ReplicationClient
 		}
 
 		ulong owner = reader.ReadVarUInt();
-		int attributeCount = ReplicationCodec.ReadCount(reader);
+		int attributeCount = ReplicationCodec.ReadCount(reader, int.MaxValue);
 
 		if (owner > int.MaxValue)
 		{
@@ -1606,7 +1606,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < count; i++)
 		{
-			int state = ReplicationCodec.ReadCount(reader);
+			int state = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			ulong activation = reader.ReadVarUInt();
 			_graphStates.Add(new RunningState(state, activation, ReplicationCodec.ReadCount(reader, int.MaxValue)));
 		}
@@ -1618,7 +1618,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < values; i++)
 		{
-			int index = ReplicationCodec.ReadCount(reader);
+			int index = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			_graphValues.Add(new KeyValuePair<int, Variant128>(index, ReplicationCodec.ReadVariant(reader)));
 		}
 
@@ -1626,7 +1626,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < arrays; i++)
 		{
-			int index = ReplicationCodec.ReadCount(reader);
+			int index = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			var elements = new Variant128[ReplicationCodec.ReadCount(reader)];
 
 			for (int j = 0; j < elements.Length; j++)
@@ -1651,7 +1651,7 @@ public sealed class ReplicationClient
 				throw new MalformedPacketException($"{sequence} is not an event sequence.");
 			}
 
-			int action = ReplicationCodec.ReadCount(reader);
+			int action = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			_graphEvents.Add(new GraphAction((uint)sequence, action, reader.ReadVarUInt()));
 		}
 	}

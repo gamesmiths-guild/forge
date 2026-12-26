@@ -297,6 +297,21 @@ public class GraphReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Graphs")]
+	public void An_array_of_any_length_reaches_a_client()
+	{
+		var rig = new Rig();
+		rig.Assets.Kept = [.. Enumerable.Range(0, 5_000)];
+		Client client = rig.Join();
+		Entity entity = rig.Spawn();
+
+		Activate(entity, rig.Assets.Tally);
+		rig.Step(4);
+
+		client.Assets.Tallied.Should().Equal(rig.Assets.Kept);
+	}
+
+	[Fact]
+	[Trait("Networking", "Graphs")]
 	public void Graphs_reach_a_client_whole_through_loss()
 	{
 		var conditions = new NetworkConditions(0.05, 0.01, 0.1f);
@@ -502,6 +517,9 @@ public class GraphReplicationTests
 		public List<string> Log { get; } = [];
 
 		public List<int> Tallied { get; } = [];
+
+		// What the tally's graph fills its array with.
+		public int[] Kept { get; set; } = [4, 5, 6];
 
 		public int Ticks { get; set; }
 
@@ -718,7 +736,7 @@ public class GraphReplicationTests
 		{
 			var graph = new Graph();
 			var count = new SetVariableNode();
-			var keep = new KeepNode();
+			var keep = new KeepNode(this);
 			var tally = new TallyNode(this);
 
 			graph.AddNode(count);
@@ -914,13 +932,13 @@ public class GraphReplicationTests
 	}
 
 	// A simulation action that fills the graph's array.
-	private sealed class KeepNode : ActionNode
+	private sealed class KeepNode(Assets assets) : ActionNode
 	{
 		protected override void Execute(GraphContext graphContext)
 		{
 			graphContext.GraphVariables.DefineArrayVariable(
 				"kept",
-				[new Variant128(4), new Variant128(5), new Variant128(6)]);
+				[.. assets.Kept.Select(x => new Variant128(x))]);
 		}
 	}
 
