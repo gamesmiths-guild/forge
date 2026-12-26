@@ -1280,8 +1280,7 @@ internal sealed class Ability
 			}
 			catch
 			{
-				instance.Cancel();
-				instance.TakeTags();
+				instance.Abort(hasTags: false);
 				throw;
 			}
 
@@ -1308,7 +1307,7 @@ internal sealed class Ability
 		}
 		catch
 		{
-			instance.Cancel();
+			instance.Abort(hasTags: true);
 			throw;
 		}
 	}

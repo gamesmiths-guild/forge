@@ -74,17 +74,30 @@ internal sealed class AbilityInstance
 		}
 		catch
 		{
-			_isCanceled = true;
+			Abort(takesTags);
 			throw;
 		}
-		finally
-		{
-			IsStarting = false;
 
-			if (_isCanceled)
-			{
-				EndInstance(wasCanceled: true, takesTags);
-			}
+		IsStarting = false;
+
+		if (_isCanceled)
+		{
+			EndInstance(wasCanceled: true, takesTags);
+		}
+	}
+
+	// Ends the instance as its start threw. The caller hears of that, not of what its end throws.
+	internal void Abort(bool hasTags)
+	{
+		IsStarting = false;
+
+		try
+		{
+			EndInstance(wasCanceled: true, hasTags);
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Ability threw on end after its start did: {ex}");
 		}
 	}
 

@@ -4273,6 +4273,47 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 	}
 
 	[Theory]
+	[Trait("Activation", null)]
+	[InlineData("factory")]
+	[InlineData("activated")]
+	[InlineData("tags")]
+	public void What_fails_a_start_reaches_the_caller_over_what_its_end_throws(string failure)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer owned = TagsOf("color.blue");
+
+		AbilityHandle abilityHandle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Ability",
+				activationOwnedTags: owned,
+				behaviorFactory: () =>
+				{
+					ThrowAt("factory");
+					return null!;
+				}),
+			1,
+			LevelComparison.None,
+			null);
+
+		entity.Abilities.OnAbilityActivated += _ => ThrowAt("activated");
+		entity.Tags.OnTagsChanged += _ => ThrowAt("tags");
+		entity.Abilities.OnAbilityEnded += _ => throw new InvalidOperationException("ended");
+
+		Action start = () => abilityHandle.TryActivate(out _);
+		start.Should().Throw<InvalidOperationException>().WithMessage(failure);
+		abilityHandle.IsActive.Should().BeFalse();
+		entity.Tags.AllTags.HasAny(owned).Should().BeFalse();
+
+		void ThrowAt(string step)
+		{
+			if (step == failure)
+			{
+				throw new InvalidOperationException(step);
+			}
+		}
+	}
+
+	[Theory]
 	[Trait("Revoke", null)]
 	[InlineData(AbilityDeactivationPolicy.CancelImmediately)]
 	[InlineData(AbilityDeactivationPolicy.RemoveOnEnd)]
