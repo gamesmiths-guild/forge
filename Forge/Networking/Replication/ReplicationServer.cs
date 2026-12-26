@@ -120,7 +120,7 @@ public sealed class ReplicationServer
 
 	/// <summary>
 	/// Gets or sets who hears about an effect whose data says <see cref="EffectVisibility.Default"/>. Read as an effect
-	/// first goes active.
+	/// first goes active, or as its entity is registered if that comes later.
 	/// </summary>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when set to <see cref="EffectVisibility.Default"/>, which
 	/// would say nothing.</exception>
@@ -222,7 +222,7 @@ public sealed class ReplicationServer
 			throw new ArgumentException($"The registry has no scene {sceneIndex}.", nameof(sceneIndex));
 		}
 
-		entity.EffectsManager.DefaultVisibility = DefaultEffectVisibility;
+		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 		_predictionScope ??= new PredictionScope(
 			x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
 			_session.Clock.TickRate);

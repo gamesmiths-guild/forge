@@ -203,25 +203,8 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	// what the owner doesn't predict. Before its first tick, it's how the owner starts.
 	internal bool FromOutside => Tick >= 0 && !RaisesOwnTick;
 
-	// Who hears of an effect whose data leaves it to the session, for the effects that go active from here on and those
-	// that did before any session said.
-	internal EffectVisibility DefaultVisibility
-	{
-		get;
-
-		set
-		{
-			field = value;
-
-			foreach (ActiveEffect effect in _activeEffects)
-			{
-				if (effect.Visibility == EffectVisibility.Default)
-				{
-					effect.Visibility = value;
-				}
-			}
-		}
-	}
+	// Who hears of an effect whose data leaves it to the session, for the effects that go active from here on.
+	internal EffectVisibility DefaultVisibility { get; set; }
 
 	// On the client that predicts the owner, only what the owner's own ticks apply lands, and what the server applied
 	// from elsewhere arrives through ApplyServerEffect.
@@ -639,6 +622,18 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		finally
 		{
 			_changeDepth--;
+		}
+	}
+
+	// Has a session say who hears of the owner's effects, as it takes the owner in: of the ones on it already too,
+	// whatever an earlier session said.
+	internal void EnterSession(EffectVisibility defaultVisibility)
+	{
+		DefaultVisibility = defaultVisibility;
+
+		foreach (ActiveEffect effect in _activeEffects)
+		{
+			effect.Visibility = VisibilityOf(effect.EffectData);
 		}
 	}
 

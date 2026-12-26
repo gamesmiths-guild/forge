@@ -549,6 +549,26 @@ public class EffectReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Effects")]
+	public void An_effect_an_entity_brings_along_goes_by_the_default_of_the_server_that_registers_it()
+	{
+		var earlier = new Rig();
+		Entity entity = earlier.Spawn();
+		Rig.Apply(entity, earlier.Assets.Blessed);
+		earlier.Step(6);
+		earlier.Server.Disconnect();
+
+		var rig = new Rig(assets: earlier.Assets);
+		Client client = rig.Join();
+		rig.Server.Replication!.DefaultEffectVisibility = EffectVisibility.ServerOnly;
+		entity.NetworkId = rig.Server.Replication.AllocateId();
+		rig.Server.Replication.Register(entity, 0, PeerId.None);
+		rig.Step(6);
+
+		Names(client.Only()).Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Effects")]
 	public void An_effect_the_registry_does_not_list_stays_on_the_server_and_says_so_once()
 	{
 		var rig = new Rig();
@@ -1184,13 +1204,14 @@ public class EffectReplicationTests
 
 		public ConditionedTransport? ServerLink { get; }
 
-		public Assets Assets { get; } = new();
+		public Assets Assets { get; }
 
 		public CuesManager Cues { get; }
 
-		public Rig(NetworkConditions? down = null, int seed = 1)
+		public Rig(NetworkConditions? down = null, int seed = 1, Assets? assets = null)
 		{
 			_seed = seed;
+			Assets = assets ?? new Assets();
 			INetworkTransport transport = Network.Server;
 
 			if (down is NetworkConditions conditions)
