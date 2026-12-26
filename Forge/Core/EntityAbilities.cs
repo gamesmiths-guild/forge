@@ -956,6 +956,14 @@ public class EntityAbilities(IForgeEntity owner)
 		foreach (GrantedAbilitySnapshot granted in snapshot.Abilities)
 		{
 			granted.Ability.RestoreSnapshot(granted.State);
+
+			// Only a run that ended since, which the snapshot left out, kept it from being removed.
+			if (granted.GrantSources.Length == 0 && !granted.Ability.IsActive)
+			{
+				granted.Ability.Drop();
+				continue;
+			}
+
 			_grantOrder.Add(granted.Ability.Handle);
 			_grantedAbilities.Add(granted.Ability.Handle);
 			_grantSources[granted.Ability] = [.. granted.GrantSources];

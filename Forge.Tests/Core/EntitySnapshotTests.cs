@@ -992,6 +992,60 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 		ability.IsActive.Should().BeFalse("the restored entity doesn't have the tag");
 	}
 
+	[Theory]
+	[Trait("Simulation", "Snapshot")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_that_does_not_come_back_leaves_its_tag_unanswered_if_losing_it_ended_it(bool canceled)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+
+		AbilityHandle ability = Grant(entity, new AbilityData(
+			"Coded",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			behaviorFactory: () => new CodedBehavior()));
+
+		ActiveEffectHandle red = Apply(entity, Tagged("Red", "color.red"))!;
+		EntitySnapshot running = EntitySimulation.CaptureSnapshot(entity);
+
+		if (canceled)
+		{
+			ability.Cancel();
+		}
+		else
+		{
+			entity.EffectsManager.RemoveEffect(red);
+		}
+
+		EntitySimulation.RestoreSnapshot(entity, running);
+		ability.IsActive.Should().BeFalse("a restore doesn't bring it back");
+
+		Apply(entity, Tagged("Blue", "color.blue"));
+		ability.IsActive.Should().Be(!canceled);
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
+	public void A_removal_that_waited_for_a_run_that_does_not_come_back_stays_done()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+
+		AbilityHandle ability = Grant(
+			entity,
+			new AbilityData("Coded", behaviorFactory: () => new CodedBehavior()));
+
+		ability.TryActivate(out _).Should().BeTrue();
+		entity.Abilities.RevokeAbility(ability, AbilityDeactivationPolicy.RemoveOnEnd).Should().BeTrue();
+		EntitySnapshot waiting = EntitySimulation.CaptureSnapshot(entity);
+
+		ability.Cancel();
+		ability.IsValid.Should().BeFalse();
+
+		EntitySimulation.RestoreSnapshot(entity, waiting);
+		ability.IsValid.Should().BeFalse("the run it waited for has ended");
+		entity.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
 	public void A_coded_behavior_with_the_snapshot_contract_is_put_back_and_takes_hold_in_order()

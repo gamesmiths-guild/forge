@@ -26,6 +26,10 @@ internal sealed class Ability
 
 		// A run answered the tag, and may have ended since.
 		Answered = 2,
+
+		// The run that answered the tag ended as it went, and a restore brought back the tag alone. The next tag change
+		// has the tag answered anew.
+		AnswerLost = 3,
 	}
 
 	// A run's behavior with the context it was started with, and when it took hold: a coded behavior's run holds as
@@ -414,7 +418,16 @@ internal sealed class Ability
 
 		OnAbilityDeactivated = snapshot.OnAbilityDeactivated;
 		_isAnnounced = IsActive;
-		_triggerTagState = snapshot.TriggerTagState;
+		_triggerTagState = snapshot.TriggerTagState == TriggerTagState.Answered
+			&& Array.Exists(snapshot.UnreachedInstances, HasEndedWithItsTag)
+				? TriggerTagState.AnswerLost
+				: snapshot.TriggerTagState;
+
+		static bool HasEndedWithItsTag(InstanceSnapshot captured)
+		{
+			return captured.TagLink == AbilityInstance.TriggerTagLink.Held
+				&& captured.Instance.TagLink == AbilityInstance.TriggerTagLink.Lost;
+		}
 	}
 
 	// Takes the ability away without raising anything, for a restore to before it was granted.
@@ -1475,7 +1488,7 @@ internal sealed class Ability
 	{
 		if (container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
 		{
-			if (_triggerTagState == TriggerTagState.Absent)
+			if (_triggerTagState is TriggerTagState.Absent or TriggerTagState.AnswerLost)
 			{
 				_triggerTagState = TriggerTagState.Appeared;
 			}
