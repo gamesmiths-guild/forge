@@ -834,6 +834,57 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_spawn_the_server_has_yet_to_confirm_waits_for_its_tag_too()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player spawn = rig.AddDummy();
+		rig.Server.Replication!.Unregister(spawn);
+		rig.Idle(10);
+
+		// The one without a source answers the tag before the spawn grants its own.
+		GrantOnBoth(null, null);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(10);
+		AbilityHandle waits = GrantOnBoth(new Player(rig.Assets, player.CuesManager), spawn);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+
+		rig.Press("dash");
+		rig.Idle(12);
+
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash).Should().BeTrue();
+		started.Should().Equal(dash!, waits);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		// Has both grant it at the same tick, which the owner gets to first.
+		AbilityHandle GrantOnBoth(Player? source, Player? serverSource)
+		{
+			AbilityHandle handle = player.Abilities.GrantAbilityPermanently(
+				rig.Assets.Answer,
+				1,
+				LevelComparison.None,
+				source);
+			long granted = rig.Client.Clock.Tick;
+
+			while (rig.Server.Clock.Tick <= granted)
+			{
+				rig.Idle(1);
+			}
+
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+				rig.ServerAssets.Answer,
+				1,
+				LevelComparison.None,
+				serverSource);
+			return handle;
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_is_taken_in_by_an_ability_the_owner_waits_to_remove()
 	{
 		var rig = new Rig(NetworkConditions.Good);

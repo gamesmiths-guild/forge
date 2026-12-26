@@ -173,16 +173,26 @@ internal sealed class Prediction(
 			&& History.Holds(tick);
 	}
 
-	// Whether the server says the ability waits, one of those the entity had. One without a source here may have one on
-	// the server that this client lacks, which none of the others has.
+	// Whether the server says the ability waits, one of those the entity had. What the server says of a source nothing
+	// here has the id of goes to one granted by a spawn it has yet to confirm, before one without a source, which may
+	// have one there that this client lacks.
 	private static bool Waits(Ability ability, IEnumerable<Ability> abilities, HashSet<WaitingAbility> waiting)
 	{
 		var here = WaitingAbility.Of(ability);
 
-		return waiting.Contains(here)
-			|| (ability.SourceEntity is null
-				&& waiting.Any(x => x.Ability == here.Ability
-					&& !abilities.Any(y => WaitingAbility.Of(y) == x)));
+		if (waiting.Contains(here))
+		{
+			return true;
+		}
+
+		if (here.SourceId != 0)
+		{
+			return false;
+		}
+
+		int unknown = waiting.Count(x => x.Ability == here.Ability && !abilities.Any(y => WaitingAbility.Of(y) == x));
+		int unconfirmed = abilities.Count(x => x.SourceEntity is not null && WaitingAbility.Of(x) == here);
+		return unknown > (ability.SourceEntity is null ? unconfirmed : 0);
 	}
 
 	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);
