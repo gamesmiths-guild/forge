@@ -130,6 +130,33 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_whose_grant_came_and_went_between_sends_is_the_owner_s_too()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player other = rig.AddDummy();
+		rig.Idle(10);
+		ActiveEffectHandle heard = Teach(rig, rig.ServerAssets.Lesson, other);
+		rig.Idle(10);
+		Run(rig, rig.ServerAssets.Poise, other);
+		rig.ServerPlayer.EffectsManager.RemoveEffect(heard);
+		rig.Idle(10);
+		AbilityHandle poise = player.Abilities.GrantedAbilities.Single(x => x?.IsActive == true);
+
+		heard = Teach(rig, rig.ServerAssets.Lesson, other);
+		Run(rig, rig.ServerAssets.Poise, other);
+		rig.ServerPlayer.EffectsManager.RemoveEffect(heard);
+		rig.Idle(8);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(10);
+
+		poise.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+		AssertRunsEnd(rig);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_server_only_run_finishing_without_its_grant_is_the_servers()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -1832,9 +1859,8 @@ public class PredictionTests
 
 	private static void AssertRunsEnd(Rig rig)
 	{
-		rig.Idle(40);
 		long corrections = rig.Mirror.Corrections;
-		rig.Idle(10);
+		rig.Idle(50);
 
 		rig.ServerPlayer.Abilities.GrantedAbilities.Should().NotContain(x => x.IsActive);
 		rig.ClientPlayer!.Abilities.GrantedAbilities.Should().NotContain(x => x.IsActive);
@@ -2027,7 +2053,7 @@ public class PredictionTests
 		// Triggered by event.shove, several at once: waits half a second, with nothing for a client to run.
 		public AbilityData Brace { get; }
 
-		// Waits half a second, as brace does.
+		// Waits half a second, several at once, as brace does.
 		public AbilityData Poise { get; }
 
 		// The same, for the server alone to run.
@@ -2193,7 +2219,10 @@ public class PredictionTests
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.shove")),
 				behaviorFactory: () => new GraphAbilityBehavior(wait));
 
-			Poise = new AbilityData("Poise", behaviorFactory: () => new GraphAbilityBehavior(wait));
+			Poise = new AbilityData(
+				"Poise",
+				instancingPolicy: AbilityInstancingPolicy.PerExecution,
+				behaviorFactory: () => new GraphAbilityBehavior(wait));
 
 			Vigil = new AbilityData(
 				"Vigil",

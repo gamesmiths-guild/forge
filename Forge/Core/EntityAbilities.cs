@@ -928,9 +928,12 @@ public class EntityAbilities(IForgeEntity owner)
 	{
 		List<IAbilityGrantSource> grantSources = _grantSources[ability];
 
-		// The grants of a run from before the entity was registered may be gone: it's how the entity starts on both.
+		// The grants of a run from before the entity was registered may be gone: it's how the entity starts on both. So
+		// may those of one this client takes in, which the server says it has.
 		return TracksPrediction
-			&& (grantSources.Count == 0 ? !run.IsFromOutside : OwnerScope?.OwnerHasAny(grantSources) != false)
+			&& (grantSources.Count == 0
+				? !run.IsFromOutside || ActivatingForServer
+				: OwnerScope?.OwnerHasAny(grantSources) != false)
 			&& ability.IsPredictable();
 	}
 
