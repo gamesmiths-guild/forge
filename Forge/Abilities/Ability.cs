@@ -878,7 +878,7 @@ internal sealed class Ability
 	{
 		foreach (AbilityInstance instance in _activeInstances)
 		{
-			instance.RunsOnOwner = Owner.Abilities.OwnerRuns(this);
+			instance.RunsOnOwner = Owner.Abilities.OwnerRuns(this, instance);
 		}
 	}
 

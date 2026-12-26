@@ -21,10 +21,16 @@ internal sealed class PredictionScope(Func<EffectData, bool> isListed, int tickR
 		return effect.Visibility != EffectVisibility.ServerOnly && isListed(effect.EffectData);
 	}
 
-	// Whether a grant is the owner's too. One of an effect it doesn't hear of is the server's.
+	// Whether a grant is the owner's too. From outside the entity's ticks, one of an effect it doesn't hear of and one
+	// for a single activation are the server's.
 	public bool OwnerHas(IAbilityGrantSource grantSource)
 	{
-		return grantSource is not EffectGrantSource { Effect: { IsFromOutside: true } effect } || HeardByOwner(effect);
+		return grantSource switch
+		{
+			EffectGrantSource { Effect: { IsFromOutside: true } effect } => HeardByOwner(effect),
+			TransientGrantSource { IsFromOutside: true } => false,
+			_ => true,
+		};
 	}
 
 	public bool OwnerHasAny(IReadOnlyList<IAbilityGrantSource> grantSources)

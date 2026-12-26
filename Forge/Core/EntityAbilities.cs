@@ -923,11 +923,14 @@ public class EntityAbilities(IForgeEntity owner)
 		return OwnerScope?.OwnerHasAny(_grantSources[ability]) != false || ability.RunsOnOwner;
 	}
 
-	// Whether the client predicting the entity runs what the ability starts now.
-	internal bool OwnerRuns(Ability ability)
+	// Whether the client predicting the entity has a run of the ability.
+	internal bool OwnerRuns(Ability ability, AbilityInstance run)
 	{
+		List<IAbilityGrantSource> grantSources = _grantSources[ability];
+
+		// The grants of a run from before the entity was registered may be gone: it's how the entity starts on both.
 		return TracksPrediction
-			&& OwnerScope?.OwnerHasAny(_grantSources[ability]) != false
+			&& (grantSources.Count == 0 ? !run.IsFromOutside : OwnerScope?.OwnerHasAny(grantSources) != false)
 			&& ability.IsPredictable();
 	}
 
@@ -1085,7 +1088,7 @@ public class EntityAbilities(IForgeEntity owner)
 		IForgeEntity? sourceEntity,
 		out TransientGrantSource grantSource)
 	{
-		grantSource = new TransientGrantSource();
+		grantSource = new TransientGrantSource(Owner.EffectsManager.FromOutside);
 
 		return GrantAbility(
 			abilityData,

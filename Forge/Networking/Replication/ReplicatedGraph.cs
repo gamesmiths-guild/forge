@@ -75,11 +75,7 @@ internal sealed class ReplicatedGraph
 	// The tick the entity had last advanced through when the run started.
 	public long AfterTick { get; }
 
-	public ReplicatedGraph(
-		uint instance,
-		GraphProcessor processor,
-		AbilityBehaviorContext context,
-		int assetIndex)
+	public ReplicatedGraph(uint instance, GraphProcessor processor, AbilityBehaviorContext context, int assetIndex)
 	{
 		Instance = instance;
 		Processor = processor;

@@ -61,7 +61,7 @@ internal sealed class AbilityInstance
 		Handle = new AbilityInstanceHandle(this);
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
 		AfterTick = ability.Owner.EffectsManager.AdvancedTick;
-		RunsOnOwner = ability.Owner.Abilities.OwnerRuns(ability);
+		RunsOnOwner = ability.Owner.Abilities.OwnerRuns(ability, this);
 	}
 
 	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given, and so does a

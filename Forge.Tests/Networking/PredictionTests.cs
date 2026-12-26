@@ -100,6 +100,7 @@ public class PredictionTests
 		rig.Idle(10);
 
 		rig.Mirror.Corrections.Should().Be(corrections, "only taking the effect in may need one");
+		AssertRunsEnd(rig);
 	}
 
 	[Fact]
@@ -124,6 +125,7 @@ public class PredictionTests
 
 		poise.IsActive.Should().BeTrue();
 		rig.Mirror.Corrections.Should().Be(corrections);
+		AssertRunsEnd(rig);
 	}
 
 	[Fact]
@@ -145,6 +147,33 @@ public class PredictionTests
 		rig.Idle(10);
 
 		rig.Mirror.Corrections.Should().Be(corrections);
+		AssertRunsEnd(rig);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_of_an_ability_activated_once_before_registering_is_the_owner_s_too()
+	{
+		var rig = new Rig(NetworkConditions.Good) { PoisesBeforeRegistering = true };
+
+		rig.JoinWithPlayer();
+
+		rig.Mirror.Corrections.Should().Be(0);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_of_an_ability_the_server_activates_once_is_the_servers()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+
+		ActivateOnce(rig.ServerPlayer, rig.ServerAssets.Poise);
+		rig.Idle(20);
+
+		rig.ServerPlayer.Abilities.GrantedAbilities.Should().Contain(x => x.IsActive);
+		rig.Mirror.Corrections.Should().Be(0);
+		AssertRunsEnd(rig);
 	}
 
 	[Fact]
@@ -1782,6 +1811,23 @@ public class PredictionTests
 		handle!.TryActivate(out _).Should().BeTrue();
 	}
 
+	private static void ActivateOnce(Player player, AbilityData ability)
+	{
+		player.Abilities.TryGrantAbilityAndActivateOnce(ability, 1, LevelComparison.None, out _, out _)
+			.Should().BeTrue();
+	}
+
+	private static void AssertRunsEnd(Rig rig)
+	{
+		rig.Idle(40);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(10);
+
+		rig.ServerPlayer.Abilities.GrantedAbilities.Should().NotContain(x => x.IsActive);
+		rig.ClientPlayer!.Abilities.GrantedAbilities.Should().NotContain(x => x.IsActive);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
 	// An effect that grants abilities, which finish what they run after it ends.
 	private static EffectData LessonIn(EffectVisibility visibility, params AbilityData[] abilities)
 	{
@@ -2700,6 +2746,9 @@ public class PredictionTests
 		// Whether the players' setup activates Sparks.
 		public bool SparksAtSetup { get; init; }
 
+		// Whether the players are made with a run of Poise, activated once.
+		public bool PoisesBeforeRegistering { get; init; }
+
 		// Where the client was told to make its player.
 		public BodyState? SpawnedAt { get; private set; }
 
@@ -2772,6 +2821,7 @@ public class PredictionTests
 				Random = Seeded(id),
 			};
 
+			PoiseOnce(ServerPlayer, ServerAssets);
 			Server.Replication.Register(ServerPlayer, 0, Server.Peers[0].Id);
 			SparkAtSetup(ServerPlayer, ServerAssets);
 			ServerPlayer.Mover.Push(movedBeforeSent);
@@ -2933,6 +2983,7 @@ public class PredictionTests
 			};
 			if (owner == Client.LocalPeer)
 			{
+				PoiseOnce(player, Assets);
 				ClientPlayer = player;
 			}
 
@@ -2954,6 +3005,14 @@ public class PredictionTests
 			var random = new DeterministicRandom(id.Value);
 			random.BeginTick(0);
 			return random;
+		}
+
+		private void PoiseOnce(Player player, Assets assets)
+		{
+			if (PoisesBeforeRegistering)
+			{
+				ActivateOnce(player, assets.Poise);
+			}
 		}
 
 		private void SparkAtSetup(Player player, Assets assets)
