@@ -111,8 +111,8 @@ internal sealed class Prediction(
 			if (granted.Ability.FollowsTag
 				&& granted.Ability.IsPredictable()
 				&& granted.State.TriggerTagState != Ability.TriggerTagState.Absent
-				&& (granted.State.TriggerTagState == Ability.TriggerTagState.Appeared)
-					!= Waits(granted.Ability, abilities, waiting))
+				&& Waits(granted.Ability, abilities, waiting) is bool waits
+				&& waits != (granted.State.TriggerTagState == Ability.TriggerTagState.Appeared))
 			{
 				return false;
 			}
@@ -156,9 +156,10 @@ internal sealed class Prediction(
 
 		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
-			if (handle.Ability is { FollowsTag: true } ability)
+			if (handle.Ability is { FollowsTag: true } ability
+				&& (waiting is null ? false : Waits(ability, abilities, waiting)) is bool waits)
 			{
-				ability.TakeServerTriggerTag(waits: waiting is not null && Waits(ability, abilities, waiting));
+				ability.TakeServerTriggerTag(waits);
 			}
 		}
 	}
@@ -173,10 +174,10 @@ internal sealed class Prediction(
 			&& History.Holds(tick);
 	}
 
-	// Whether the server says the ability waits, one of those the entity had. What the server says of a source nothing
-	// here has the id of goes to one granted by a spawn it has yet to confirm, before one without a source, which may
-	// have one there that this client lacks.
-	private static bool Waits(Ability ability, IEnumerable<Ability> abilities, HashSet<WaitingAbility> waiting)
+	// Whether the server says the ability waits, one of those the entity had. Null where there's no telling: it has no
+	// source's id to go by, as from a spawn the server has yet to confirm, and what the server says of an id nothing
+	// here has may be about it.
+	private static bool? Waits(Ability ability, IEnumerable<Ability> abilities, HashSet<WaitingAbility> waiting)
 	{
 		var here = WaitingAbility.Of(ability);
 
@@ -185,14 +186,10 @@ internal sealed class Prediction(
 			return true;
 		}
 
-		if (here.SourceId != 0)
-		{
-			return false;
-		}
-
-		int unknown = waiting.Count(x => x.Ability == here.Ability && !abilities.Any(y => WaitingAbility.Of(y) == x));
-		int unconfirmed = abilities.Count(x => x.SourceEntity is not null && WaitingAbility.Of(x) == here);
-		return unknown > (ability.SourceEntity is null ? unconfirmed : 0);
+		return here.SourceId == 0
+			&& waiting.Any(x => x.Ability == here.Ability && !abilities.Any(y => WaitingAbility.Of(y) == x))
+				? null
+				: false;
 	}
 
 	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);

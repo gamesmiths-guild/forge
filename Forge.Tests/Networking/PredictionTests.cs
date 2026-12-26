@@ -832,18 +832,24 @@ public class PredictionTests
 		handle.IsValid.Should().BeFalse();
 	}
 
-	[Fact]
+	[Theory]
 	[Trait("Networking", "Prediction")]
-	public void An_ability_from_a_spawn_the_server_has_yet_to_confirm_waits_for_its_tag_too()
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_ability_from_a_spawn_the_server_has_yet_to_confirm_waits_for_its_tag_too(bool afterAnotherSpawn)
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		Player player = rig.JoinWithPlayer();
 		Player spawn = rig.AddDummy();
+		Player another = rig.AddDummy();
 		rig.Server.Replication!.Unregister(spawn);
+		rig.Server.Replication.Unregister(another);
 		rig.Idle(10);
 
-		// The one without a source answers the tag before the spawn grants its own.
-		GrantOnBoth(null, null);
+		// The one without a source, or from another such spawn, answers the tag before the spawn grants its own.
+		GrantOnBoth(
+			afterAnotherSpawn ? new Player(rig.Assets, player.CuesManager) : null,
+			afterAnotherSpawn ? another : null);
 		Apply(rig, rig.ServerAssets.Shout);
 		rig.Idle(10);
 		AbilityHandle waits = GrantOnBoth(new Player(rig.Assets, player.CuesManager), spawn);
