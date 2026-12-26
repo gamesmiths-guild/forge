@@ -70,12 +70,6 @@ internal sealed class Ability
 
 	private TriggerTagState _triggerTagState;
 
-	// Whether the trigger's tag went since the runs were last checked against it. It may be back already.
-	private bool _lostTriggerTag;
-
-	// How often the trigger's tag went, for a start to tell whether it did meanwhile.
-	private int _triggerTagLosses;
-
 	// How many runs are starting and can't be canceled yet, one inside another. What their tag does meanwhile is
 	// settled once they can.
 	private int _startsPending;
@@ -116,6 +110,8 @@ internal sealed class Ability
 
 	internal bool IsChanging =>
 		_updating || _behaviors.Values.Any(x => x.Behavior is INodeHoldingBehavior { IsChanging: true });
+
+	private bool FollowsTag => AbilityData.AbilityTriggerData is { TriggerSource: AbilityTriggerSource.TagPresent };
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Ability"/> class.
@@ -264,27 +260,11 @@ internal sealed class Ability
 		last.End();
 	}
 
-	// A listener that throws does not keep the other instances from being canceled, and the first exception is rethrown
-	// after.
 	internal void CancelAllInstances()
 	{
-		ExceptionDispatchInfo? failure = null;
-
 		// Copy to avoid modification during iteration. OnInstanceEnded raises the ability-ended notification (with
 		// the canceled flag) when the last instance ends.
-		foreach (AbilityInstance instance in _activeInstances.ToArray())
-		{
-			try
-			{
-				instance.Cancel();
-			}
-			catch (Exception exception)
-			{
-				failure ??= ExceptionDispatchInfo.Capture(exception);
-			}
-		}
-
-		failure?.Throw();
+		CancelInstances([.. _activeInstances]);
 	}
 
 	internal void Cleanup()
@@ -335,7 +315,8 @@ internal sealed class Ability
 			_activeCooldownHandles is null ? [] : [.. _activeCooldownHandles],
 			[.. behaviors],
 			OnAbilityDeactivated,
-			_triggerTagState);
+			_triggerTagState,
+			[.. instances.FindAll(x => x.HasLostTag)]);
 	}
 
 	// Puts the ability back into this same object without raising anything. An instance started since the snapshot is
@@ -384,7 +365,7 @@ internal sealed class Ability
 
 		foreach (AbilityInstance instance in snapshot.ActiveInstances)
 		{
-			instance.Restore();
+			instance.Restore(Array.IndexOf(snapshot.LostTagInstances, instance) >= 0);
 			_activeInstances.Add(instance);
 		}
 
@@ -414,7 +395,6 @@ internal sealed class Ability
 		OnAbilityDeactivated = snapshot.OnAbilityDeactivated;
 		_isAnnounced = IsActive;
 		_triggerTagState = snapshot.TriggerTagState;
-		_lostTriggerTag = false;
 	}
 
 	// Takes the ability away without raising anything, for a restore to before it was granted.
@@ -962,6 +942,27 @@ internal sealed class Ability
 		return false;
 	}
 
+	// A listener that throws does not keep the other instances from being canceled, and the first exception is rethrown
+	// after.
+	private static void CancelInstances(List<AbilityInstance> instances)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (AbilityInstance instance in instances)
+		{
+			try
+			{
+				instance.Cancel();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		failure?.Throw();
+	}
+
 	private static bool FailsRequiredTags(TagContainer? required, TagContainer? present)
 	{
 		return required is not null && (present?.HasAll(required) != true);
@@ -1201,7 +1202,7 @@ internal sealed class Ability
 		out AbilityActivationFailures failureFlags)
 	{
 		int startsPending = _startsPending++;
-		int triggerTagLosses = _triggerTagLosses;
+		bool hadTag = _triggerTagState != TriggerTagState.Absent;
 		AbilityInstance instance;
 
 		try
@@ -1233,6 +1234,16 @@ internal sealed class Ability
 
 			_activeInstances.Add(instance);
 
+			if (FollowsTag)
+			{
+				instance.HasLostTag = hadTag && _triggerTagState == TriggerTagState.Absent;
+
+				if (_triggerTagState == TriggerTagState.Appeared)
+				{
+					_triggerTagState = TriggerTagState.Answered;
+				}
+			}
+
 			try
 			{
 				NotifyActivated();
@@ -1251,18 +1262,9 @@ internal sealed class Ability
 			_startsPending = startsPending;
 		}
 
-		if (AbilityData.AbilityTriggerData is { TriggerSource: AbilityTriggerSource.TagPresent })
+		if (instance.HasLostTag)
 		{
-			// The run answers its tag if that's there, even one that went and came back.
-			if (_triggerTagState == TriggerTagState.Appeared)
-			{
-				_triggerTagState = TriggerTagState.Answered;
-			}
-
-			if (_triggerTagLosses != triggerTagLosses && _triggerTagState == TriggerTagState.Absent)
-			{
-				instance.Cancel();
-			}
+			instance.Cancel();
 		}
 
 		return instance;
@@ -1462,10 +1464,20 @@ internal sealed class Ability
 
 		_triggerTagState = isAbsent ? TriggerTagState.Absent : TriggerTagState.Appeared;
 
-		if (isAbsent)
+		if (!FollowsTag)
 		{
-			_lostTriggerTag = true;
-			_triggerTagLosses++;
+			return;
+		}
+
+		foreach (AbilityInstance instance in _activeInstances)
+		{
+			// One that's starting goes on if its tag is back by the time it has started.
+			instance.HasLostTag = isAbsent || (instance.HasLostTag && !instance.IsStarting);
+
+			if (!isAbsent && !instance.HasLostTag && !instance.IsEnding)
+			{
+				_triggerTagState = TriggerTagState.Answered;
+			}
 		}
 	}
 
@@ -1478,7 +1490,7 @@ internal sealed class Ability
 	// time it appears one run answers it.
 	private void FollowTriggerTag()
 	{
-		if (AbilityData.AbilityTriggerData is not { TriggerSource: AbilityTriggerSource.TagPresent })
+		if (!FollowsTag)
 		{
 			return;
 		}
@@ -1490,7 +1502,7 @@ internal sealed class Ability
 			return;
 		}
 
-		if (_activeInstances.Exists(x => !x.IsEnding) || IsLeftToServer())
+		if (IsLeftToServer())
 		{
 			_triggerTagState = TriggerTagState.Answered;
 		}
@@ -1504,8 +1516,8 @@ internal sealed class Ability
 	// here can refuse it.
 	private void EndRunsOfLostTag()
 	{
-		if (!_lostTriggerTag
-			|| AbilityData.AbilityTriggerData!.Value.TriggerSource != AbilityTriggerSource.TagPresent)
+		// One that's starting is settled once it has its tags.
+		if (!_activeInstances.Exists(x => x.HasLostTag && !x.IsStarting))
 		{
 			return;
 		}
@@ -1514,16 +1526,7 @@ internal sealed class Ability
 
 		try
 		{
-			foreach (AbilityInstance instance in _activeInstances.ToArray())
-			{
-				// One that's starting is settled once it has its tags.
-				if (!instance.IsStarting)
-				{
-					instance.Cancel();
-				}
-			}
-
-			_lostTriggerTag = false;
+			CancelInstances(_activeInstances.FindAll(x => x.HasLostTag && !x.IsStarting));
 		}
 		finally
 		{
@@ -1567,6 +1570,7 @@ internal sealed class Ability
 	/// <param name="Behaviors">Each running instance's behavior and its captured run.</param>
 	/// <param name="OnAbilityDeactivated">Who waits for the ability to end, such as a pending removal.</param>
 	/// <param name="TriggerTagState">Where the trigger stood with its tag.</param>
+	/// <param name="LostTagInstances">The running instances that were about to end for their tag.</param>
 	internal sealed record Snapshot(
 		int Level,
 		bool IsInhibited,
@@ -1576,5 +1580,6 @@ internal sealed class Ability
 		ActiveEffectHandle?[] CooldownHandles,
 		BehaviorSnapshot[] Behaviors,
 		Action<Ability>? OnAbilityDeactivated,
-		TriggerTagState TriggerTagState);
+		TriggerTagState TriggerTagState,
+		AbilityInstance[] LostTagInstances);
 }

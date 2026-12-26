@@ -140,6 +140,7 @@ public sealed class EntitySnapshot
 			writer.Write("Grants", ability.GrantSources.Length);
 			writer.Write("Trigger tag", (int)ability.State.TriggerTagState);
 			writer.Write("Instances", ability.State.ActiveInstances.Length);
+			writer.Write("Instances that lost their tag", ability.State.LostTagInstances.Length);
 			WriteGraphs(writer, ability, predicted: false);
 			writer.Close();
 		}

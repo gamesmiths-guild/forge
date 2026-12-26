@@ -25,6 +25,9 @@ internal sealed class AbilityInstance
 	// Whether the instance is giving its tags back or was canceled as it started, still active.
 	internal bool IsEnding => _isEnding || _isCanceled;
 
+	// Whether the trigger's tag went since the instance runs, which ends it. It may be back already.
+	internal bool HasLostTag { get; set; }
+
 	internal IForgeEntity? Target { get; }
 
 	internal AbilityInstanceHandle Handle { get; }
@@ -91,9 +94,10 @@ internal sealed class AbilityInstance
 	}
 
 	// An entity restore brings the instance back running. The tags it owns come back with the entity's tags.
-	internal void Restore()
+	internal void Restore(bool hasLostTag)
 	{
 		IsActive = true;
+		HasLostTag = hasLostTag;
 		Handle.Restore(this);
 	}
 

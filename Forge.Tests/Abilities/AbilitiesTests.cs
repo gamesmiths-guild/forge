@@ -4309,6 +4309,91 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 	[Fact]
 	[Trait("Event", null)]
+	public void Tag_that_comes_back_as_a_canceled_start_ends_starts_another_run()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer tag = TagsOf("color.red");
+		int runs = 0;
+		bool cancels = true;
+		bool tagReturns = true;
+
+		ActiveEffectHandle? tagEffect = CreateAndApplyTagEffect(entity, tag);
+		AbilityHandle abilityHandle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Ability",
+				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+				behaviorFactory: () => new RunBehavior(++runs, _ => { }, _ => { })),
+			1,
+			LevelComparison.None,
+			null);
+
+		entity.Abilities.OnAbilityActivated += x =>
+		{
+			if (cancels)
+			{
+				cancels = false;
+				x.Cancel();
+			}
+		};
+		entity.Abilities.OnAbilityEnded += _ =>
+		{
+			if (tagReturns)
+			{
+				tagReturns = false;
+				entity.EffectsManager.RemoveEffect(tagEffect!);
+				CreateAndApplyTagEffect(entity, tag);
+			}
+		};
+
+		abilityHandle.TryActivate(out _);
+		runs.Should().Be(1);
+		abilityHandle.IsActive.Should().BeTrue();
+	}
+
+	[Theory]
+	[Trait("Event", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Run_whose_tag_went_as_a_listener_threw_ends_at_the_next_tag_change(bool restores)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer tag = TagsOf("color.red");
+		bool throws = false;
+
+		entity.Tags.OnTagsChanged += _ =>
+		{
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("listener");
+			}
+		};
+
+		AbilityHandle abilityHandle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Ability",
+				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red"))),
+			1,
+			LevelComparison.None,
+			null);
+		ActiveEffectHandle? tagEffect = CreateAndApplyTagEffect(entity, tag);
+		abilityHandle.IsActive.Should().BeTrue();
+
+		throws = true;
+		Action remove = () => entity.EffectsManager.RemoveEffect(tagEffect!);
+		remove.Should().Throw<InvalidOperationException>().WithMessage("listener");
+
+		if (restores)
+		{
+			EntitySimulation.RestoreSnapshot(entity, EntitySimulation.CaptureSnapshot(entity));
+		}
+
+		CreateAndApplyTagEffect(entity, TagsOf("color.dark.blue"));
+		abilityHandle.IsActive.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Event", null)]
 	public void Ability_gets_activated_while_tag_present()
 	{
 		TestEntity entity = new(_tagsManager, _cuesManager);
