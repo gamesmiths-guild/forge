@@ -404,6 +404,11 @@ public sealed class EntitySnapshot
 
 		foreach (GrantedAbilitySnapshot ability in Abilities.Abilities)
 		{
+			if (!scope.OwnerHas(ability.GrantSources))
+			{
+				continue;
+			}
+
 			writer.Open(ability.Ability.AbilityData.Name);
 			writer.Write("Level", ability.State.Level);
 			writer.Write("Inhibited", ability.State.IsInhibited ? 1 : 0);

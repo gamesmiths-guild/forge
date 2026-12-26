@@ -173,7 +173,7 @@ public sealed class ReplicatedEntity
 	internal ulong? PredictionChecksum { get; set; }
 
 	// What the prediction checksum covers for the entity's owner, made once and kept for every send.
-	internal PredictionScope? PredictionScope { get; set; }
+	internal PredictionScope PredictionScope { get; }
 
 	internal long BodyStamp { get; private set; } = -1;
 
@@ -184,9 +184,11 @@ public sealed class ReplicatedEntity
 		TagsManager tagsManager,
 		SimulationClock clock,
 		BodyState? spawnBody,
-		SpawnKey? spawnKey)
+		SpawnKey? spawnKey,
+		PredictionScope predictionScope)
 	{
 		_clock = clock;
+		PredictionScope = predictionScope;
 		Entity = entity;
 		Id = entity.NetworkId;
 		SceneIndex = sceneIndex;
@@ -382,7 +384,8 @@ public sealed class ReplicatedEntity
 				behavior.Processor.GraphContext.ActivationContext as AbilityBehaviorContext ?? binding.Context;
 
 			// A graph clients run nothing of still goes to an owner that takes its run in.
-			if (behavior.Processor.Graph.NetworkTable.RunsOnClients || ReplicatedGraph.IsTakenInByOwner(context))
+			if (behavior.Processor.Graph.NetworkTable.RunsOnClients
+				|| (context.InstanceHandle.AbilityInstance?.IsFromOutside == true && OwnerPredicts(context)))
 			{
 				GraphFor(behavior.Processor, context, server, tick).Capture(tick);
 			}
@@ -412,7 +415,7 @@ public sealed class ReplicatedEntity
 		}
 
 		graph?.Remove(tick);
-		graph = server.DescribeGraph(NextGraphInstance++, processor, context);
+		graph = server.DescribeGraph(NextGraphInstance++, processor, context, OwnerPredicts(context));
 		_graphsByProcessor[processor] = graph;
 		Graphs.Add(graph);
 		return graph;
@@ -453,13 +456,23 @@ public sealed class ReplicatedEntity
 		BlockedChanges.Note(_scratch, after);
 	}
 
+	// Whether the entity's owner runs what the run's ability does itself.
+	private bool OwnerPredicts(AbilityBehaviorContext context)
+	{
+		return Entity.Abilities.TracksPrediction
+			&& context.AbilityHandle.Ability is Ability ability
+			&& ability.IsPredictable()
+			&& PredictionScope.OwnerHas(Entity.Abilities.GrantSourcesOf(ability));
+	}
+
 	private void NoteWaitingChange(long after)
 	{
 		_waiting.Clear();
 
 		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
-			if (handle.Ability is { WaitsForTag: true } ability)
+			if (handle.Ability is { WaitsForTag: true } ability
+				&& PredictionScope.OwnerHas(Entity.Abilities.GrantSourcesOf(ability)))
 			{
 				_waiting.Add(WaitingAbility.Of(ability));
 			}

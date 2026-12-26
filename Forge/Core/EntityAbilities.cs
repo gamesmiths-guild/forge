@@ -460,6 +460,7 @@ public class EntityAbilities(IForgeEntity owner)
 			int previousLevel = existingAbility.Level;
 
 			_grantSources[existingAbility].Add(new PermanentGrantSource());
+			NotifyTriggerWaitChanged();
 
 			// If the ability was fully inhibited, this permanent grant should re-enable it.
 			existingAbility.IsInhibited = false;
@@ -482,8 +483,8 @@ public class EntityAbilities(IForgeEntity owner)
 		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
 		_grantedAbilities.Add(newAbility.Handle);
 		GrantOrder.Add(newAbility.Handle);
-		NotifyTriggerWaitChanged();
 		_grantSources[newAbility] = [new PermanentGrantSource()];
+		NotifyTriggerWaitChanged();
 
 		OnAbilityGranted?.Invoke(newAbility.Handle);
 
@@ -820,6 +821,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 			// Ability already granted, just add the new source to the mapping.
 			_grantSources[existingAbility].Add(grantSource);
+			NotifyTriggerWaitChanged();
 
 			// If the ability was fully inhibited, this new grant may need to re-enable it.
 			existingAbility.IsInhibited = CheckIsInhibited(existingAbility);
@@ -842,8 +844,8 @@ public class EntityAbilities(IForgeEntity owner)
 		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
 		_grantedAbilities.Add(newAbility.Handle);
 		GrantOrder.Add(newAbility.Handle);
-		NotifyTriggerWaitChanged();
 		_grantSources[newAbility] = [grantSource];
+		NotifyTriggerWaitChanged();
 
 		// Set before announcing the grant, so the handle already reports its settled inhibition state and an inhibited
 		// grant never reads as a change to an ability nobody has been told about yet.
@@ -896,6 +898,11 @@ public class EntityAbilities(IForgeEntity owner)
 	internal bool IsGranted(Ability ability)
 	{
 		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) && sources.Count > 0;
+	}
+
+	internal IReadOnlyList<IAbilityGrantSource> GrantSourcesOf(Ability ability)
+	{
+		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) ? sources : [];
 	}
 
 	internal void BeginChange()
@@ -1131,6 +1138,7 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 
 		grantSources.Remove(grantSource);
+		NotifyTriggerWaitChanged();
 
 		if (grantSources.Count > 0)
 		{

@@ -75,6 +75,7 @@ public sealed class ReplicationServer
 	private readonly CueObserver _cueObserver;
 	private readonly GraphObserver _graphObserver;
 	private readonly ShotObserver _shotObserver;
+	private PredictionScope? _predictionScope;
 	private uint _nextId = 1;
 
 	/// <summary>
@@ -220,7 +221,8 @@ public sealed class ReplicationServer
 			_session.TagsManager,
 			_session.Clock,
 			BodySource(entity),
-			spawnKey);
+			spawnKey,
+			_predictionScope ??= new PredictionScope(HeardByOwner, _session.Clock.TickRate));
 		_entities[entity.NetworkId] = replicated;
 		_byEntity[entity] = replicated;
 		_entityList.Add(replicated);
@@ -386,7 +388,6 @@ public sealed class ReplicationServer
 			// A coded behavior or a state hook that can't be captured costs its entity this send's check alone.
 			try
 			{
-				entity.PredictionScope ??= new PredictionScope(entity.HeardByOwner, _session.Clock.TickRate);
 				entity.PredictionChecksum = EntitySimulation.PredictionChecksum(
 					EntitySimulation.CaptureSnapshot(entity.Entity),
 					entity.PredictionScope);
@@ -428,9 +429,7 @@ public sealed class ReplicationServer
 	internal ReplicatedEffect DescribeEffect(uint instance, ActiveEffect activeEffect)
 	{
 		EffectData data = activeEffect.EffectData;
-		EffectVisibility visibility = data.Visibility == EffectVisibility.Default
-			? DefaultEffectVisibility
-			: data.Visibility;
+		EffectVisibility visibility = VisibilityOf(data);
 		int assetIndex = -1;
 
 		if (visibility != EffectVisibility.ServerOnly)
@@ -457,7 +456,11 @@ public sealed class ReplicationServer
 	}
 
 	// What a graph run seen for the first time is on the wire: the ability it runs for and that activation's context.
-	internal ReplicatedGraph DescribeGraph(uint instance, GraphProcessor processor, AbilityBehaviorContext context)
+	internal ReplicatedGraph DescribeGraph(
+		uint instance,
+		GraphProcessor processor,
+		AbilityBehaviorContext context,
+		bool ownerPredicts)
 	{
 		int assetIndex = -1;
 
@@ -471,7 +474,7 @@ public sealed class ReplicationServer
 			}
 		}
 
-		return new ReplicatedGraph(instance, processor, context, assetIndex);
+		return new ReplicatedGraph(instance, processor, context, assetIndex, ownerPredicts);
 	}
 
 	// The session is over: the entities live on, and their cues, graphs and effects are no longer anything to this
@@ -1183,6 +1186,18 @@ public sealed class ReplicationServer
 				_entry.WriteVarUInt(ability.SourceId);
 			}
 		}
+	}
+
+	// Whether an entity's owner hears of an effect on it, as its client decides it too.
+	private bool HeardByOwner(ActiveEffect activeEffect)
+	{
+		return VisibilityOf(activeEffect.EffectData) != EffectVisibility.ServerOnly
+			&& _session.Registry.IndexOfAsset(AssetKind.Effect, activeEffect.EffectData) >= 0;
+	}
+
+	private EffectVisibility VisibilityOf(EffectData data)
+	{
+		return data.Visibility == EffectVisibility.Default ? DefaultEffectVisibility : data.Visibility;
 	}
 
 	private bool WriteHasChanges<T>(EntityView view, OwnerChanges<T> changes)

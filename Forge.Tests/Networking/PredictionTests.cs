@@ -688,6 +688,21 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void The_owner_hears_nothing_of_an_ability_a_server_only_effect_grants()
+	{
+		(long Bytes, long Corrections) waiting = GrantHidden(assets => new AbilityData(
+			"Hidden",
+			abilityTags: new TagContainer(assets.Tags, [assets.Tag("ability.answer")]),
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(assets.Tag("state.called"))));
+		(long Bytes, long Corrections) idle = GrantHidden(_ => new AbilityData("Hidden"));
+
+		idle.Corrections.Should().BeLessThanOrEqualTo(1, "only taking the effects in may need one");
+		waiting.Should().Be(idle);
+		GrantHidden(assets => assets.Brace, runs: true).Should().Be(idle);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_ability_granted_by_an_entity_the_owner_does_not_have_waits_for_its_tag_too()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -1634,6 +1649,50 @@ public class PredictionTests
 	}
 
 	// Counts the runs of the answer from here on.
+	// The bytes sent and the corrections of a while in which a server-only effect has granted an ability.
+	private static (long Bytes, long Corrections) GrantHidden(Func<Assets, AbilityData> ability, bool runs = false)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player other = rig.AddDummy();
+		rig.Idle(10);
+		var gift = new EffectData(
+			"Gift",
+			new DurationData(DurationType.Infinite),
+			effectComponents:
+			[
+				new GrantAbilityEffectComponent(
+				[
+					new GrantAbilityConfig(
+						ability(rig.ServerAssets),
+						new ScalableInt(1),
+						AbilityDeactivationPolicy.CancelImmediately,
+						AbilityDeactivationPolicy.CancelImmediately,
+						false,
+						false,
+						LevelComparison.None),
+				]),
+			],
+			visibility: EffectVisibility.ServerOnly);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(gift, new EffectOwnership(other, other)));
+		long bytes = rig.Server.Replication!.BytesSent;
+		long corrections = rig.Mirror.Corrections;
+
+		Apply(rig, rig.ServerAssets.Hush);
+		Apply(rig, rig.ServerAssets.Shout);
+
+		if (runs)
+		{
+			rig.ServerPlayer.Abilities
+				.TryGetAbility(ability(rig.ServerAssets), out AbilityHandle? hidden, other).Should().BeTrue();
+			hidden!.TryActivate(out _).Should().BeTrue();
+		}
+
+		rig.Idle(20);
+
+		return (rig.Server.Replication.BytesSent - bytes, rig.Mirror.Corrections - corrections);
+	}
+
 	private static Func<int> CountAnswers(Player player, Assets assets)
 	{
 		int runs = 0;

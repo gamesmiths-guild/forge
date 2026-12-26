@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Effects;
 
 namespace Gamesmiths.Forge.Core;
@@ -18,6 +19,15 @@ internal sealed class PredictionScope(Func<ActiveEffect, bool> heardByOwner, int
 	public bool HeardByOwner(ActiveEffect effect)
 	{
 		return heardByOwner(effect);
+	}
+
+	// Whether the owner has an ability with these grants. One that only effects it doesn't hear of grant is the
+	// server's.
+	public bool OwnerHas(IReadOnlyList<IAbilityGrantSource> grantSources)
+	{
+		return grantSources.Count == 0 || grantSources.Any(
+			x => x is not EffectGrantSource { EffectHandle.ActiveEffect: { IsFromOutside: true } effect }
+				|| HeardByOwner(effect));
 	}
 
 	public long Ticks(double seconds)
