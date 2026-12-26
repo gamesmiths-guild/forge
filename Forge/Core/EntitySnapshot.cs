@@ -2,6 +2,7 @@
 
 using System.Numerics;
 using System.Runtime.ExceptionServices;
+using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Shots;
@@ -137,7 +138,17 @@ public sealed class EntitySnapshot
 			writer.Write("Ability", ability.Ability.AbilityData.Name);
 			writer.Write("Level", ability.State.Level);
 			writer.Write("Inhibited", ability.State.IsInhibited ? 1 : 0);
+			writer.Write("Grants", ability.GrantSources.Length);
+			writer.Write("Trigger tag", (int)TriggerTag(ability.State));
 			writer.Write("Instances", ability.State.ActiveInstances.Length);
+
+			for (int j = 0; j < ability.State.ActiveInstances.Length; j++)
+			{
+				writer.Open("Runs", j);
+				writer.Write("Trigger tag", (int)ability.State.ActiveInstances[j].TagLink);
+				writer.Close();
+			}
+
 			WriteGraphs(writer, ability, predicted: false);
 			writer.Close();
 		}
@@ -254,6 +265,14 @@ public sealed class EntitySnapshot
 		}
 
 		return failure;
+	}
+
+	// A run a snapshot can't reach isn't covered, and neither is that it's missing.
+	private static Ability.TriggerTagState TriggerTag(Ability.Snapshot ability)
+	{
+		return ability.TriggerTagState == Ability.TriggerTagState.AnswerLost
+			? Ability.TriggerTagState.Answered
+			: ability.TriggerTagState;
 	}
 
 	private static void WriteGraphs(IStateWriter writer, GrantedAbilitySnapshot ability, bool predicted)

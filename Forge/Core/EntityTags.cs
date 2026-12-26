@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Core;
@@ -27,6 +28,10 @@ public class EntityTags
 	/// </para>
 	/// </remarks>
 	public event Action<TagContainer>? OnTagsChanged;
+
+	// Raised before OnTagsChanged, for what keeps track of a tag. A handler of that event may change the tags again,
+	// and the later ones then never see a tag that went and came back.
+	internal event Action<TagContainer>? OnTagsTracked;
 
 	/// <summary>
 	/// Gets a container with the base tags for this entity.
@@ -66,7 +71,7 @@ public class EntityTags
 		BaseTags.AddTagFast(tag);
 		AllTags.AddTagFast(tag);
 
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
 	internal void AddBaseTags(TagContainer tags)
@@ -79,7 +84,7 @@ public class EntityTags
 		BaseTags.AppendTags(tags);
 		AllTags.AppendTags(tags);
 
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
 	internal void RemoveBaseTag(Tag tag)
@@ -98,7 +103,7 @@ public class EntityTags
 
 		if (removedAnyTag)
 		{
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
@@ -118,7 +123,7 @@ public class EntityTags
 
 		if (removedAnyTag)
 		{
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
@@ -149,7 +154,7 @@ public class EntityTags
 
 		if (changed)
 		{
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
@@ -165,7 +170,7 @@ public class EntityTags
 		ModifierTags.Reset(0);
 		AllTags.Reset(0);
 		_modifierTagCounts.Clear();
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
 	internal void AddModifierTag(Tag tag)
@@ -187,15 +192,28 @@ public class EntityTags
 		ModifierTags.AddTagFast(tag);
 		AllTags.AddTagFast(tag);
 
-		OnTagsChanged?.Invoke(AllTags);
+		NotifyTagsChanged();
 	}
 
+	// A listener that throws does not keep the other tags from being counted, so what adds a set can always take all of
+	// it back. The first exception is rethrown after.
 	internal void AddModifierTags(TagContainer tags)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Tag tag in tags)
 		{
-			AddModifierTag(tag);
+			try
+			{
+				AddModifierTag(tag);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	internal void RemoveModifierTag(Tag tag)
@@ -220,16 +238,27 @@ public class EntityTags
 				AllTags.RemoveTagExact(tag);
 			}
 
-			OnTagsChanged?.Invoke(AllTags);
+			NotifyTagsChanged();
 		}
 	}
 
 	internal void RemoveModifierTags(TagContainer tags)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Tag tag in tags)
 		{
-			RemoveModifierTag(tag);
+			try
+			{
+				RemoveModifierTag(tag);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	// After a restore, counts tags for a holder the snapshot didn't count them for, or stops counting them for one it
@@ -298,5 +327,11 @@ public class EntityTags
 		AllTags.Reset(BaseTags.InternalTags.Count + ModifierTags.InternalTags.Count);
 		AllTags.AppendTags(BaseTags);
 		AllTags.AppendTags(ModifierTags);
+	}
+
+	private void NotifyTagsChanged()
+	{
+		OnTagsTracked?.Invoke(AllTags);
+		OnTagsChanged?.Invoke(AllTags);
 	}
 }

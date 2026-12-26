@@ -11,9 +11,33 @@ namespace Gamesmiths.Forge.Abilities;
 /// </summary>
 internal sealed class AbilityInstance
 {
+	internal enum TriggerTagLink : byte
+	{
+		// The trigger's tag hasn't been there since the instance runs.
+		None = 0,
+
+		// The tag is there. Where a restore took it, the next tag change ends the instance if it isn't back.
+		Held = 1,
+
+		// The tag went, which ends the instance. It may be back already.
+		Lost = 2,
+	}
+
 	private readonly Ability _ability;
 
-	internal bool IsActive { get; private set; }
+	private bool _isCanceled;
+
+	private bool _isEnding;
+
+	internal bool IsActive { get; private set; } = true;
+
+	// Whether the instance is still getting its tags. Its behavior starts after.
+	internal bool IsStarting { get; private set; } = true;
+
+	// Whether the instance is giving its tags back or was canceled as it started, still active.
+	internal bool IsEnding => _isEnding || _isCanceled;
+
+	internal TriggerTagLink TagLink { get; set; }
 
 	internal IForgeEntity? Target { get; }
 
@@ -21,44 +45,60 @@ internal sealed class AbilityInstance
 
 	// Whether the activation came from outside the owner's own tick: from another entity, the host between ticks or
 	// what the owner doesn't predict. The client predicting the owner takes such a run in from the server.
-	internal bool IsFromOutside { get; private set; }
+	internal bool IsFromOutside { get; }
 
 	// The tick the owner had last advanced through when the activation came, which it came after.
-	internal long AfterTick { get; private set; } = -1;
+	internal long AfterTick { get; }
 
 	internal AbilityInstance(Ability ability, IForgeEntity? target)
 	{
 		_ability = ability;
 		Target = target;
 		Handle = new AbilityInstanceHandle(this);
+		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
+		AfterTick = ability.Owner.EffectsManager.AdvancedTick;
 	}
 
-	internal void Start(float magnitude = 0f, object? payload = null)
+	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given, and so does a
+	// listener that threw.
+	internal void TakeTags()
 	{
-		if (IsActive)
+		bool takesTags = !_isCanceled;
+
+		try
 		{
-			return;
+			if (takesTags)
+			{
+				ApplyActivationState();
+			}
+		}
+		catch
+		{
+			Abort(takesTags);
+			throw;
 		}
 
-		IsFromOutside = _ability.Owner.EffectsManager.FromOutside;
-		AfterTick = _ability.Owner.EffectsManager.AdvancedTick;
-		ApplyActivationState();
-		IsActive = true;
-		_ability.OnInstanceStarted(this, magnitude, payload);
+		IsStarting = false;
+
+		if (_isCanceled)
+		{
+			EndInstance(wasCanceled: true, takesTags);
+		}
 	}
 
-	internal void Start<TData>(TData data, float magnitude = 0f)
+	// Ends the instance as its start threw. The caller hears of that, not of what its end throws.
+	internal void Abort(bool hasTags)
 	{
-		if (IsActive)
-		{
-			return;
-		}
+		IsStarting = false;
 
-		IsFromOutside = _ability.Owner.EffectsManager.FromOutside;
-		AfterTick = _ability.Owner.EffectsManager.AdvancedTick;
-		ApplyActivationState();
-		IsActive = true;
-		_ability.OnInstanceStarted(this, data, magnitude);
+		try
+		{
+			EndInstance(wasCanceled: true, hasTags);
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine($"Ability threw on end after its start did: {ex}");
+		}
 	}
 
 	internal void End()
@@ -68,13 +108,20 @@ internal sealed class AbilityInstance
 
 	internal void Cancel()
 	{
+		if (IsStarting)
+		{
+			_isCanceled = true;
+			return;
+		}
+
 		EndInstance(wasCanceled: true);
 	}
 
 	// An entity restore brings the instance back running. The tags it owns come back with the entity's tags.
-	internal void Restore()
+	internal void Restore(TriggerTagLink tagLink)
 	{
 		IsActive = true;
+		TagLink = tagLink;
 		Handle.Restore(this);
 	}
 
@@ -86,16 +133,63 @@ internal sealed class AbilityInstance
 		Handle.Free();
 	}
 
-	private void EndInstance(bool wasCanceled)
+	private void EndInstance(bool wasCanceled, bool hasTags = true)
 	{
-		if (!IsActive)
+		// Losing its tags may cancel the instance again while it ends.
+		if (!IsActive || _isEnding)
 		{
 			return;
 		}
 
+		_isEnding = true;
 		EntityAbilities abilities = _ability.Owner.Abilities;
 		abilities.BeginChange();
 
+		try
+		{
+			if (hasTags)
+			{
+				RemoveActivationState();
+			}
+		}
+		finally
+		{
+			try
+			{
+				IsActive = false;
+				_ability.OnInstanceEnded(this, wasCanceled);
+			}
+			finally
+			{
+				_isEnding = false;
+				abilities.EndChange();
+			}
+		}
+	}
+
+	private void ApplyActivationState()
+	{
+		try
+		{
+			// Apply activation-owned tags.
+			if (_ability.AbilityData.ActivationOwnedTags is not null)
+			{
+				_ability.Owner.Tags.AddModifierTags(_ability.AbilityData.ActivationOwnedTags);
+			}
+		}
+		finally
+		{
+			// Block abilities with tags while this instance is active.
+			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
+			if (blockTags is not null)
+			{
+				_ability.Owner.Abilities.BlockedAbilityTags.AddModifierTags(blockTags);
+			}
+		}
+	}
+
+	private void RemoveActivationState()
+	{
 		try
 		{
 			// Remove activation-owned tags.
@@ -103,36 +197,15 @@ internal sealed class AbilityInstance
 			{
 				_ability.Owner.Tags.RemoveModifierTags(_ability.AbilityData.ActivationOwnedTags);
 			}
-
+		}
+		finally
+		{
 			// Unblock abilities with tags for this instance.
 			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
 			if (blockTags is not null)
 			{
-				abilities.BlockedAbilityTags.RemoveModifierTags(blockTags);
+				_ability.Owner.Abilities.BlockedAbilityTags.RemoveModifierTags(blockTags);
 			}
-
-			IsActive = false;
-			_ability.OnInstanceEnded(this, wasCanceled);
-		}
-		finally
-		{
-			abilities.EndChange();
-		}
-	}
-
-	private void ApplyActivationState()
-	{
-		// Apply activation-owned tags.
-		if (_ability.AbilityData.ActivationOwnedTags is not null)
-		{
-			_ability.Owner.Tags.AddModifierTags(_ability.AbilityData.ActivationOwnedTags);
-		}
-
-		// Block abilities with tags while this instance is active.
-		TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
-		if (blockTags is not null)
-		{
-			_ability.Owner.Abilities.BlockedAbilityTags.AddModifierTags(blockTags);
 		}
 	}
 }

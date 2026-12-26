@@ -19,7 +19,7 @@ public enum AbilityActivationFailures
 	None = 0,
 
 	/// <summary>
-	/// Failed to activate the ability due to an invalid handler.
+	/// Failed to activate the ability due to an invalid handler, or because nothing grants it anymore.
 	/// </summary>
 	InvalidHandler = 1 << 0,
 
@@ -29,7 +29,8 @@ public enum AbilityActivationFailures
 	Inhibited = 1 << 1,
 
 	/// <summary>
-	/// Failed to activate the ability because a persistent instance is already active.
+	/// Failed to activate the ability because a persistent instance is already active, and the ability doesn't
+	/// retrigger or that instance is just ending.
 	/// </summary>
 	PersistentInstanceActive = 1 << 2,
 

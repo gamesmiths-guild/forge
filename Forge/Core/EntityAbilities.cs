@@ -71,6 +71,7 @@ public class EntityAbilities(IForgeEntity owner)
 	/// <remarks>
 	/// Raised once the last grant source is gone, before the handle is invalidated, so the handle can still be read
 	/// inside the handler and reports <see cref="AbilityHandle.IsValid"/> as <see langword="false"/> afterwards.
+	/// The ability is off the entity by then, so granting it again there adds a new one with its own handle.
 	/// Losing one of several grant sources keeps the ability and raises <see cref="OnAbilityChanged"/> instead.
 	/// </remarks>
 	public event Action<AbilityHandle>? OnAbilityRemoved;
@@ -541,14 +542,27 @@ public class EntityAbilities(IForgeEntity owner)
 	/// <remarks>
 	/// Intended for entity teardown — respawn, pooling, or disposal — where the whole ability set goes away at once.
 	/// Active instances are cancelled immediately. Every caveat on <see cref="ClearAbility"/> applies to each ability.
+	/// A listener that throws does not keep the other abilities from being cleared, and the first exception is rethrown
+	/// after.
 	/// </remarks>
 	public void ClearAllAbilities()
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		// Copied because clearing an ability removes its handle from the backing list.
 		foreach (AbilityHandle abilityHandle in _grantOrder.ToArray())
 		{
-			ClearAbility(abilityHandle);
+			try
+			{
+				ClearAbility(abilityHandle);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -873,6 +887,12 @@ public class EntityAbilities(IForgeEntity owner)
 		InhibitAbilityBasedOnPolicy(abilityToInhibit, grantSource.InhibitionPolicy);
 	}
 
+	// An ability whose last grant is gone may still finish what it runs, under RemoveOnEnd.
+	internal bool IsGranted(Ability ability)
+	{
+		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) && sources.Count > 0;
+	}
+
 	internal void BeginChange()
 	{
 		_changeDepth++;
@@ -936,6 +956,14 @@ public class EntityAbilities(IForgeEntity owner)
 		foreach (GrantedAbilitySnapshot granted in snapshot.Abilities)
 		{
 			granted.Ability.RestoreSnapshot(granted.State);
+
+			// Only a run that ended since, which the snapshot left out, kept it from being removed.
+			if (granted.GrantSources.Length == 0 && !granted.Ability.IsActive)
+			{
+				granted.Ability.Drop();
+				continue;
+			}
+
 			_grantOrder.Add(granted.Ability.Handle);
 			_grantedAbilities.Add(granted.Ability.Handle);
 			_grantSources[granted.Ability] = [.. granted.GrantSources];
@@ -1112,28 +1140,38 @@ public class EntityAbilities(IForgeEntity owner)
 		switch (removalPolicy)
 		{
 			case AbilityDeactivationPolicy.CancelImmediately:
-				if (abilityToRemove.IsActive)
+				try
 				{
 					// Every instance goes, not just the most recent one. The ability is about to leave the manager, so
 					// a surviving instance would keep its activation owned and blocked tags on the entity with nothing
 					// left to end it, and would stop being updated since UpdateAbilities iterates GrantedAbilities.
 					abilityToRemove.CancelAllInstances();
 				}
+				finally
+				{
+					// One that was already ending or starting goes once that's done, and so does one a listener granted
+					// and started again, then left to finish.
+					RemoveOnceEnded(abilityToRemove);
+				}
 
-				RemoveAbility(abilityToRemove);
 				return;
 
 			case AbilityDeactivationPolicy.RemoveOnEnd:
-				if (abilityToRemove.IsActive)
-				{
-					_removeAbility = RemoveAbility;
-					abilityToRemove.OnAbilityDeactivated += _removeAbility;
-					return;
-				}
-
-				RemoveAbility(abilityToRemove);
+				RemoveOnceEnded(abilityToRemove);
 				return;
 		}
+	}
+
+	private void RemoveOnceEnded(Ability abilityToRemove)
+	{
+		if (abilityToRemove.IsActive)
+		{
+			_removeAbility = RemoveAbility;
+			abilityToRemove.OnAbilityDeactivated += _removeAbility;
+			return;
+		}
+
+		RemoveAbility(abilityToRemove);
 	}
 
 	private void InhibitAbilityBasedOnPolicy(Ability abilityToInhibit, AbilityDeactivationPolicy inhibitionPolicy)
@@ -1190,11 +1228,6 @@ public class EntityAbilities(IForgeEntity owner)
 		try
 		{
 			abilityToRemove.Cleanup();
-
-			// Raised before the handle is freed, so handlers can still read what went away.
-			OnAbilityRemoved?.Invoke(abilityToRemove.Handle);
-
-			abilityToRemove.Handle.Free();
 			_grantedAbilities.Remove(abilityToRemove.Handle);
 			_grantOrder.Remove(abilityToRemove.Handle);
 
@@ -1202,9 +1235,14 @@ public class EntityAbilities(IForgeEntity owner)
 			// as a dictionary key for the lifetime of the entity, and a revoke/re-grant cycle repeats that without
 			// bound.
 			_grantSources.Remove(abilityToRemove);
+
+			// Raised once the ability is off the entity, so a handler that grants it again adds a new one, and before
+			// the handle is freed, so handlers can still read what went away.
+			OnAbilityRemoved?.Invoke(abilityToRemove.Handle);
 		}
 		finally
 		{
+			abilityToRemove.Handle.Free();
 			_changeDepth--;
 		}
 	}

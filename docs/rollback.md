@@ -106,7 +106,7 @@ public sealed class VolleyBehavior(ProjectileData bolt) : RollbackBehavior<Volle
 
 `Context.Ability` is the context the run started with. Fields of the behavior outside its context don't roll back.
 
-Counting in fixed steps, as `OnFixedUpdate` does, makes a restored run come out the same when its ticks run again. The run of a coded behavior that doesn't implement it is left out: a restore neither ends nor brings it back, and it goes on as it is. A behavior that ends within its own activation, such as the [Quick Start](quick-start.md)'s heal, has nothing to leave out.
+Counting in fixed steps, as `OnFixedUpdate` does, makes a restored run come out the same when its ticks run again. The run of a coded behavior that doesn't implement it is left out, of checksums too: a restore neither ends nor brings it back, and it goes on as it is. If one ended because its ability's ["tag present" trigger](abilities.md#tag-present-trigger) lost its tag, and a restore brings the tag back, the next tag change starts the ability again. A behavior that ends within its own activation, such as the [Quick Start](quick-start.md)'s heal, has nothing to leave out.
 
 ### What a snapshot leaves out
 

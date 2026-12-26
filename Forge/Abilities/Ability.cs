@@ -17,9 +17,33 @@ namespace Gamesmiths.Forge.Abilities;
 /// </summary>
 internal sealed class Ability
 {
+	internal enum TriggerTagState : byte
+	{
+		Absent = 0,
+
+		// The tag is there, and no run answered it yet.
+		Appeared = 1,
+
+		// A run answered the tag, and may have ended since.
+		Answered = 2,
+
+		// The run that answered the tag ended as it went, and a restore brought back the tag alone. The next tag change
+		// has the tag answered anew.
+		AnswerLost = 3,
+	}
+
 	// A run's behavior with the context it was started with, and when it took hold: a coded behavior's run holds as
 	// one.
 	internal record struct BehaviorBinding(IAbilityBehavior Behavior, AbilityBehaviorContext Context, long HoldOrder);
+
+	/// <summary>
+	/// A running instance, with where it stood with the trigger's tag.
+	/// </summary>
+	/// <param name="Instance">The running instance.</param>
+	/// <param name="TagLink">Where the instance stood with the trigger's tag.</param>
+	internal readonly record struct InstanceSnapshot(
+		AbilityInstance Instance,
+		AbilityInstance.TriggerTagLink TagLink);
 
 	/// <summary>
 	/// A running instance's behavior, with what it was started with and its captured run.
@@ -57,9 +81,19 @@ internal sealed class Ability
 
 	private readonly Action<TagContainer>? _tagChangedHandler;
 
+	private TriggerTagState _triggerTagState;
+
+	// How many runs are starting and can't be canceled yet, one inside another. What their tag does meanwhile is
+	// settled once they can.
+	private int _startsPending;
+
 	private EventSubscriptionToken? _eventSubscriptionToken;
 
 	private AbilityInstance? _persistentInstance;
+
+	// Whether the ability was announced as activated, and not as ended yet. One started again by the end of its last
+	// run never stopped being active.
+	private bool _isAnnounced;
 
 	private bool _updating;
 
@@ -89,6 +123,8 @@ internal sealed class Ability
 
 	internal bool IsChanging =>
 		_updating || _behaviors.Values.Any(x => x.Behavior is INodeHoldingBehavior { IsChanging: true });
+
+	private bool FollowsTag => AbilityData.AbilityTriggerData is { TriggerSource: AbilityTriggerSource.TagPresent };
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Ability"/> class.
@@ -162,9 +198,11 @@ internal sealed class Ability
 		float magnitude,
 		object? payload = null)
 	{
-		if (CanActivate(abilityTarget, out failureFlags))
+		EndRunsOfLostTag();
+
+		if (CanActivate(abilityTarget, out failureFlags)
+			&& Activate(abilityTarget, magnitude, payload, false, out failureFlags) is not null)
 		{
-			Activate(abilityTarget, magnitude, payload);
 			return true;
 		}
 
@@ -178,9 +216,11 @@ internal sealed class Ability
 		TData data,
 		float magnitude)
 	{
-		if (CanActivate(abilityTarget, out failureFlags))
+		EndRunsOfLostTag();
+
+		if (CanActivate(abilityTarget, out failureFlags)
+			&& Activate(abilityTarget, data, magnitude, out failureFlags))
 		{
-			Activate(abilityTarget, data, magnitude);
 			return true;
 		}
 
@@ -237,16 +277,14 @@ internal sealed class Ability
 	{
 		// Copy to avoid modification during iteration. OnInstanceEnded raises the ability-ended notification (with
 		// the canceled flag) when the last instance ends.
-		foreach (AbilityInstance instance in _activeInstances.ToArray())
-		{
-			instance.Cancel();
-		}
+		CancelInstances([.. _activeInstances]);
 	}
 
 	internal void Cleanup()
 	{
 		if (_tagChangedHandler is not null)
 		{
+			Owner.Tags.OnTagsTracked -= TrackTriggerTag;
 			Owner.Tags.OnTagsChanged -= _tagChangedHandler;
 		}
 
@@ -259,25 +297,27 @@ internal sealed class Ability
 	internal Snapshot CaptureSnapshot()
 	{
 		var behaviors = new List<BehaviorSnapshot>(_behaviors.Count);
-		var instances = new List<AbilityInstance>(_activeInstances.Count);
-		var unreached = new List<AbilityInstance>();
+		var instances = new List<InstanceSnapshot>(_activeInstances.Count);
+		var unreached = new List<InstanceSnapshot>();
 
 		foreach (AbilityInstance instance in _activeInstances)
 		{
+			var captured = new InstanceSnapshot(instance, instance.TagLink);
+
 			if (!_behaviors.TryGetValue(instance, out BehaviorBinding binding))
 			{
-				instances.Add(instance);
+				instances.Add(captured);
 				continue;
 			}
 
 			// A run the snapshot can't reach is left out of it.
 			if (binding.Behavior is not ISnapshotAbilityBehavior behavior)
 			{
-				unreached.Add(instance);
+				unreached.Add(captured);
 				continue;
 			}
 
-			instances.Add(instance);
+			instances.Add(captured);
 			behaviors.Add(new BehaviorSnapshot(instance, binding, behavior.CaptureSnapshot()));
 		}
 
@@ -286,10 +326,11 @@ internal sealed class Ability
 			IsInhibited,
 			[.. instances],
 			[.. unreached],
-			_persistentInstance is not null && instances.Contains(_persistentInstance) ? _persistentInstance : null,
+			instances.Exists(x => x.Instance == _persistentInstance) ? _persistentInstance : null,
 			_activeCooldownHandles is null ? [] : [.. _activeCooldownHandles],
 			[.. behaviors],
-			OnAbilityDeactivated);
+			OnAbilityDeactivated,
+			_triggerTagState);
 	}
 
 	// Puts the ability back into this same object without raising anything. An instance started since the snapshot is
@@ -307,7 +348,7 @@ internal sealed class Ability
 			{
 				unreached.Add(new KeyValuePair<AbilityInstance, BehaviorBinding>(instance, binding));
 			}
-			else if (Array.IndexOf(snapshot.ActiveInstances, instance) < 0)
+			else if (!Array.Exists(snapshot.ActiveInstances, x => x.Instance == instance))
 			{
 				DropInstance(instance);
 			}
@@ -317,15 +358,25 @@ internal sealed class Ability
 		// those that started since still holds its tags, and one that ended since holds none.
 		foreach (KeyValuePair<AbilityInstance, BehaviorBinding> run in unreached)
 		{
-			if (Array.IndexOf(snapshot.UnreachedInstances, run.Key) < 0)
+			if (!Array.Exists(snapshot.UnreachedInstances, x => x.Instance == run.Key))
 			{
 				RestoreOwnedTags(held: true);
+
+				// The restored tags tell whether it's gone.
+				if (run.Key.TagLink == AbilityInstance.TriggerTagLink.Lost)
+				{
+					run.Key.TagLink = AbilityInstance.TriggerTagLink.Held;
+				}
 			}
 		}
 
-		foreach (AbilityInstance instance in snapshot.UnreachedInstances)
+		foreach (InstanceSnapshot captured in snapshot.UnreachedInstances)
 		{
-			if (!unreached.Exists(x => x.Key == instance))
+			if (unreached.Exists(x => x.Key == captured.Instance))
+			{
+				captured.Instance.TagLink = captured.TagLink;
+			}
+			else
 			{
 				RestoreOwnedTags(held: false);
 			}
@@ -336,10 +387,10 @@ internal sealed class Ability
 		_activeInstances.Clear();
 		_behaviors.Clear();
 
-		foreach (AbilityInstance instance in snapshot.ActiveInstances)
+		foreach (InstanceSnapshot captured in snapshot.ActiveInstances)
 		{
-			instance.Restore();
-			_activeInstances.Add(instance);
+			captured.Instance.Restore(captured.TagLink);
+			_activeInstances.Add(captured.Instance);
 		}
 
 		foreach (KeyValuePair<AbilityInstance, BehaviorBinding> run in unreached)
@@ -366,6 +417,17 @@ internal sealed class Ability
 		}
 
 		OnAbilityDeactivated = snapshot.OnAbilityDeactivated;
+		_isAnnounced = IsActive;
+		_triggerTagState = snapshot.TriggerTagState == TriggerTagState.Answered
+			&& Array.Exists(snapshot.UnreachedInstances, HasEndedWithItsTag)
+				? TriggerTagState.AnswerLost
+				: snapshot.TriggerTagState;
+
+		static bool HasEndedWithItsTag(InstanceSnapshot captured)
+		{
+			return captured.TagLink == AbilityInstance.TriggerTagLink.Held
+				&& captured.Instance.TagLink == AbilityInstance.TriggerTagLink.Lost;
+		}
 	}
 
 	// Takes the ability away without raising anything, for a restore to before it was granted.
@@ -379,6 +441,7 @@ internal sealed class Ability
 		_activeInstances.Clear();
 		_behaviors.Clear();
 		_persistentInstance = null;
+		_isAnnounced = false;
 		Handle.Free();
 	}
 
@@ -440,13 +503,8 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
-		if (AbilityData.BehaviorFactory is null)
-		{
-			return;
-		}
-
-		IAbilityBehavior? behavior = AbilityData.BehaviorFactory.Invoke();
-		if (behavior is null)
+		IAbilityBehavior? behavior = CreateBehavior(instance);
+		if (behavior is null || !instance.IsActive)
 		{
 			return;
 		}
@@ -467,13 +525,8 @@ internal sealed class Ability
 
 	internal void OnInstanceStarted<TPayload>(AbilityInstance instance, TPayload payload, float magnitude)
 	{
-		if (AbilityData.BehaviorFactory is null)
-		{
-			return;
-		}
-
-		IAbilityBehavior? behavior = AbilityData.BehaviorFactory.Invoke();
-		if (behavior is null)
+		IAbilityBehavior? behavior = CreateBehavior(instance);
+		if (behavior is null || !instance.IsActive)
 		{
 			return;
 		}
@@ -534,13 +587,24 @@ internal sealed class Ability
 
 		instance.Handle.Free();
 
-		if (_activeInstances.Count == 0)
+		if (_activeInstances.Count == 0 && _isAnnounced)
 		{
+			_isAnnounced = false;
+
 			// OnAbilityDeactivated may free the handle (e.g. RemoveOnEnd grants), so AbilityData is captured in the
 			// payload beforehand.
 			AbilityEndedData endedData = new(Handle, AbilityData, wasCanceled);
-			OnAbilityDeactivated?.Invoke(this);
-			Owner.Abilities.NotifyAbilityEnded(endedData);
+
+			try
+			{
+				OnAbilityDeactivated?.Invoke(this);
+			}
+			finally
+			{
+				Owner.Abilities.NotifyAbilityEnded(endedData);
+			}
+
+			FollowTriggerTag();
 		}
 	}
 
@@ -640,7 +704,10 @@ internal sealed class Ability
 		failure?.Throw();
 	}
 
-	internal bool CanActivate(IForgeEntity? abilityTarget, out AbilityActivationFailures failureFlags)
+	internal bool CanActivate(
+		IForgeEntity? abilityTarget,
+		out AbilityActivationFailures failureFlags,
+		bool startedByServer = false)
 	{
 		bool canActivate = true;
 		failureFlags = AbilityActivationFailures.None;
@@ -652,6 +719,12 @@ internal sealed class Ability
 			canActivate = false;
 		}
 
+		if (!IsHeld(startedByServer))
+		{
+			failureFlags |= AbilityActivationFailures.InvalidHandler;
+			canActivate = false;
+		}
+
 		if (IsInhibited)
 		{
 			failureFlags |= AbilityActivationFailures.Inhibited;
@@ -660,8 +733,8 @@ internal sealed class Ability
 
 		// Check instance policy for non re-triggerable persistent instance.
 		if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity
-			&& !AbilityData.RetriggerInstancedAbility
-			&& _persistentInstance?.IsActive == true)
+			&& _persistentInstance is not null
+			&& (!AbilityData.RetriggerInstancedAbility || _persistentInstance.IsEnding))
 		{
 			failureFlags |= AbilityActivationFailures.PersistentInstanceActive;
 			canActivate = false;
@@ -728,13 +801,14 @@ internal sealed class Ability
 
 		try
 		{
-			if (!CanActivate(abilityTarget, out AbilityActivationFailures failureFlags))
+			if (CanActivate(abilityTarget, out AbilityActivationFailures failureFlags, startedByServer: true)
+				&& Activate(abilityTarget, magnitude, null, true, out failureFlags) is AbilityInstance instance)
 			{
-				Owner.Abilities.NotifyAbilityActivationFailed(Handle, failureFlags);
-				return null;
+				return instance;
 			}
 
-			return Activate(abilityTarget, magnitude);
+			Owner.Abilities.NotifyAbilityActivationFailed(Handle, failureFlags);
+			return null;
 		}
 		finally
 		{
@@ -899,6 +973,27 @@ internal sealed class Ability
 		}
 
 		return false;
+	}
+
+	// A listener that throws does not keep the other instances from being canceled, and the first exception is rethrown
+	// after.
+	private static void CancelInstances(List<AbilityInstance> instances)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (AbilityInstance instance in instances)
+		{
+			try
+			{
+				instance.Cancel();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		failure?.Throw();
 	}
 
 	private static bool FailsRequiredTags(TagContainer? required, TagContainer? present)
@@ -1075,17 +1170,26 @@ internal sealed class Ability
 		return _costEffect is null || Owner.EffectsManager.TryApplyEffect(_costEffect, out _);
 	}
 
-	private AbilityInstance Activate(IForgeEntity? abilityTarget, float magnitude, object? payload = null)
+	private AbilityInstance? Activate(
+		IForgeEntity? abilityTarget,
+		float magnitude,
+		object? payload,
+		bool startedByServer,
+		out AbilityActivationFailures failureFlags)
 	{
 		Owner.Abilities.BeginChange();
 		bool unpredicted = EnterUnpredicted();
 
 		try
 		{
-			AbilityInstance instance = CreateInstance(abilityTarget);
-			_activeInstances.Add(instance);
-			NotifyActivated();
-			instance.Start(magnitude, payload);
+			AbilityInstance? instance = BeginRun(abilityTarget, startedByServer, out failureFlags);
+
+			if (instance?.IsActive == true)
+			{
+				OnInstanceStarted(instance, magnitude, payload);
+			}
+
+			FollowTriggerTag();
 			return instance;
 		}
 		finally
@@ -1095,23 +1199,123 @@ internal sealed class Ability
 		}
 	}
 
-	private void Activate<TData>(IForgeEntity? abilityTarget, TData data, float magnitude)
+	private bool Activate<TData>(
+		IForgeEntity? abilityTarget,
+		TData data,
+		float magnitude,
+		out AbilityActivationFailures failureFlags)
 	{
 		Owner.Abilities.BeginChange();
 		bool unpredicted = EnterUnpredicted();
 
 		try
 		{
-			AbilityInstance instance = CreateInstance(abilityTarget);
-			_activeInstances.Add(instance);
-			NotifyActivated();
-			instance.Start(data, magnitude);
+			AbilityInstance? instance = BeginRun(abilityTarget, false, out failureFlags);
+
+			if (instance?.IsActive == true)
+			{
+				OnInstanceStarted(instance, data, magnitude);
+			}
+
+			FollowTriggerTag();
+			return instance is not null;
 		}
 		finally
 		{
 			ExitUnpredicted(unpredicted);
 			Owner.Abilities.EndChange();
 		}
+	}
+
+	// Brings a run up to where its behavior starts. Listeners hear of each step and may act on the ability: one that
+	// takes the ability or starts it first refuses the run, and one that cancels it ends it once it has its tags.
+	private AbilityInstance? BeginRun(
+		IForgeEntity? abilityTarget,
+		bool startedByServer,
+		out AbilityActivationFailures failureFlags)
+	{
+		int startsPending = _startsPending++;
+		bool hadTag = _triggerTagState != TriggerTagState.Absent;
+		AbilityInstance instance;
+
+		try
+		{
+			CancelConflicts();
+			failureFlags = AbilityActivationFailures.None;
+
+			if (!IsHeld(startedByServer))
+			{
+				failureFlags |= AbilityActivationFailures.InvalidHandler;
+			}
+
+			if (_persistentInstance is not null)
+			{
+				failureFlags |= AbilityActivationFailures.PersistentInstanceActive;
+			}
+
+			if (failureFlags != AbilityActivationFailures.None)
+			{
+				return null;
+			}
+
+			instance = new AbilityInstance(this, abilityTarget);
+
+			if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
+			{
+				_persistentInstance = instance;
+			}
+
+			_activeInstances.Add(instance);
+
+			if (FollowsTag && hadTag)
+			{
+				instance.TagLink = AbilityInstance.TriggerTagLink.Lost;
+			}
+
+			LinkRunsToTag();
+
+			try
+			{
+				NotifyActivated();
+			}
+			catch
+			{
+				instance.Abort(hasTags: false);
+				throw;
+			}
+
+			instance.TakeTags();
+		}
+		finally
+		{
+			_startsPending = startsPending;
+		}
+
+		if (instance.TagLink == AbilityInstance.TriggerTagLink.Lost)
+		{
+			instance.Cancel();
+		}
+
+		return instance;
+	}
+
+	private IAbilityBehavior? CreateBehavior(AbilityInstance instance)
+	{
+		try
+		{
+			return AbilityData.BehaviorFactory?.Invoke();
+		}
+		catch
+		{
+			instance.Abort(hasTags: true);
+			throw;
+		}
+	}
+
+	// Whether the ability is there to run. A run the server started had its grant there.
+	private bool IsHeld(bool startedByServer)
+	{
+		return Handle.IsValid && (startedByServer || Owner.Abilities.IsGranted(this));
 	}
 
 	// While an ability the owner's predicting client doesn't run runs, what it does to the owner isn't that client's
@@ -1137,15 +1341,16 @@ internal sealed class Ability
 
 	private void NotifyActivated()
 	{
-		if (_activeInstances.Count != 1)
+		if (_isAnnounced)
 		{
 			return;
 		}
 
+		_isAnnounced = true;
 		Owner.Abilities.NotifyAbilityActivated(Handle);
 	}
 
-	private AbilityInstance CreateInstance(IForgeEntity? abilityTarget)
+	private void CancelConflicts()
 	{
 		// Cancel conflicting abilities before we start this one. An empty container means this ability conflicts with
 		// nothing, so it must not reach CancelAbilities, where an empty filter would match every ability instead.
@@ -1154,22 +1359,16 @@ internal sealed class Ability
 			Owner.Abilities.CancelAbilities(AbilityData.CancelAbilitiesWithTag, null);
 		}
 
-		if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
+		if (AbilityData.RetriggerInstancedAbility && _persistentInstance is AbilityInstance running)
 		{
-			if (_persistentInstance?.IsActive == true)
-			{
-				Validation.Assert(
-					AbilityData.RetriggerInstancedAbility, "Should not reach here due to CanActivate check.");
+			running.Cancel();
 
-				_persistentInstance.Cancel();
+			// One that's starting ends later, without getting to its behavior.
+			if (_persistentInstance == running && running.IsStarting)
+			{
 				_persistentInstance = null;
 			}
-
-			_persistentInstance ??= new AbilityInstance(this, abilityTarget);
-			return _persistentInstance;
 		}
-
-		return new AbilityInstance(this, abilityTarget);
 	}
 
 	private ModifierEvaluatedData[] EvaluateInstantModifiers(Effect effect, StringKey? specificAttribute = null)
@@ -1211,6 +1410,23 @@ internal sealed class Ability
 	{
 		if (_tagChangedHandler is not null)
 		{
+			AbilityTriggerData tagTrigger = AbilityData.AbilityTriggerData!.Value;
+
+			// A tag that was there before the trigger was isn't an added one.
+			if (!Owner.Tags.AllTags.HasTag(tagTrigger.TriggerTag))
+			{
+				_triggerTagState = TriggerTagState.Absent;
+			}
+			else if (_triggerTagState == TriggerTagState.Absent)
+			{
+				_triggerTagState = tagTrigger.TriggerSource == AbilityTriggerSource.TagPresent
+					? TriggerTagState.Appeared
+					: TriggerTagState.Answered;
+			}
+
+			LinkRunsToTag();
+
+			Owner.Tags.OnTagsTracked += TrackTriggerTag;
 			Owner.Tags.OnTagsChanged += _tagChangedHandler;
 			return;
 		}
@@ -1266,21 +1482,126 @@ internal sealed class Ability
 		}
 	}
 
-	private void TagPresent_OnTagChanged(TagContainer container)
+	// Hears of every tag change first, before a listener can change the tags again.
+	private void TrackTriggerTag(TagContainer container)
 	{
 		if (container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
 		{
+			if (_triggerTagState is TriggerTagState.Absent or TriggerTagState.AnswerLost)
+			{
+				_triggerTagState = TriggerTagState.Appeared;
+			}
+
+			LinkRunsToTag();
+			return;
+		}
+
+		_triggerTagState = TriggerTagState.Absent;
+
+		foreach (AbilityInstance instance in _activeInstances)
+		{
+			if (instance.TagLink == AbilityInstance.TriggerTagLink.Held)
+			{
+				instance.TagLink = AbilityInstance.TriggerTagLink.Lost;
+			}
+		}
+	}
+
+	// A run that goes on as the tag is there answers it. One that's starting may have lost it and goes on now that it's
+	// back.
+	private void LinkRunsToTag()
+	{
+		if (!FollowsTag || _triggerTagState == TriggerTagState.Absent)
+		{
+			return;
+		}
+
+		foreach (AbilityInstance instance in _activeInstances)
+		{
+			if (instance.TagLink == AbilityInstance.TriggerTagLink.None || instance.IsStarting)
+			{
+				instance.TagLink = AbilityInstance.TriggerTagLink.Held;
+			}
+
+			if (instance.TagLink == AbilityInstance.TriggerTagLink.Held && !instance.IsEnding)
+			{
+				_triggerTagState = TriggerTagState.Answered;
+			}
+		}
+	}
+
+	private void TagPresent_OnTagChanged(TagContainer container)
+	{
+		FollowTriggerTag();
+	}
+
+	// Brings the runs of an ability with a "tag present" trigger in line with its tag: they end when it goes, and each
+	// time it appears one run answers it.
+	private void FollowTriggerTag()
+	{
+		if (!FollowsTag)
+		{
+			return;
+		}
+
+		EndRunsOfLostTag();
+
+		if (_startsPending > 0 || _triggerTagState != TriggerTagState.Appeared || !Handle.IsValid)
+		{
+			return;
+		}
+
+		if (IsLeftToServer())
+		{
+			_triggerTagState = TriggerTagState.Answered;
+		}
+		else if (!IsActive)
+		{
 			TryActivateAbility(null, out _, 0f);
 		}
-		else
+	}
+
+	// Before a start is checked too: a listener that heard of the tag going first may be asking for it, and what ends
+	// here can refuse it.
+	private void EndRunsOfLostTag()
+	{
+		// One that's starting is settled once it has its tags.
+		if (!_activeInstances.Exists(x => x.TagLink == AbilityInstance.TriggerTagLink.Lost && !x.IsStarting))
 		{
-			CancelAllInstances();
+			return;
 		}
+
+		int startsPending = _startsPending++;
+
+		try
+		{
+			CancelInstances(_activeInstances.FindAll(
+				x => x.TagLink == AbilityInstance.TriggerTagLink.Lost && !x.IsStarting));
+		}
+		finally
+		{
+			_startsPending = startsPending;
+		}
+	}
+
+	// The server answers a tag that came from outside the owner's ticks, and sends the run.
+	private bool IsLeftToServer()
+	{
+		return !CanActivate(null, out AbilityActivationFailures failureFlags)
+			&& failureFlags == AbilityActivationFailures.ServerOnly;
 	}
 
 	private void TagAdded_OnTagChanged(TagContainer container)
 	{
-		if (container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
+		if (_triggerTagState != TriggerTagState.Appeared)
+		{
+			return;
+		}
+
+		_triggerTagState = TriggerTagState.Answered;
+
+		// An earlier listener of the same change may have had the ability removed.
+		if (Handle.IsValid)
 		{
 			TryActivateAbility(null, out _, 0f);
 		}
@@ -1298,13 +1619,15 @@ internal sealed class Ability
 	/// <param name="CooldownHandles">The cooldowns the last commit applied.</param>
 	/// <param name="Behaviors">Each running instance's behavior and its captured run.</param>
 	/// <param name="OnAbilityDeactivated">Who waits for the ability to end, such as a pending removal.</param>
+	/// <param name="TriggerTagState">Where the trigger stood with its tag.</param>
 	internal sealed record Snapshot(
 		int Level,
 		bool IsInhibited,
-		AbilityInstance[] ActiveInstances,
-		AbilityInstance[] UnreachedInstances,
+		InstanceSnapshot[] ActiveInstances,
+		InstanceSnapshot[] UnreachedInstances,
 		AbilityInstance? PersistentInstance,
 		ActiveEffectHandle?[] CooldownHandles,
 		BehaviorSnapshot[] Behaviors,
-		Action<Ability>? OnAbilityDeactivated);
+		Action<Ability>? OnAbilityDeactivated,
+		TriggerTagState TriggerTagState);
 }

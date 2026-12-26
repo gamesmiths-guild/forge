@@ -45,6 +45,9 @@ public class PredictionTests
 		"state.dashing",
 		"state.slowed",
 		"state.marked",
+		"state.called",
+		"state.alarmed",
+		"state.alert",
 		"ability.dash",
 		"cue.dash",
 		"cue.trail",
@@ -520,6 +523,117 @@ public class PredictionTests
 
 		player.Attributes[Health].BaseValue
 			.Should().Be(80, "the entity's state went with that send, and isn't sent again");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_for_a_tag_the_owner_hears_of_later_is_taken_in_whole()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Alarm, new EffectOwnership(null, null)));
+		rig.Idle(50);
+
+		rig.ServerAssets.Log.Should().Equal("glow on Link", "glow off");
+		rig.Assets.Log.Should().Equal("glow on Link", "glow shown", "glow off", "glow hidden");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "taking the run in is the one correction");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_the_server_ran_for_a_tag_from_elsewhere_is_not_started_by_the_owner_later()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Call, new EffectOwnership(null, null)));
+		rig.Idle(15);
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.called")).Should().BeTrue();
+		rig.ServerAssets.Log.Should().Equal("spark");
+		string[] heard = [.. rig.Assets.Log];
+		long corrections = rig.Mirror.Corrections;
+
+		// The dash changes the owner's tags in its own tick.
+		rig.Press("dash");
+		rig.Idle(10);
+
+		rig.ServerAssets.Log.Should().Equal("spark");
+		rig.Assets.Log.Should().Equal(heard);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_is_taken_in_by_an_ability_the_owner_waits_to_remove()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Brace, out AbilityHandle? brace, player).Should().BeTrue();
+
+		Shove();
+		rig.Idle(10);
+		brace!.IsActive.Should().BeTrue();
+		player.Abilities.RevokeAbility(brace, AbilityDeactivationPolicy.RemoveOnEnd);
+
+		rig.Idle(10);
+		Shove();
+		rig.Idle(20);
+		brace.IsActive.Should().BeTrue("the second run goes on after the first");
+
+		void Shove()
+		{
+			rig.ServerPlayer.Events.Raise(new EventData
+			{
+				EventTags = new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag("event.shove")]),
+				Target = rig.ServerPlayer,
+			});
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_lets_nothing_else_start_without_a_grant()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		player.Abilities.TryGetAbility(rig.Assets.Brace, out AbilityHandle? brace, player).Should().BeTrue();
+
+		Raise("event.shove");
+		rig.Idle(10);
+		brace!.IsActive.Should().BeTrue();
+		player.Abilities.RevokeAbility(brace, AbilityDeactivationPolicy.RemoveOnEnd);
+		rig.Idle(10);
+
+		var failures = new List<AbilityActivationFailures>();
+		bool nested = false;
+
+		player.Abilities.OnAbilityActivated += _ =>
+		{
+			if (!nested)
+			{
+				nested = true;
+				brace.TryActivate(out AbilityActivationFailures failure);
+				failures.Add(failure);
+				nested = false;
+			}
+		};
+
+		Raise("event.hit");
+		rig.Idle(10);
+		failures.Should().NotBeEmpty().And.OnlyContain(x => x == AbilityActivationFailures.InvalidHandler);
+
+		void Raise(string eventTag)
+		{
+			rig.ServerPlayer.Events.Raise(new EventData
+			{
+				EventTags = new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag(eventTag)]),
+				Target = rig.ServerPlayer,
+			});
+		}
 	}
 
 	[Fact]
@@ -1248,6 +1362,12 @@ public class PredictionTests
 		// Half a second, for the server alone to know of: the state.marked tag.
 		public EffectData Mark { get; }
 
+		// A second, for the server alone to know of: the state.alarmed tag.
+		public EffectData Alarm { get; }
+
+		// A second, for the server alone to know of: the state.called tag.
+		public EffectData Call { get; }
+
 		// Half a second, for the server alone to know of: blocks the dash.
 		public EffectData Stun { get; }
 
@@ -1257,7 +1377,13 @@ public class PredictionTests
 		// Bound to guard: sparks at every event.blow from then on.
 		public AbilityData Guard { get; }
 
-		// Triggered by event.shove: waits half a second, with nothing for a client to run.
+		// Runs while state.alarmed is there: glows for half a second, with the state.alert tag.
+		public AbilityData Alert { get; }
+
+		// Runs while state.called is there: sparks, and is over at once.
+		public AbilityData Answer { get; }
+
+		// Triggered by event.shove, several at once: waits half a second, with nothing for a client to run.
 		public AbilityData Brace { get; }
 
 		// Bound to shoot: a coded behavior that launches a ball along +X and ends a tick later.
@@ -1326,6 +1452,22 @@ public class PredictionTests
 				effectComponents: [new ModifierTagsEffectComponent(Container("state.marked"))],
 				visibility: EffectVisibility.ServerOnly);
 
+			Alarm = new EffectData(
+				"Alarm",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
+				effectComponents: [new ModifierTagsEffectComponent(Container("state.alarmed"))],
+				visibility: EffectVisibility.ServerOnly);
+
+			Call = new EffectData(
+				"Call",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
+				effectComponents: [new ModifierTagsEffectComponent(Container("state.called"))],
+				visibility: EffectVisibility.ServerOnly);
+
 			Stun = new EffectData(
 				"Stun",
 				new DurationData(
@@ -1361,15 +1503,27 @@ public class PredictionTests
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.hit")),
 				behaviorFactory: () => new GraphAbilityBehavior(glow));
 
+			Alert = new AbilityData(
+				"Alert",
+				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag("state.alarmed")),
+				activationOwnedTags: Container("state.alert"),
+				behaviorFactory: () => new GraphAbilityBehavior(glow));
+
 			Graph spark = Spark();
 			Sparks = new AbilityData(
 				"Sparks",
 				behaviorFactory: () => new GraphAbilityBehavior(spark),
 				inputBinding: AbilityInputBinding.ForAction("spark"));
 
+			Answer = new AbilityData(
+				"Answer",
+				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag("state.called")),
+				behaviorFactory: () => new GraphAbilityBehavior(SparkOnce()));
+
 			Graph wait = Wait();
 			Brace = new AbilityData(
 				"Brace",
+				instancingPolicy: AbilityInstancingPolicy.PerExecution,
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.shove")),
 				behaviorFactory: () => new GraphAbilityBehavior(wait));
 
@@ -1405,6 +1559,8 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);
 			Registry.Register(AssetKind.Ability, "uid://sparks", Sparks);
 			Registry.Register(AssetKind.Ability, "uid://brace", Brace);
+			Registry.Register(AssetKind.Ability, "uid://answer", Answer);
+			Registry.Register(AssetKind.Ability, "uid://alert", Alert);
 			Registry.Register(AssetKind.Ability, "uid://guard", Guard);
 			Registry.Register(AssetKind.Ability, "uid://shoot", Shoot);
 			Registry.Register(AssetKind.Ability, "uid://server-volley", ServerVolley);
@@ -1477,6 +1633,17 @@ public class PredictionTests
 			graph.AddConnection(new Connection(
 				wait.OutputPorts[TimerNode.OnTimerEndPort],
 				count.InputPorts[ActionNode.InputPort]));
+			return graph;
+		}
+
+		private Graph SparkOnce()
+		{
+			var graph = new Graph();
+			var spark = new SparkNode(Log);
+			graph.AddNode(spark);
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				spark.InputPorts[ActionNode.InputPort]));
 			return graph;
 		}
 
@@ -1791,6 +1958,8 @@ public class PredictionTests
 			Abilities.GrantAbilityPermanently(assets.Flinch, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Sparks, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Brace, 1, LevelComparison.None, this);
+			Abilities.GrantAbilityPermanently(assets.Answer, 1, LevelComparison.None, this);
+			Abilities.GrantAbilityPermanently(assets.Alert, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Guard, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Shoot, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.ServerVolley, 1, LevelComparison.None, this);

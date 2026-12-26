@@ -262,7 +262,7 @@ entity.EffectsManager.ApplyEffect(grantEffect3);
 `AbilityDeactivationPolicy` controls behavior when a grant source is removed or inhibited:
 
 - **CancelImmediately**: Cancel all active instances and remove/inhibit immediately.
-- **RemoveOnEnd**: Wait for all active instances to end before removing/inhibiting.
+- **RemoveOnEnd**: Wait for all active instances to end before removing/inhibiting. An ability waiting to be removed can't start new ones, unless it's granted again.
 - **Ignore**: The grant source ignores removal/inhibition requests entirely.
 
 A removal or an inhibition under `CancelImmediately` cancels **every** active instance, which matters for [`PerExecution`](#perexecution) abilities running several at once, and reports `AbilityEndedData.WasCanceled == true` — the ability was torn away rather than allowed to finish.
@@ -441,11 +441,11 @@ entity.Abilities.OnAbilityRemoved += handle =>
 };
 ```
 
-The handle is safe to use as a key: it is created once per ability and stays the same object for that ability's whole life. Inside the removed handler it can still be read, and becomes invalid immediately after.
+The handle is safe to use as a key: it is created once per ability and stays the same object for that ability's whole life. Inside the removed handler it can still be read, and becomes invalid immediately after. The ability is off the entity by then, so granting it again there adds a new one with its own handle.
 
 **Granted vs. changed.** Granting an ability the entity already has adds a [grant source](#grant-sources-and-policies) rather than a second ability, so it raises `OnAbilityChanged` — and only if the [level override policy](#level-override-policy) actually moved the level, or the new source flipped inhibition. A repeat grant that resolves to the same values is silent.
 
-**Activated and ended are a matched pair.** Both track the *ability*, not its instances, so a second concurrent instance of a [`PerExecution`](#perexecution) ability raises neither: activation reports the inactive-to-active transition, ending reports the last instance going away. `OnAbilityActivated` is raised before the behavior starts, so it always arrives before the matching `OnAbilityEnded` — including for a behavior that finishes inside `OnStarted`.
+**Activated and ended are a matched pair.** Both track the *ability*, not its instances, so a second concurrent instance of a [`PerExecution`](#perexecution) ability raises neither: activation reports the inactive-to-active transition, ending reports the last instance going away. An ability its own behavior starts again in `OnEnded` stays active, so it raises neither. `OnAbilityActivated` is raised before the behavior starts, so it always arrives before the matching `OnAbilityEnded` — including for a behavior that finishes inside `OnStarted`. A listener can cancel the ability there, and its behavior then never starts.
 
 ```csharp
 entity.Abilities.OnAbilityEnded += data =>
@@ -530,9 +530,9 @@ if (entity.Abilities.TryGetAbility(abilityData, out AbilityHandle? handle))
 `AbilityActivationFailures` is a **Flags Enum** that indicates all reasons why an activation failed. Unlike a simple result code, this allows the system to report multiple failures simultaneously (e.g., Insufficient Resources AND Cooldown).
 
 - **None**: Successfully activated.
-- **InvalidHandler**: The ability handle is invalid.
+- **InvalidHandler**: The ability handle is invalid, or nothing grants the ability anymore.
 - **Inhibited**: Ability is inhibited by its granting effect.
-- **PersistentInstanceActive**: A non-retriggerable persistent instance is already active.
+- **PersistentInstanceActive**: A persistent instance is already active, and the ability doesn't retrigger or that instance is just ending.
 - **Cooldown**: Ability is on cooldown.
 - **InsufficientResources**: Cannot afford the cost.
 - **OwnerTagRequirements**: Owner doesn't meet tag requirements.
@@ -887,7 +887,7 @@ var abilityData = new AbilityData(
 
 ### Tag Added Trigger
 
-Activate when a tag is added to the entity:
+Activate once each time a tag is added to the entity. A tag it already has when the ability is granted doesn't count:
 
 ```csharp
 var abilityData = new AbilityData(
@@ -900,7 +900,7 @@ var abilityData = new AbilityData(
 
 ### Tag Present Trigger
 
-Stay active while a tag is present. This acts as a toggle:
+Stay active while a tag is present. This acts as a toggle. The ability starts once each time the tag appears. If it ends or is canceled while the tag is still there, it stays off until the tag goes away and appears again. If something blocks it when the tag appears, it tries again whenever the entity's tags change, until it starts:
 
 ```csharp
 var abilityData = new AbilityData(
