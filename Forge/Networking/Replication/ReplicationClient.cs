@@ -170,10 +170,17 @@ public sealed class ReplicationClient
 
 	/// <summary>
 	/// Gets or sets how many ticks the entities this client predicts keep to roll back to, read as the first one is
-	/// bound: a state packet older than that can't be checked. Zero keeps as many as the input may lead the server by,
-	/// <see cref="NetworkSession.MaxInputLead"/>.
+	/// bound: a state packet older than that can't be checked. Zero keeps the most there can be, as many as the input
+	/// may lead the server by, <see cref="NetworkSession.MaxInputLead"/>: the server says nothing of what came before.
 	/// </summary>
-	public int PredictionHistoryTicks { get; set; }
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when set to more ticks than that.</exception>
+	public int PredictionHistoryTicks
+	{
+		get;
+		set => field = value <= MaxHistoryTicks
+			? value
+			: throw new ArgumentOutOfRangeException(nameof(value), value, $"The most is {MaxHistoryTicks} ticks.");
+	}
 
 	/// <summary>
 	/// Gets or sets what an effect whose <see cref="EffectData.Visibility"/> is <see cref="EffectVisibility.Default"/>
@@ -263,6 +270,8 @@ public sealed class ReplicationClient
 		x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
 		_session.Clock.TickRate);
 
+	private int MaxHistoryTicks => (int)Math.Ceiling(_session.Clock.TicksIn(NetworkSession.MaxInputLead));
+
 	// The entities this client predicts, made as the first one is bound or spawned.
 	private PredictionTimeline Timeline
 	{
@@ -270,9 +279,7 @@ public sealed class ReplicationClient
 		{
 			if (_timeline is null)
 			{
-				int capacity = PredictionHistoryTicks > 0
-					? PredictionHistoryTicks
-					: (int)Math.Ceiling(_session.Clock.TicksIn(NetworkSession.MaxInputLead));
+				int capacity = PredictionHistoryTicks > 0 ? PredictionHistoryTicks : MaxHistoryTicks;
 				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime);
 				_timeline.EnteredLimbo += x => EnteredLimbo?.Invoke(x);
 				_timeline.LeftLimbo += x => LeftLimbo?.Invoke(x);

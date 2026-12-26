@@ -178,6 +178,19 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_client_keeps_no_more_ticks_than_its_input_may_lead_by()
+	{
+		ReplicationClient mirror = new Rig(NetworkConditions.Good).Mirror;
+		const int most = (int)(NetworkSession.MaxInputLead * TickRate);
+
+		mirror.PredictionHistoryTicks = most;
+		Action more = () => mirror.PredictionHistoryTicks = most + 1;
+
+		more.Should().Throw<ArgumentOutOfRangeException>();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void The_owner_runs_ahead_of_the_server_and_every_packet_agrees()
 	{
 		var rig = new Rig(NetworkConditions.Good);
