@@ -33,6 +33,15 @@ internal sealed class Ability
 	internal record struct BehaviorBinding(IAbilityBehavior Behavior, AbilityBehaviorContext Context, long HoldOrder);
 
 	/// <summary>
+	/// A running instance, with where it stood with the trigger's tag.
+	/// </summary>
+	/// <param name="Instance">The running instance.</param>
+	/// <param name="TagLink">Where the instance stood with the trigger's tag.</param>
+	internal readonly record struct InstanceSnapshot(
+		AbilityInstance Instance,
+		AbilityInstance.TriggerTagLink TagLink);
+
+	/// <summary>
 	/// A running instance's behavior, with what it was started with and its captured run.
 	/// </summary>
 	/// <param name="Instance">The running instance.</param>
@@ -284,25 +293,27 @@ internal sealed class Ability
 	internal Snapshot CaptureSnapshot()
 	{
 		var behaviors = new List<BehaviorSnapshot>(_behaviors.Count);
-		var instances = new List<AbilityInstance>(_activeInstances.Count);
-		var unreached = new List<AbilityInstance>();
+		var instances = new List<InstanceSnapshot>(_activeInstances.Count);
+		var unreached = new List<InstanceSnapshot>();
 
 		foreach (AbilityInstance instance in _activeInstances)
 		{
+			var captured = new InstanceSnapshot(instance, instance.TagLink);
+
 			if (!_behaviors.TryGetValue(instance, out BehaviorBinding binding))
 			{
-				instances.Add(instance);
+				instances.Add(captured);
 				continue;
 			}
 
 			// A run the snapshot can't reach is left out of it.
 			if (binding.Behavior is not ISnapshotAbilityBehavior behavior)
 			{
-				unreached.Add(instance);
+				unreached.Add(captured);
 				continue;
 			}
 
-			instances.Add(instance);
+			instances.Add(captured);
 			behaviors.Add(new BehaviorSnapshot(instance, binding, behavior.CaptureSnapshot()));
 		}
 
@@ -311,12 +322,11 @@ internal sealed class Ability
 			IsInhibited,
 			[.. instances],
 			[.. unreached],
-			_persistentInstance is not null && instances.Contains(_persistentInstance) ? _persistentInstance : null,
+			instances.Exists(x => x.Instance == _persistentInstance) ? _persistentInstance : null,
 			_activeCooldownHandles is null ? [] : [.. _activeCooldownHandles],
 			[.. behaviors],
 			OnAbilityDeactivated,
-			_triggerTagState,
-			[.. _activeInstances.FindAll(x => x.HasLostTag)]);
+			_triggerTagState);
 	}
 
 	// Puts the ability back into this same object without raising anything. An instance started since the snapshot is
@@ -334,7 +344,7 @@ internal sealed class Ability
 			{
 				unreached.Add(new KeyValuePair<AbilityInstance, BehaviorBinding>(instance, binding));
 			}
-			else if (Array.IndexOf(snapshot.ActiveInstances, instance) < 0)
+			else if (!Array.Exists(snapshot.ActiveInstances, x => x.Instance == instance))
 			{
 				DropInstance(instance);
 			}
@@ -344,17 +354,23 @@ internal sealed class Ability
 		// those that started since still holds its tags, and one that ended since holds none.
 		foreach (KeyValuePair<AbilityInstance, BehaviorBinding> run in unreached)
 		{
-			if (Array.IndexOf(snapshot.UnreachedInstances, run.Key) < 0)
+			if (!Array.Exists(snapshot.UnreachedInstances, x => x.Instance == run.Key))
 			{
 				RestoreOwnedTags(held: true);
+
+				// The restored tags tell whether it's gone.
+				if (run.Key.TagLink == AbilityInstance.TriggerTagLink.Lost)
+				{
+					run.Key.TagLink = AbilityInstance.TriggerTagLink.Held;
+				}
 			}
 		}
 
-		foreach (AbilityInstance instance in snapshot.UnreachedInstances)
+		foreach (InstanceSnapshot captured in snapshot.UnreachedInstances)
 		{
-			if (unreached.Exists(x => x.Key == instance))
+			if (unreached.Exists(x => x.Key == captured.Instance))
 			{
-				instance.HasLostTag = Array.IndexOf(snapshot.LostTagInstances, instance) >= 0;
+				captured.Instance.TagLink = captured.TagLink;
 			}
 			else
 			{
@@ -367,10 +383,10 @@ internal sealed class Ability
 		_activeInstances.Clear();
 		_behaviors.Clear();
 
-		foreach (AbilityInstance instance in snapshot.ActiveInstances)
+		foreach (InstanceSnapshot captured in snapshot.ActiveInstances)
 		{
-			instance.Restore(Array.IndexOf(snapshot.LostTagInstances, instance) >= 0);
-			_activeInstances.Add(instance);
+			captured.Instance.Restore(captured.TagLink);
+			_activeInstances.Add(captured.Instance);
 		}
 
 		foreach (KeyValuePair<AbilityInstance, BehaviorBinding> run in unreached)
@@ -1238,15 +1254,12 @@ internal sealed class Ability
 
 			_activeInstances.Add(instance);
 
-			if (FollowsTag)
+			if (FollowsTag && hadTag)
 			{
-				instance.HasLostTag = hadTag && _triggerTagState == TriggerTagState.Absent;
-
-				if (_triggerTagState == TriggerTagState.Appeared)
-				{
-					_triggerTagState = TriggerTagState.Answered;
-				}
+				instance.TagLink = AbilityInstance.TriggerTagLink.Lost;
 			}
+
+			LinkRunsToTag();
 
 			try
 			{
@@ -1266,7 +1279,7 @@ internal sealed class Ability
 			_startsPending = startsPending;
 		}
 
-		if (instance.HasLostTag)
+		if (instance.TagLink == AbilityInstance.TriggerTagLink.Lost)
 		{
 			instance.Cancel();
 		}
@@ -1399,7 +1412,7 @@ internal sealed class Ability
 					: TriggerTagState.Answered;
 			}
 
-			LetRunsAnswerTag();
+			LinkRunsToTag();
 
 			Owner.Tags.OnTagsTracked += TrackTriggerTag;
 			Owner.Tags.OnTagsChanged += _tagChangedHandler;
@@ -1460,38 +1473,48 @@ internal sealed class Ability
 	// Hears of every tag change first, before a listener can change the tags again.
 	private void TrackTriggerTag(TagContainer container)
 	{
-		bool wasAbsent = _triggerTagState == TriggerTagState.Absent;
-		bool isAbsent = !container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag);
-
-		if (isAbsent == wasAbsent)
+		if (container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
 		{
+			if (_triggerTagState == TriggerTagState.Absent)
+			{
+				_triggerTagState = TriggerTagState.Appeared;
+			}
+
+			LinkRunsToTag();
 			return;
 		}
 
-		_triggerTagState = isAbsent ? TriggerTagState.Absent : TriggerTagState.Appeared;
+		_triggerTagState = TriggerTagState.Absent;
 
-		if (!FollowsTag)
+		foreach (AbilityInstance instance in _activeInstances)
+		{
+			if (instance.TagLink == AbilityInstance.TriggerTagLink.Held)
+			{
+				instance.TagLink = AbilityInstance.TriggerTagLink.Lost;
+			}
+		}
+	}
+
+	// A run that goes on as the tag is there answers it. One that's starting may have lost it and goes on now that it's
+	// back.
+	private void LinkRunsToTag()
+	{
+		if (!FollowsTag || _triggerTagState == TriggerTagState.Absent)
 		{
 			return;
 		}
 
 		foreach (AbilityInstance instance in _activeInstances)
 		{
-			// One that's starting goes on if its tag is back by the time it has started.
-			instance.HasLostTag = isAbsent || (instance.HasLostTag && !instance.IsStarting);
-		}
+			if (instance.TagLink == AbilityInstance.TriggerTagLink.None || instance.IsStarting)
+			{
+				instance.TagLink = AbilityInstance.TriggerTagLink.Held;
+			}
 
-		LetRunsAnswerTag();
-	}
-
-	// A run that goes on as the tag is there answers it, whether the tag appeared or a restore kept the run.
-	private void LetRunsAnswerTag()
-	{
-		if (FollowsTag
-			&& _triggerTagState == TriggerTagState.Appeared
-			&& _activeInstances.Exists(x => !x.HasLostTag && !x.IsEnding))
-		{
-			_triggerTagState = TriggerTagState.Answered;
+			if (instance.TagLink == AbilityInstance.TriggerTagLink.Held && !instance.IsEnding)
+			{
+				_triggerTagState = TriggerTagState.Answered;
+			}
 		}
 	}
 
@@ -1531,7 +1554,7 @@ internal sealed class Ability
 	private void EndRunsOfLostTag()
 	{
 		// One that's starting is settled once it has its tags.
-		if (!_activeInstances.Exists(x => x.HasLostTag && !x.IsStarting))
+		if (!_activeInstances.Exists(x => x.TagLink == AbilityInstance.TriggerTagLink.Lost && !x.IsStarting))
 		{
 			return;
 		}
@@ -1540,7 +1563,8 @@ internal sealed class Ability
 
 		try
 		{
-			CancelInstances(_activeInstances.FindAll(x => x.HasLostTag && !x.IsStarting));
+			CancelInstances(_activeInstances.FindAll(
+				x => x.TagLink == AbilityInstance.TriggerTagLink.Lost && !x.IsStarting));
 		}
 		finally
 		{
@@ -1584,16 +1608,14 @@ internal sealed class Ability
 	/// <param name="Behaviors">Each running instance's behavior and its captured run.</param>
 	/// <param name="OnAbilityDeactivated">Who waits for the ability to end, such as a pending removal.</param>
 	/// <param name="TriggerTagState">Where the trigger stood with its tag.</param>
-	/// <param name="LostTagInstances">The running instances that were about to end for their tag.</param>
 	internal sealed record Snapshot(
 		int Level,
 		bool IsInhibited,
-		AbilityInstance[] ActiveInstances,
-		AbilityInstance[] UnreachedInstances,
+		InstanceSnapshot[] ActiveInstances,
+		InstanceSnapshot[] UnreachedInstances,
 		AbilityInstance? PersistentInstance,
 		ActiveEffectHandle?[] CooldownHandles,
 		BehaviorSnapshot[] Behaviors,
 		Action<Ability>? OnAbilityDeactivated,
-		TriggerTagState TriggerTagState,
-		AbilityInstance[] LostTagInstances);
+		TriggerTagState TriggerTagState);
 }

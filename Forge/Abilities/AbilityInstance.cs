@@ -11,6 +11,18 @@ namespace Gamesmiths.Forge.Abilities;
 /// </summary>
 internal sealed class AbilityInstance
 {
+	internal enum TriggerTagLink : byte
+	{
+		// The trigger's tag hasn't been there since the instance runs.
+		None = 0,
+
+		// The tag is there. Where a restore took it, the next tag change ends the instance if it isn't back.
+		Held = 1,
+
+		// The tag went, which ends the instance. It may be back already.
+		Lost = 2,
+	}
+
 	private readonly Ability _ability;
 
 	private bool _isCanceled;
@@ -25,8 +37,7 @@ internal sealed class AbilityInstance
 	// Whether the instance is giving its tags back or was canceled as it started, still active.
 	internal bool IsEnding => _isEnding || _isCanceled;
 
-	// Whether the trigger's tag went since the instance runs, which ends it. It may be back already.
-	internal bool HasLostTag { get; set; }
+	internal TriggerTagLink TagLink { get; set; }
 
 	internal IForgeEntity? Target { get; }
 
@@ -94,10 +105,10 @@ internal sealed class AbilityInstance
 	}
 
 	// An entity restore brings the instance back running. The tags it owns come back with the entity's tags.
-	internal void Restore(bool hasLostTag)
+	internal void Restore(TriggerTagLink tagLink)
 	{
 		IsActive = true;
-		HasLostTag = hasLostTag;
+		TagLink = tagLink;
 		Handle.Restore(this);
 	}
 
