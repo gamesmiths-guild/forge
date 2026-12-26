@@ -771,6 +771,85 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
+	public void A_run_a_snapshot_cannot_reach_answers_a_tag_the_snapshot_did_not_have()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+
+		AbilityHandle ability = Grant(entity, new AbilityData(
+			"Coded",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationOwnedTags: Tags("color.red"),
+			behaviorFactory: () => new CodedBehavior()));
+
+		EntitySnapshot before = EntitySimulation.CaptureSnapshot(entity);
+		ability.TryActivate(out _).Should().BeTrue();
+		EntitySimulation.RestoreSnapshot(entity, before);
+		Apply(entity, Tagged("Red", "color.red"));
+
+		ability.Cancel();
+		Apply(entity, Tagged("Blue", "color.blue"));
+		ability.IsActive.Should().BeFalse("the run it ended had answered the tag");
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
+	public void A_run_a_snapshot_cannot_reach_answers_a_tag_that_waited_for_one()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+
+		AbilityHandle ability = Grant(entity, new AbilityData(
+			"Coded",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			activationBlockedTags: Tags("item.equipment.weapon.sword"),
+			behaviorFactory: () => new CodedBehavior()));
+
+		ActiveEffectHandle blocker = Apply(entity, Tagged("Blocker", "item.equipment.weapon.sword"))!;
+		Apply(entity, Tagged("Red", "color.red"));
+		EntitySnapshot blocked = EntitySimulation.CaptureSnapshot(entity);
+
+		entity.EffectsManager.RemoveEffect(blocker);
+		ability.IsActive.Should().BeTrue();
+		EntitySimulation.RestoreSnapshot(entity, blocked);
+		ability.IsActive.Should().BeTrue();
+
+		ability.Cancel();
+		entity.EffectsManager.RemoveEffect(blocker);
+		ability.IsActive.Should().BeFalse("the run it ended had answered the tag");
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
+	public void A_run_a_snapshot_cannot_reach_goes_on_when_a_restore_brings_its_tag_back()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		bool throws = false;
+
+		entity.Tags.OnTagsChanged += _ =>
+		{
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("listener");
+			}
+		};
+
+		AbilityHandle ability = Grant(entity, new AbilityData(
+			"Coded",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+			behaviorFactory: () => new CodedBehavior()));
+
+		ActiveEffectHandle red = Apply(entity, Tagged("Red", "color.red"))!;
+		EntitySnapshot running = EntitySimulation.CaptureSnapshot(entity);
+
+		throws = true;
+		entity.Invoking(x => x.EffectsManager.RemoveEffect(red)).Should().Throw<InvalidOperationException>();
+		EntitySimulation.RestoreSnapshot(entity, running);
+		Apply(entity, Tagged("Blue", "color.blue"));
+		ability.IsActive.Should().BeTrue("the restored entity has the tag");
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
 	public void A_coded_behavior_with_the_snapshot_contract_is_put_back_and_takes_hold_in_order()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);

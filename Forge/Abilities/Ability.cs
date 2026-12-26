@@ -316,7 +316,7 @@ internal sealed class Ability
 			[.. behaviors],
 			OnAbilityDeactivated,
 			_triggerTagState,
-			[.. instances.FindAll(x => x.HasLostTag)]);
+			[.. _activeInstances.FindAll(x => x.HasLostTag)]);
 	}
 
 	// Puts the ability back into this same object without raising anything. An instance started since the snapshot is
@@ -352,7 +352,11 @@ internal sealed class Ability
 
 		foreach (AbilityInstance instance in snapshot.UnreachedInstances)
 		{
-			if (!unreached.Exists(x => x.Key == instance))
+			if (unreached.Exists(x => x.Key == instance))
+			{
+				instance.HasLostTag = Array.IndexOf(snapshot.LostTagInstances, instance) >= 0;
+			}
+			else
 			{
 				RestoreOwnedTags(held: false);
 			}
@@ -1395,6 +1399,8 @@ internal sealed class Ability
 					: TriggerTagState.Answered;
 			}
 
+			LetRunsAnswerTag();
+
 			Owner.Tags.OnTagsTracked += TrackTriggerTag;
 			Owner.Tags.OnTagsChanged += _tagChangedHandler;
 			return;
@@ -1473,11 +1479,19 @@ internal sealed class Ability
 		{
 			// One that's starting goes on if its tag is back by the time it has started.
 			instance.HasLostTag = isAbsent || (instance.HasLostTag && !instance.IsStarting);
+		}
 
-			if (!isAbsent && !instance.HasLostTag && !instance.IsEnding)
-			{
-				_triggerTagState = TriggerTagState.Answered;
-			}
+		LetRunsAnswerTag();
+	}
+
+	// A run that goes on as the tag is there answers it, whether the tag appeared or a restore kept the run.
+	private void LetRunsAnswerTag()
+	{
+		if (FollowsTag
+			&& _triggerTagState == TriggerTagState.Appeared
+			&& _activeInstances.Exists(x => !x.HasLostTag && !x.IsEnding))
+		{
+			_triggerTagState = TriggerTagState.Answered;
 		}
 	}
 
