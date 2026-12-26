@@ -158,6 +158,27 @@ public class GraphReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Graphs")]
+	public void A_server_that_left_has_no_say_over_an_entity_another_took_in()
+	{
+		var earlier = new Rig();
+		var rig = new Rig();
+		Client client = rig.Join();
+		var entity = new Entity(rig.Assets.Tags, rig.Cues) { NetworkId = new NetworkEntityId(1) };
+		earlier.Server.Replication!.Register(entity, 0, PeerId.None);
+		earlier.Server.Disconnect();
+		rig.Spawn(entity);
+
+		earlier.Server.Replication.Unregister(entity).Should().BeFalse();
+		earlier.Server.Disconnect();
+		Activate(entity, rig.Assets.Cast);
+		rig.Step(40);
+
+		client.Assets.Log.Should().Contain("flash 7");
+		earlier.Server.Replication.Entities.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Graphs")]
 	public void A_run_too_short_to_be_seen_still_brings_its_actions()
 	{
 		var rig = new Rig();
@@ -1028,10 +1049,10 @@ public class GraphReplicationTests
 			return client;
 		}
 
-		public Entity Spawn()
+		public Entity Spawn(Entity? entity = null)
 		{
-			var entity = new Entity(Assets.Tags, Cues) { NetworkId = Server.Replication!.AllocateId() };
-			Server.Replication.Register(entity, 0, PeerId.None);
+			entity ??= new Entity(Assets.Tags, Cues) { NetworkId = Server.Replication!.AllocateId() };
+			Server.Replication!.Register(entity, 0, PeerId.None);
 			_entities.Add(entity);
 			return entity;
 		}

@@ -204,7 +204,7 @@ public sealed class ReplicationServer
 	/// finds the one it made ahead of the server by.</param>
 	/// <returns>The entity's replication record.</returns>
 	/// <exception cref="ArgumentException">Thrown when the entity has no id, its id is taken, it's registered already,
-	/// or the registry has no such scene.</exception>
+	/// here or with another server, or the registry has no such scene.</exception>
 	public ReplicatedEntity Register(IForgeEntity entity, int sceneIndex, PeerId owner, SpawnKey? spawnKey = null)
 	{
 		if (!entity.NetworkId.IsValid)
@@ -212,7 +212,8 @@ public sealed class ReplicationServer
 			throw new ArgumentException("Give the entity its network id before registering it.", nameof(entity));
 		}
 
-		if (_entities.ContainsKey(entity.NetworkId) || _byEntity.ContainsKey(entity))
+		// An entity has room for one server: what watches it and what's settled for its session are kept on it.
+		if (_entities.ContainsKey(entity.NetworkId) || entity.Abilities.GraphObserver is not null)
 		{
 			throw new ArgumentException($"{entity.NetworkId} is already being replicated.", nameof(entity));
 		}
@@ -222,6 +223,7 @@ public sealed class ReplicationServer
 			throw new ArgumentException($"The registry has no scene {sceneIndex}.", nameof(sceneIndex));
 		}
 
+		BodyState? body = BodySource(entity);
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 		_predictionScope ??= new PredictionScope(
 			x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
@@ -238,7 +240,7 @@ public sealed class ReplicationServer
 			owner,
 			_session.TagsManager,
 			_session.Clock,
-			BodySource(entity),
+			body,
 			spawnKey,
 			_predictionScope);
 		_entities[entity.NetworkId] = replicated;
@@ -488,8 +490,7 @@ public sealed class ReplicationServer
 		return new ReplicatedGraph(instance, processor, context, assetIndex);
 	}
 
-	// The session is over: the entities live on, and their cues, graphs and effects are no longer anything to this
-	// server.
+	// The session is over: the entities live on, no longer anything to this server, and another may take them in.
 	internal void StopObserving()
 	{
 		foreach (ReplicatedEntity replicated in _entityList)
@@ -503,12 +504,13 @@ public sealed class ReplicationServer
 			{
 				shots.Observer = null;
 			}
+
+			LagCompensation.Untrack(replicated);
 		}
 
-		foreach (ReplicatedEntity entity in _entityList)
-		{
-			LagCompensation.Untrack(entity);
-		}
+		_entities.Clear();
+		_byEntity.Clear();
+		_entityList.Clear();
 	}
 
 	internal void AddClient(NetworkPeer peer)

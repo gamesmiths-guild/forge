@@ -569,6 +569,27 @@ public class EffectReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Effects")]
+	public void An_entity_a_server_has_is_not_another_s_to_register()
+	{
+		var rig = new Rig();
+		Client client = rig.Join();
+		rig.Server.Replication!.DefaultEffectVisibility = EffectVisibility.ServerOnly;
+		Entity entity = rig.Spawn();
+		Rig.Apply(entity, rig.Assets.Blessed);
+		var other = new Rig(assets: rig.Assets);
+
+		Action register = () => other.Server.Replication!.Register(entity, 0, PeerId.None);
+
+		register.Should().Throw<ArgumentException>();
+		rig.Step(6);
+		Names(client.Only()).Should().BeEmpty("the server that has it still says who hears of its effects");
+
+		rig.Server.Replication.Unregister(entity);
+		register.Should().NotThrow();
+	}
+
+	[Fact]
+	[Trait("Networking", "Effects")]
 	public void An_effect_the_registry_does_not_list_stays_on_the_server_and_says_so_once()
 	{
 		var rig = new Rig();
