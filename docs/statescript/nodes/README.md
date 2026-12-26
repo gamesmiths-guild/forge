@@ -65,7 +65,7 @@ graph.AddConnection(new Connection(
 
 ### EventPort
 
-Carries regular messages. Does **not** propagate disable-subgraph signals. Used by Action node outputs, Condition node outputs, and State node event outputs (OnActivate, OnDeactivate, OnAbort).
+Carries regular messages. Never **starts** a disable-subgraph signal, but passes on one that reaches its node. Used by Action node outputs, Condition node outputs, and State node event outputs (OnActivate, OnDeactivate, OnAbort).
 
 ### SubgraphPort
 
