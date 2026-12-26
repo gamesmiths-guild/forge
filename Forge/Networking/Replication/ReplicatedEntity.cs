@@ -216,10 +216,14 @@ public sealed class ReplicatedEntity
 		long ticksKept = (long)Math.Ceiling(clock.TicksIn(NetworkSession.MaxInputLead));
 		BlockedChanges = new OwnerChanges<ushort>(ticksKept);
 		WaitingChanges = new OwnerChanges<WaitingAbility>(ticksKept);
-		entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
-		entity.Abilities.OnTriggerWaitChanged = () => NoteWaitingChange(ChangeTick());
-		NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
-		NoteWaitingChange(clock.Tick - 1);
+
+		if (entity.Abilities.TracksPrediction)
+		{
+			entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
+			entity.Abilities.OnTriggerWaitChanged = () => NoteWaitingChange(ChangeTick());
+			NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
+			NoteWaitingChange(clock.Tick - 1);
+		}
 	}
 
 	// Lets go of the entity's abilities.
@@ -258,11 +262,14 @@ public sealed class ReplicatedEntity
 
 		CaptureTags(tick);
 
-		// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds come
-		// after its own tick, the first the server's ticks had it by.
-		NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
-		BlockedChanges.Stamp(tick);
-		WaitingChanges.Stamp(tick);
+		if (Entity.Abilities.TracksPrediction)
+		{
+			// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds
+			// come after its own tick, the first the server's ticks had it by.
+			NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
+			BlockedChanges.Stamp(tick);
+			WaitingChanges.Stamp(tick);
+		}
 
 		foreach (CueInstance cue in Cues)
 		{

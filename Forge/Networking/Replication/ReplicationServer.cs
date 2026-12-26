@@ -214,6 +214,9 @@ public sealed class ReplicationServer
 			throw new ArgumentException($"The registry has no scene {sceneIndex}.", nameof(sceneIndex));
 		}
 
+		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
+		entity.Abilities.TracksPrediction = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
+
 		var replicated = new ReplicatedEntity(
 			entity,
 			sceneIndex,
@@ -236,9 +239,6 @@ public sealed class ReplicationServer
 		{
 			shots.Observer = _shotObserver;
 		}
-
-		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
-		entity.Abilities.TracksPrediction = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
 
 		foreach (PersistentCue cue in EntitySimulation.PersistentCues(entity))
 		{
