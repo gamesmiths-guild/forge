@@ -623,6 +623,40 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections);
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(0)]
+	[InlineData(17)]
+	public void An_owner_that_lost_many_changes_answers_the_tag_the_server_did(int changesSince)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Func<int> served = CountAnswers(rig.ServerPlayer, rig.ServerAssets);
+		Func<int> predicted = CountAnswers(player, rig.Assets);
+
+		// None of this reaches the owner until it's over: the ability waits for the block to end, and the dash has it
+		// answer. Then more abilities wait, one more each tick.
+		rig.LosesServerPackets = true;
+		Apply(rig, rig.ServerAssets.Hush);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(31);
+		rig.Press("dash");
+		rig.Idle(8);
+		served().Should().Be(1);
+		Apply(rig, rig.ServerAssets.Hush);
+
+		for (int i = 0; i < changesSince; i++)
+		{
+			GrantWaiting(rig, i);
+			rig.Idle(1);
+		}
+
+		rig.LosesServerPackets = false;
+		rig.Idle(10);
+
+		predicted().Should().Be(1);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void An_ability_that_waits_for_its_tag_on_the_server_alone_is_put_right()
@@ -1648,7 +1682,15 @@ public class PredictionTests
 		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(effect, new EffectOwnership(null, null)));
 	}
 
-	// Counts the runs of the answer from here on.
+	private static void GrantWaiting(Rig rig, int index)
+	{
+		var ability = new AbilityData(
+			$"Waiting {index}",
+			abilityTags: new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag("ability.answer")]),
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(rig.ServerAssets.Tag("state.called")));
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(ability, 1, LevelComparison.None, null);
+	}
+
 	// The bytes sent and the corrections of a while in which a server-only effect has granted an ability.
 	private static (long Bytes, long Corrections) GrantHidden(Func<Assets, AbilityData> ability, bool runs = false)
 	{
@@ -1693,6 +1735,7 @@ public class PredictionTests
 		return (rig.Server.Replication.BytesSent - bytes, rig.Mirror.Corrections - corrections);
 	}
 
+	// Counts the runs of the answer from here on.
 	private static Func<int> CountAnswers(Player player, Assets assets)
 	{
 		int runs = 0;
@@ -2486,6 +2529,8 @@ public class PredictionTests
 
 	private sealed class Rig : IReplicationHost
 	{
+		private readonly NetworkConditions _conditions;
+
 		private readonly ConditionedTransport _serverLink;
 		private readonly ConditionedTransport _clientLink;
 		private readonly ClockDilation _dilation = new();
@@ -2524,8 +2569,20 @@ public class PredictionTests
 
 		public ReplicationClient Mirror => Client.Mirror!;
 
+		// Whether what the server sends is lost, on top of the link's conditions.
+		public bool LosesServerPackets
+		{
+			get;
+			set
+			{
+				field = value;
+				_serverLink.Conditions = value ? _conditions with { LossRate = 1 } : _conditions;
+			}
+		}
+
 		public Rig(NetworkConditions conditions, int seed = 1)
 		{
+			_conditions = conditions;
 			var network = new LoopbackNetwork();
 			_serverLink = new ConditionedTransport(network.Server, conditions, new DeterministicRandom((ulong)seed));
 			_clientLink = new ConditionedTransport(

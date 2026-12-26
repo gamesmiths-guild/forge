@@ -5,13 +5,10 @@ using System.Runtime.InteropServices;
 namespace Gamesmiths.Forge.Networking.Replication;
 
 // The latest changes to a set of the entity's that only its owner hears of, oldest first, each the whole set as it left
-// it: the owner replays its ticks against each from the tick it came after.
-internal sealed class OwnerChanges<T>
+// it: the owner replays its ticks against each from the tick it came after. An owner goes back no more than some ticks,
+// so only what the set was within those is kept.
+internal sealed class OwnerChanges<T>(long ticksKept)
 {
-	// How many are kept for an owner that hasn't heard of them, far more than a round trip sees; past it, the oldest a
-	// send took go, and past what a packet carries, the oldest of any, far older than an owner can go back to.
-	private const int MaxKept = 16;
-
 	private readonly List<Change> _changes = [];
 
 	public void Note(List<T> values, long after)
@@ -34,12 +31,7 @@ internal sealed class OwnerChanges<T>
 		}
 
 		_changes.Add(new Change(after, [.. values]));
-
-		while (_changes.Count > MaxKept
-			&& (_changes[0].Stamp != ReplicatedEntity.Pending || _changes.Count > ReplicationCodec.MaxCount))
-		{
-			_changes.RemoveAt(0);
-		}
+		ForgetBefore(after - ticksKept);
 	}
 
 	// Has the send's tick take the changes no send took yet.
@@ -49,6 +41,8 @@ internal sealed class OwnerChanges<T>
 		{
 			_changes[i].Stamp = tick;
 		}
+
+		ForgetBefore(tick - ticksKept);
 	}
 
 	public bool HasSince(long acked)
@@ -67,6 +61,15 @@ internal sealed class OwnerChanges<T>
 		}
 
 		return CollectionsMarshal.AsSpan(_changes)[first..];
+	}
+
+	// Forgets the changes before the last one a tick had.
+	private void ForgetBefore(long tick)
+	{
+		while (_changes.Count > 1 && _changes[1].After <= tick)
+		{
+			_changes.RemoveAt(0);
+		}
 	}
 
 	// The set as a change left it, with the tick it came after and the send that took it.

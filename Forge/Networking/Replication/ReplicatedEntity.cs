@@ -114,11 +114,11 @@ public sealed class ReplicatedEntity
 	internal Dictionary<ushort, long> RemovedTags { get; } = [];
 
 	// The tags that block the entity's abilities, which only the owner hears of: it predicts the abilities they block.
-	internal OwnerChanges<ushort> BlockedChanges { get; } = new();
+	internal OwnerChanges<ushort> BlockedChanges { get; }
 
 	// The abilities whose trigger's tag is there and unanswered, of those the owner predicts: what answers a tag from
 	// outside its ticks, or keeps it from being answered, may be the server's alone to know.
-	internal OwnerChanges<WaitingAbility> WaitingChanges { get; } = new();
+	internal OwnerChanges<WaitingAbility> WaitingChanges { get; }
 
 	internal List<CueInstance> Cues { get; } = [];
 
@@ -212,6 +212,10 @@ public sealed class ReplicatedEntity
 		Array.Fill(ShadowMaxes, int.MinValue);
 		Array.Fill(ShadowBases, int.MinValue);
 
+		// An owner predicts no further ahead than input may lead, and so corrects nothing older.
+		long ticksKept = (long)Math.Ceiling(clock.TicksIn(NetworkSession.MaxInputLead));
+		BlockedChanges = new OwnerChanges<ushort>(ticksKept);
+		WaitingChanges = new OwnerChanges<WaitingAbility>(ticksKept);
 		entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
 		entity.Abilities.OnTriggerWaitChanged = () => NoteWaitingChange(ChangeTick());
 		NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
