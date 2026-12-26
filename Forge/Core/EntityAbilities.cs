@@ -20,10 +20,6 @@ public class EntityAbilities(IForgeEntity owner)
 	private readonly Dictionary<Ability, List<IAbilityGrantSource>> _grantSources = [];
 	private readonly HashSet<AbilityHandle> _grantedAbilities = [];
 
-	// The same handles, in the order they were granted. Walks and lookups follow this order rather than the set's,
-	// whose order also depends on which slots earlier removals freed.
-	private readonly List<AbilityHandle> _grantOrder = [];
-
 	// Reused by both update rails and the presentation pass so the per-frame walk allocates nothing. Sharing one list
 	// is what makes the walk non-re-entrant, which BufferGrantedAbilities enforces rather than leaves to trust.
 	private readonly List<AbilityHandle> _updateBuffer = [];
@@ -117,7 +113,7 @@ public class EntityAbilities(IForgeEntity owner)
 	/// collection. It is live, so copy it first when the loop body can grant or clear abilities: either invalidates any
 	/// open enumerator.
 	/// </remarks>
-	public IReadOnlyCollection<AbilityHandle> GrantedAbilities => _grantOrder;
+	public IReadOnlyCollection<AbilityHandle> GrantedAbilities => GrantOrder;
 
 	/// <summary>
 	/// Gets the tags that block abilities from being used.
@@ -126,6 +122,13 @@ public class EntityAbilities(IForgeEntity owner)
 
 	// Hears of the actions the entity's graphs execute, for a server to tell clients.
 	internal IGraphObserver? GraphObserver { get; set; }
+
+	// The granted abilities, in the order they were granted. Walks and lookups follow this order rather than the set's,
+	// whose order also depends on which slots earlier removals freed.
+	internal List<AbilityHandle> GrantOrder { get; } = [];
+
+	// Hears, on the server, of a trigger that starts or stops waiting to answer its tag.
+	internal Action? OnTriggerWaitChanged { get; set; }
 
 	// On the client that predicts the entity: only the abilities that client can predict activate.
 	internal bool IsPredicted { get; set; }
@@ -152,7 +155,7 @@ public class EntityAbilities(IForgeEntity owner)
 				return true;
 			}
 
-			foreach (AbilityHandle handle in _grantOrder)
+			foreach (AbilityHandle handle in GrantOrder)
 			{
 				if (handle.Ability?.IsChanging == true)
 				{
@@ -478,7 +481,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
 		_grantedAbilities.Add(newAbility.Handle);
-		_grantOrder.Add(newAbility.Handle);
+		GrantOrder.Add(newAbility.Handle);
 		_grantSources[newAbility] = [new PermanentGrantSource()];
 
 		OnAbilityGranted?.Invoke(newAbility.Handle);
@@ -550,7 +553,7 @@ public class EntityAbilities(IForgeEntity owner)
 		ExceptionDispatchInfo? failure = null;
 
 		// Copied because clearing an ability removes its handle from the backing list.
-		foreach (AbilityHandle abilityHandle in _grantOrder.ToArray())
+		foreach (AbilityHandle abilityHandle in GrantOrder.ToArray())
 		{
 			try
 			{
@@ -723,7 +726,7 @@ public class EntityAbilities(IForgeEntity owner)
 	// The behaviors the abilities' running instances run, in grant order and then start order, with their contexts.
 	internal void AddRunningBehaviors(List<Ability.BehaviorBinding> behaviors)
 	{
-		foreach (AbilityHandle handle in _grantOrder)
+		foreach (AbilityHandle handle in GrantOrder)
 		{
 			handle.Ability?.AddRunningBehaviors(behaviors);
 		}
@@ -837,7 +840,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
 		_grantedAbilities.Add(newAbility.Handle);
-		_grantOrder.Add(newAbility.Handle);
+		GrantOrder.Add(newAbility.Handle);
 		_grantSources[newAbility] = [grantSource];
 
 		// Set before announcing the grant, so the handle already reports its settled inhibition state and an inhibited
@@ -908,6 +911,11 @@ public class EntityAbilities(IForgeEntity owner)
 		OnAbilityEnded?.Invoke(abilityEndedData);
 	}
 
+	internal void NotifyTriggerWaitChanged()
+	{
+		OnTriggerWaitChanged?.Invoke();
+	}
+
 	internal void NotifyAbilityActivated(AbilityHandle abilityHandle)
 	{
 		OnAbilityActivated?.Invoke(abilityHandle);
@@ -924,11 +932,11 @@ public class EntityAbilities(IForgeEntity owner)
 
 	internal EntityAbilitiesSnapshot CaptureSnapshot()
 	{
-		var abilities = new GrantedAbilitySnapshot[_grantOrder.Count];
+		var abilities = new GrantedAbilitySnapshot[GrantOrder.Count];
 
 		for (int i = 0; i < abilities.Length; i++)
 		{
-			Ability ability = _grantOrder[i].Ability!;
+			Ability ability = GrantOrder[i].Ability!;
 			abilities[i] = new GrantedAbilitySnapshot(ability, [.. _grantSources[ability]], ability.CaptureSnapshot());
 		}
 
@@ -939,7 +947,7 @@ public class EntityAbilities(IForgeEntity owner)
 	// since the snapshot is dropped with its handle freed.
 	internal void RestoreSnapshot(EntityAbilitiesSnapshot snapshot)
 	{
-		foreach (AbilityHandle handle in _grantOrder)
+		foreach (AbilityHandle handle in GrantOrder)
 		{
 			Ability ability = handle.Ability!;
 
@@ -949,7 +957,7 @@ public class EntityAbilities(IForgeEntity owner)
 			}
 		}
 
-		_grantOrder.Clear();
+		GrantOrder.Clear();
 		_grantedAbilities.Clear();
 		_grantSources.Clear();
 
@@ -964,7 +972,7 @@ public class EntityAbilities(IForgeEntity owner)
 				continue;
 			}
 
-			_grantOrder.Add(granted.Ability.Handle);
+			GrantOrder.Add(granted.Ability.Handle);
 			_grantedAbilities.Add(granted.Ability.Handle);
 			_grantSources[granted.Ability] = [.. granted.GrantSources];
 		}
@@ -975,7 +983,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 	internal void AddHolds(List<EntityHold> holds)
 	{
-		foreach (AbilityHandle handle in _grantOrder)
+		foreach (AbilityHandle handle in GrantOrder)
 		{
 			handle.Ability!.AddHolds(holds);
 		}
@@ -1009,7 +1017,7 @@ public class EntityAbilities(IForgeEntity owner)
 		_updating = true;
 
 		_updateBuffer.Clear();
-		_updateBuffer.AddRange(_grantOrder);
+		_updateBuffer.AddRange(GrantOrder);
 
 		return true;
 	}
@@ -1229,7 +1237,7 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			abilityToRemove.Cleanup();
 			_grantedAbilities.Remove(abilityToRemove.Handle);
-			_grantOrder.Remove(abilityToRemove.Handle);
+			GrantOrder.Remove(abilityToRemove.Handle);
 
 			// The ability is gone for good, so its now-empty entry goes too. Leaving it behind roots the dead Ability
 			// as a dictionary key for the lifetime of the entity, and a revoke/re-grant cycle repeats that without

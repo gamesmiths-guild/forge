@@ -49,6 +49,7 @@ public class PredictionTests
 		"state.alarmed",
 		"state.alert",
 		"ability.dash",
+		"ability.answer",
 		"cue.dash",
 		"cue.trail",
 		"cue.fire",
@@ -564,6 +565,158 @@ public class PredictionTests
 		rig.ServerAssets.Log.Should().Equal("spark");
 		rig.Assets.Log.Should().Equal(heard);
 		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_tag_the_server_could_not_answer_yet_is_answered_by_both_in_the_same_tick(bool hearsOfTheEffect)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Func<int> served = CountAnswers(rig.ServerPlayer, rig.ServerAssets);
+		Func<int> predicted = CountAnswers(player, rig.Assets);
+
+		// The block and the tag land between the same two ticks.
+		Apply(rig, rig.ServerAssets.Hush);
+		Apply(rig, hearsOfTheEffect ? rig.ServerAssets.Shout : rig.ServerAssets.Call);
+		rig.Idle(40);
+
+		served().Should().Be(0);
+		predicted().Should().Be(0);
+		long corrections = rig.Mirror.Corrections;
+
+		// The block is over, and the dash changes the tags in the entity's own tick.
+		rig.Press("dash");
+		rig.Idle(10);
+
+		served().Should().Be(1);
+		predicted().Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections, "the owner started it in the tick the server did");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_tag_the_server_answered_is_not_answered_by_an_owner_that_was_blocked_as_it_heard(
+		bool hearsOfTheEffect)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Func<int> served = CountAnswers(rig.ServerPlayer, rig.ServerAssets);
+
+		Apply(rig, hearsOfTheEffect ? rig.ServerAssets.Shout : rig.ServerAssets.Call);
+		Apply(rig, rig.ServerAssets.Hush);
+		rig.Idle(40);
+
+		served().Should().Be(1);
+		Func<int> predicted = CountAnswers(player, rig.Assets);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("dash");
+		rig.Idle(10);
+
+		served().Should().Be(1);
+		predicted().Should().Be(0);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_that_waits_for_its_tag_on_the_server_alone_is_put_right()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		Apply(rig, rig.ServerAssets.Call);
+		rig.Idle(10);
+		Apply(rig, rig.ServerAssets.Hush);
+		rig.Idle(8);
+
+		Func<int> served = CountAnswers(rig.ServerPlayer, rig.ServerAssets);
+		Func<int> predicted = CountAnswers(player, rig.Assets);
+		long corrections = rig.Mirror.Corrections;
+
+		// Granted anew, it has the tag to answer again, and the block keeps it from doing so.
+		EntityAbilities abilities = rig.ServerPlayer.Abilities;
+		abilities.TryGetAbility(rig.ServerAssets.Answer, out AbilityHandle? answer).Should().BeTrue();
+		abilities.RevokeAbility(answer!, AbilityDeactivationPolicy.CancelImmediately);
+		abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(10);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "nothing else about the entity differs");
+
+		// The block is over there and here, and the tag goes on.
+		rig.Idle(20);
+		corrections = rig.Mirror.Corrections;
+		rig.Press("dash");
+		rig.Idle(10);
+
+		served().Should().Be(1);
+		predicted().Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_tag_the_server_answered_ticks_after_it_came_is_answered_in_that_tick_by_the_owner()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Func<int> served = CountAnswers(rig.ServerPlayer, rig.ServerAssets);
+		Func<int> predicted = CountAnswers(player, rig.Assets);
+
+		// One packet tells the owner of the tag, the block, the end of the block and the tick after its dash.
+		rig.Server.Replication!.SendInterval = 1000;
+		Apply(rig, rig.ServerAssets.Hush);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(32);
+		rig.Press("dash");
+
+		for (int i = 0; i < 30 && served() == 0; i++)
+		{
+			rig.Idle(1);
+		}
+
+		served().Should().Be(1);
+		predicted().Should().Be(0, "the owner never heard of the tag");
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		rig.Idle(20);
+
+		served().Should().Be(1);
+		predicted().Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_granted_by_an_entity_the_owner_does_not_have_waits_for_its_tag_too()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+
+		// Both grant it at the same tick, which the owner gets to first.
+		player.Abilities.GrantAbilityPermanently(rig.Assets.Answer, 1, LevelComparison.None, null);
+		long granted = rig.Client.Clock.Tick;
+
+		while (rig.Server.Clock.Tick <= granted)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, gone);
+		Apply(rig, rig.ServerAssets.Hush);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(12);
+
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(12);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "the owner knows both of its answers wait");
 	}
 
 	[Fact]
@@ -1287,6 +1440,24 @@ public class PredictionTests
 		glows.Log.Should().Equal(["apply", "interrupt"], "its despawn withdrew it before the server's word came");
 	}
 
+	private static void Apply(Rig rig, EffectData effect)
+	{
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(effect, new EffectOwnership(null, null)));
+	}
+
+	// Counts the runs of the answer from here on.
+	private static Func<int> CountAnswers(Player player, Assets assets)
+	{
+		int runs = 0;
+		player.Abilities.OnAbilityActivated += activated =>
+		{
+			player.Abilities.TryGetAbility(assets.Answer, out AbilityHandle? answer);
+			runs += activated == answer ? 1 : 0;
+		};
+
+		return () => runs;
+	}
+
 	// Flash: an instant -10 to Health, with cue.dash.
 	private static EffectData FlashData(Assets assets, CuePrediction prediction)
 	{
@@ -1367,6 +1538,12 @@ public class PredictionTests
 
 		// A second, for the server alone to know of: the state.called tag.
 		public EffectData Call { get; }
+
+		// A second, listed for the owner to hear of: the state.called tag.
+		public EffectData Shout { get; }
+
+		// Half a second, for the server alone to know of: blocks the answer.
+		public EffectData Hush { get; }
 
 		// Half a second, for the server alone to know of: blocks the dash.
 		public EffectData Stun { get; }
@@ -1468,6 +1645,21 @@ public class PredictionTests
 				effectComponents: [new ModifierTagsEffectComponent(Container("state.called"))],
 				visibility: EffectVisibility.ServerOnly);
 
+			Shout = new EffectData(
+				"Shout",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1))),
+				effectComponents: [new ModifierTagsEffectComponent(Container("state.called"))]);
+
+			Hush = new EffectData(
+				"Hush",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(0.5f))),
+				effectComponents: [new BlockAbilityTagsEffectComponent(Container("ability.answer"))],
+				visibility: EffectVisibility.ServerOnly);
+
 			Stun = new EffectData(
 				"Stun",
 				new DurationData(
@@ -1517,6 +1709,7 @@ public class PredictionTests
 
 			Answer = new AbilityData(
 				"Answer",
+				abilityTags: Container("ability.answer"),
 				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag("state.called")),
 				behaviorFactory: () => new GraphAbilityBehavior(SparkOnce()));
 
@@ -1554,6 +1747,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://burning", Burning);
 			Registry.Register(AssetKind.Effect, "uid://pulse", Pulse);
 			Registry.Register(AssetKind.Effect, "uid://daze", Daze);
+			Registry.Register(AssetKind.Effect, "uid://shout", Shout);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
 			Registry.Register(AssetKind.Ability, "uid://chant", Chant);
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);

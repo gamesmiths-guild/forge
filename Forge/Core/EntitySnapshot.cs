@@ -410,7 +410,10 @@ public sealed class EntitySnapshot
 
 			if (ability.Ability.IsPredictable())
 			{
+				bool waits = ability.Ability.FollowsTag
+					&& ability.State.TriggerTagState == Ability.TriggerTagState.Appeared;
 				writer.Write("Instances", ability.State.ActiveInstances.Length);
+				writer.Write("Waits for its tag", waits ? 1 : 0);
 				WriteGraphs(writer, ability, predicted: true);
 			}
 

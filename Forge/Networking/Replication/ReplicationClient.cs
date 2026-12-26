@@ -781,6 +781,14 @@ public sealed class ReplicationClient
 		entity.EffectsManager.IsPredicted = predicted;
 	}
 
+	private static void SettleTriggers(List<Prediction> members, long tick)
+	{
+		foreach (Prediction prediction in members)
+		{
+			prediction.SettleTriggers(tick);
+		}
+	}
+
 	private static SpawnKey ReadSpawnKey(BitReader reader, long tick)
 	{
 		var spawner = new NetworkEntityId(ReplicationCodec.ReadEntityId(reader));
@@ -1125,8 +1133,28 @@ public sealed class ReplicationClient
 
 				if (mirror?.Prediction is Prediction blockedFor)
 				{
-					blockedFor.NoteBlocked(new Prediction.BlockedChange(after, tags));
+					blockedFor.NoteBlocked(new ServerChanges<Tag>.Change(after, tags));
 				}
+			}
+		}
+
+		if (reader.ReadBool())
+		{
+			int changes = ReplicationCodec.ReadCount(reader);
+
+			for (int i = 0; i < changes; i++)
+			{
+				long after = tick - reader.ReadVarInt();
+				int waiting = ReplicationCodec.ReadCount(reader);
+				var abilities = new HashSet<WaitingAbility>();
+
+				for (int j = 0; j < waiting; j++)
+				{
+					abilities.Add(new WaitingAbility(reader.ReadUInt32(), ReplicationCodec.ReadEntityId(reader)));
+				}
+
+				mirror?.Prediction?.WaitingChanges.Note(
+					new ServerChanges<WaitingAbility>.Change(after, abilities));
 			}
 		}
 
@@ -1975,12 +2003,9 @@ public sealed class ReplicationClient
 			// Blocked tags the entity lacks or keeps against the server's word go right from the first tick a change
 			// heard of since the last check left them otherwise here, so the inputs since meet them as the server's
 			// ticks did.
-			List<Prediction.BlockedChange> changes = prediction.BlockedChanges;
-
-			while (changes.Count > 1 && changes[1].After <= floor)
-			{
-				changes.RemoveAt(0);
-			}
+			ServerChanges<Tag> changes = prediction.BlockedChanges;
+			changes.ForgetBefore(floor);
+			prediction.WaitingChanges.ForgetBefore(floor);
 
 			for (int i = 0; i < changes.Count; i++)
 			{
@@ -1994,7 +2019,7 @@ public sealed class ReplicationClient
 					continue;
 				}
 
-				if (!BlocksAsServer(prediction.History.SnapshotAt(at).BlockedAbilityTags, changes[i].Tags))
+				if (!BlocksAsServer(prediction.History.SnapshotAt(at).BlockedAbilityTags, changes[i].Values))
 				{
 					from = Math.Min(from, at);
 					correct = true;
@@ -2152,7 +2177,8 @@ public sealed class ReplicationClient
 			// every entity the rollback took back, checked by the packet or not: the base blocks the server had lifted
 			// by then first, so a run they'd refuse goes in, then the effects that came after a tick, then the runs,
 			// which they may have started, then the blocks the server had from then on, so a block an effect or run
-			// gives here isn't made a base tag too. An input replayed meets them all, at the next tick.
+			// gives here isn't made a base tag too. Last, once a tick's are all in, each trigger is told whether the
+			// server answered its tag. An input replayed meets them all, at the next tick.
 			var members = timeline.Members.ToList();
 			var takeIn = members
 				.SelectMany((prediction, index) => prediction.Effects
@@ -2188,6 +2214,7 @@ public sealed class ReplicationClient
 			{
 				if (arrival.After > at)
 				{
+					SettleTriggers(members, at);
 					timeline.Replay(arrival.After);
 					at = arrival.After;
 				}
@@ -2203,7 +2230,7 @@ public sealed class ReplicationClient
 				{
 					SettleTags(
 						prediction.Entity.Abilities.BlockedAbilityTags,
-						prediction.BlockedChanges[(int)arrival.Key].Tags,
+						prediction.BlockedChanges[(int)arrival.Key].Values,
 						adding: arrival.Kind == ArrivalKind.Block);
 					continue;
 				}
@@ -2228,6 +2255,8 @@ public sealed class ReplicationClient
 					prediction.Taken[arrival.Key] = taken;
 				}
 			}
+
+			SettleTriggers(members, at);
 
 			if (tick > at)
 			{
@@ -2497,6 +2526,7 @@ public sealed class ReplicationClient
 
 		SettleTags(entity.Tags, prediction.Tags);
 		SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
+		prediction.SettleTriggers(tick);
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a

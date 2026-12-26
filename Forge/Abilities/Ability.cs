@@ -81,8 +81,6 @@ internal sealed class Ability
 
 	private readonly Action<TagContainer>? _tagChangedHandler;
 
-	private TriggerTagState _triggerTagState;
-
 	// How many runs are starting and can't be canceled yet, one inside another. What their tag does meanwhile is
 	// settled once they can.
 	private int _startsPending;
@@ -124,7 +122,32 @@ internal sealed class Ability
 	internal bool IsChanging =>
 		_updating || _behaviors.Values.Any(x => x.Behavior is INodeHoldingBehavior { IsChanging: true });
 
-	private bool FollowsTag => AbilityData.AbilityTriggerData is { TriggerSource: AbilityTriggerSource.TagPresent };
+	internal bool FollowsTag => AbilityData.AbilityTriggerData is { TriggerSource: AbilityTriggerSource.TagPresent };
+
+	// Whether the trigger's tag is there with no run having answered it, on an ability the owner's client predicts:
+	// the next change to the owner's tags tries again.
+	internal bool WaitsForTag => FollowsTag && TriggerTag == TriggerTagState.Appeared && IsPredictable();
+
+	private TriggerTagState TriggerTag
+	{
+		get;
+
+		set
+		{
+			bool waited = field == TriggerTagState.Appeared;
+			field = value;
+
+			if (FollowsTag && waited != (value == TriggerTagState.Appeared))
+			{
+				Owner.Abilities.NotifyTriggerWaitChanged();
+			}
+		}
+	}
+
+	// What the client predicting the owner leaves to the server: an ability it can't predict, and a start from outside
+	// the owner's ticks.
+	private bool IsLeftToServer => Owner.Abilities.IsPredicted
+		&& (!IsPredictable() || (Owner.EffectsManager.FromOutside && !Owner.Abilities.ActivatingForServer));
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Ability"/> class.
@@ -330,7 +353,7 @@ internal sealed class Ability
 			_activeCooldownHandles is null ? [] : [.. _activeCooldownHandles],
 			[.. behaviors],
 			OnAbilityDeactivated,
-			_triggerTagState);
+			TriggerTag);
 	}
 
 	// Puts the ability back into this same object without raising anything. An instance started since the snapshot is
@@ -418,7 +441,7 @@ internal sealed class Ability
 
 		OnAbilityDeactivated = snapshot.OnAbilityDeactivated;
 		_isAnnounced = IsActive;
-		_triggerTagState = snapshot.TriggerTagState == TriggerTagState.Answered
+		TriggerTag = snapshot.TriggerTagState == TriggerTagState.Answered
 			&& Array.Exists(snapshot.UnreachedInstances, HasEndedWithItsTag)
 				? TriggerTagState.AnswerLost
 				: snapshot.TriggerTagState;
@@ -712,8 +735,7 @@ internal sealed class Ability
 		bool canActivate = true;
 		failureFlags = AbilityActivationFailures.None;
 
-		if (Owner.Abilities.IsPredicted
-			&& (!IsPredictable() || (Owner.EffectsManager.FromOutside && !Owner.Abilities.ActivatingForServer)))
+		if (IsLeftToServer)
 		{
 			failureFlags |= AbilityActivationFailures.ServerOnly;
 			canActivate = false;
@@ -813,6 +835,15 @@ internal sealed class Ability
 		finally
 		{
 			Owner.Abilities.ActivatingForServer = false;
+		}
+	}
+
+	// Makes the trigger stand with its tag as it does on the server, on the client predicting the owner.
+	internal void TakeServerTriggerTag(bool waits)
+	{
+		if (FollowsTag && TriggerTag != TriggerTagState.Absent)
+		{
+			TriggerTag = waits ? TriggerTagState.Appeared : TriggerTagState.Answered;
 		}
 	}
 
@@ -1235,7 +1266,7 @@ internal sealed class Ability
 		out AbilityActivationFailures failureFlags)
 	{
 		int startsPending = _startsPending++;
-		bool hadTag = _triggerTagState != TriggerTagState.Absent;
+		bool hadTag = TriggerTag != TriggerTagState.Absent;
 		AbilityInstance instance;
 
 		try
@@ -1415,11 +1446,11 @@ internal sealed class Ability
 			// A tag that was there before the trigger was isn't an added one.
 			if (!Owner.Tags.AllTags.HasTag(tagTrigger.TriggerTag))
 			{
-				_triggerTagState = TriggerTagState.Absent;
+				TriggerTag = TriggerTagState.Absent;
 			}
-			else if (_triggerTagState == TriggerTagState.Absent)
+			else if (TriggerTag == TriggerTagState.Absent)
 			{
-				_triggerTagState = tagTrigger.TriggerSource == AbilityTriggerSource.TagPresent
+				TriggerTag = tagTrigger.TriggerSource == AbilityTriggerSource.TagPresent
 					? TriggerTagState.Appeared
 					: TriggerTagState.Answered;
 			}
@@ -1487,16 +1518,16 @@ internal sealed class Ability
 	{
 		if (container.HasTag(AbilityData.AbilityTriggerData!.Value.TriggerTag))
 		{
-			if (_triggerTagState is TriggerTagState.Absent or TriggerTagState.AnswerLost)
+			if (TriggerTag is TriggerTagState.Absent or TriggerTagState.AnswerLost)
 			{
-				_triggerTagState = TriggerTagState.Appeared;
+				TriggerTag = TriggerTagState.Appeared;
 			}
 
 			LinkRunsToTag();
 			return;
 		}
 
-		_triggerTagState = TriggerTagState.Absent;
+		TriggerTag = TriggerTagState.Absent;
 
 		foreach (AbilityInstance instance in _activeInstances)
 		{
@@ -1511,7 +1542,7 @@ internal sealed class Ability
 	// back.
 	private void LinkRunsToTag()
 	{
-		if (!FollowsTag || _triggerTagState == TriggerTagState.Absent)
+		if (!FollowsTag || TriggerTag == TriggerTagState.Absent)
 		{
 			return;
 		}
@@ -1525,7 +1556,7 @@ internal sealed class Ability
 
 			if (instance.TagLink == AbilityInstance.TriggerTagLink.Held && !instance.IsEnding)
 			{
-				_triggerTagState = TriggerTagState.Answered;
+				TriggerTag = TriggerTagState.Answered;
 			}
 		}
 	}
@@ -1546,16 +1577,13 @@ internal sealed class Ability
 
 		EndRunsOfLostTag();
 
-		if (_startsPending > 0 || _triggerTagState != TriggerTagState.Appeared || !Handle.IsValid)
+		if (_startsPending > 0 || TriggerTag != TriggerTagState.Appeared || !Handle.IsValid)
 		{
 			return;
 		}
 
-		if (IsLeftToServer())
-		{
-			_triggerTagState = TriggerTagState.Answered;
-		}
-		else if (!IsActive)
+		// The server says whether it answered a tag that came from outside the owner's ticks, and sends the run.
+		if (!IsActive && !IsLeftToServer)
 		{
 			TryActivateAbility(null, out _, 0f);
 		}
@@ -1584,21 +1612,14 @@ internal sealed class Ability
 		}
 	}
 
-	// The server answers a tag that came from outside the owner's ticks, and sends the run.
-	private bool IsLeftToServer()
-	{
-		return !CanActivate(null, out AbilityActivationFailures failureFlags)
-			&& failureFlags == AbilityActivationFailures.ServerOnly;
-	}
-
 	private void TagAdded_OnTagChanged(TagContainer container)
 	{
-		if (_triggerTagState != TriggerTagState.Appeared)
+		if (TriggerTag != TriggerTagState.Appeared)
 		{
 			return;
 		}
 
-		_triggerTagState = TriggerTagState.Answered;
+		TriggerTag = TriggerTagState.Answered;
 
 		// An earlier listener of the same change may have had the ability removed.
 		if (Handle.IsValid)

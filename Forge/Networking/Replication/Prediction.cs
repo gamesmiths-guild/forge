@@ -67,9 +67,11 @@ internal sealed class Prediction(
 	// The tags the server says block the entity's abilities.
 	public HashSet<Tag> BlockedAbilityTags { get; } = [];
 
-	// The server's changes to those tags the timeline can still go back to, oldest first, which a correction puts in
-	// at the tick each came after.
-	public List<BlockedChange> BlockedChanges { get; } = [];
+	// The server's changes to those tags.
+	public ServerChanges<Tag> BlockedChanges { get; } = new();
+
+	// The server's changes to the abilities that wait to answer their trigger's tag.
+	public ServerChanges<WaitingAbility> WaitingChanges { get; } = new();
 
 	// The oldest tick among the changes heard of since the last check: a correction put the ones before in already,
 	// and what it couldn't put right there, checking them again won't.
@@ -99,34 +101,37 @@ internal sealed class Prediction(
 	// The newest tick the server agreed with, or -1 before any.
 	public long ConfirmedTick { get; set; } = -1;
 
-	// A change sent again, or one after the same tick, takes the place of the one held for that tick.
-	public void NoteBlocked(BlockedChange change)
+	public void NoteBlocked(ServerChanges<Tag>.Change change)
 	{
-		int at = BlockedChanges.Count;
-
-		while (at > 0 && BlockedChanges[at - 1].After >= change.After)
+		if (!BlockedChanges.Note(change))
 		{
-			at--;
-		}
-
-		if (at < BlockedChanges.Count && BlockedChanges[at].After == change.After)
-		{
-			if (BlockedChanges[at].Tags.SetEquals(change.Tags))
-			{
-				return;
-			}
-
-			BlockedChanges[at] = change;
-		}
-		else
-		{
-			BlockedChanges.Insert(at, change);
+			return;
 		}
 
 		BlockedCheckFrom = Math.Min(BlockedCheckFrom, change.After);
 
 		BlockedAbilityTags.Clear();
-		BlockedAbilityTags.UnionWith(BlockedChanges[^1].Tags);
+		BlockedAbilityTags.UnionWith(BlockedChanges[^1].Values);
+	}
+
+	// Has the triggers stand with their tags as the server's did once the tick was over, for a tick it has told of.
+	// A tag that isn't here yet has nothing to answer.
+	public void SettleTriggers(long tick)
+	{
+		if (State != PredictionState.InWorld || tick > ChecksumTick)
+		{
+			return;
+		}
+
+		HashSet<WaitingAbility>? waiting = WaitingChanges.At(tick);
+
+		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
+		{
+			if (handle.Ability is { FollowsTag: true } ability)
+			{
+				ability.TakeServerTriggerTag(waits: waiting?.Any(x => x.Names(ability)) == true);
+			}
+		}
 	}
 
 	// Whether a rollback to the tick has it come back as the tick left it.
@@ -140,9 +145,6 @@ internal sealed class Prediction(
 	}
 
 	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);
-
-	// The tags blocking the entity's abilities as a change on the server left them, after the tick it came after.
-	public readonly record struct BlockedChange(long After, HashSet<Tag> Tags);
 
 	// A run the server started from outside the entity's ticks, after the tick it started after.
 	public readonly record struct ServerRun(

@@ -289,7 +289,7 @@ public sealed class ReplicationServer
 		replicated.Cues.Clear();
 		replicated.ClearEffects();
 		entity.Abilities.GraphObserver = null;
-		entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
+		replicated.StopNotingChanges();
 
 		if (entity.Shots is EntityShots shots)
 		{
@@ -483,7 +483,7 @@ public sealed class ReplicationServer
 			IForgeEntity entity = replicated.Entity;
 			entity.CuesManager.RemoveObserver(_cueObserver);
 			entity.Abilities.GraphObserver = null;
-			entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
+			replicated.StopNotingChanges();
 
 			if (entity.Shots is EntityShots shots)
 			{
@@ -651,7 +651,7 @@ public sealed class ReplicationServer
 			}
 		}
 
-		if (view.IsOwner && entity.BlockedChanges.Count > 0 && entity.BlockedChanges[^1].Stamp > acked)
+		if (view.IsOwner && (entity.BlockedChanges.HasSince(acked) || entity.WaitingChanges.HasSince(acked)))
 		{
 			return true;
 		}
@@ -989,6 +989,7 @@ public sealed class ReplicationServer
 		WriteAttributes(view);
 		WriteTags(entity, acked, seen);
 		WriteBlockedTags(view, tick);
+		WriteWaitingAbilities(view, tick);
 		WriteCues(view);
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
@@ -1136,38 +1137,66 @@ public sealed class ReplicationServer
 		}
 	}
 
-	// The owner gets every change since what it acknowledged, each the whole set, a few tags at most, with how many
-	// ticks before the packet's it came after.
+	// The owner gets every change since what it acknowledged, each the whole set, a few tags at most.
 	private void WriteBlockedTags(EntityView view, long tick)
 	{
-		List<ReplicatedEntity.BlockedChange> changes = view.Entity.BlockedChanges;
-		int first = changes.Count;
+		OwnerChanges<ushort> changes = view.Entity.BlockedChanges;
 
-		while (view.IsOwner && first > 0 && changes[first - 1].Stamp > view.Acked)
-		{
-			first--;
-		}
-
-		_entry.WriteBool(first < changes.Count);
-
-		if (first == changes.Count)
+		if (!WriteHasChanges(view, changes))
 		{
 			return;
 		}
 
-		_entry.WriteVarUInt((ulong)(changes.Count - first));
+		ReadOnlySpan<OwnerChanges<ushort>.Change> since = changes.Since(view.Acked);
+		_entry.WriteVarUInt((ulong)since.Length);
 
-		for (int i = first; i < changes.Count; i++)
+		foreach (OwnerChanges<ushort>.Change change in since)
 		{
-			// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
-			_entry.WriteVarInt(Math.Max(tick - changes[i].After, 0));
-			_entry.WriteVarUInt((ulong)changes[i].Tags.Length);
+			WriteChange(change, tick);
 
-			foreach (ushort index in changes[i].Tags)
+			foreach (ushort index in change.Values)
 			{
 				WriteTag(index);
 			}
 		}
+	}
+
+	private void WriteWaitingAbilities(EntityView view, long tick)
+	{
+		OwnerChanges<WaitingAbility> changes = view.Entity.WaitingChanges;
+
+		if (!WriteHasChanges(view, changes))
+		{
+			return;
+		}
+
+		ReadOnlySpan<OwnerChanges<WaitingAbility>.Change> since = changes.Since(view.Acked);
+		_entry.WriteVarUInt((ulong)since.Length);
+
+		foreach (OwnerChanges<WaitingAbility>.Change change in since)
+		{
+			WriteChange(change, tick);
+
+			foreach (WaitingAbility ability in change.Values)
+			{
+				_entry.WriteUInt32(ability.Ability);
+				_entry.WriteVarUInt(ability.SourceId);
+			}
+		}
+	}
+
+	private bool WriteHasChanges<T>(EntityView view, OwnerChanges<T> changes)
+	{
+		bool has = view.IsOwner && changes.HasSince(view.Acked);
+		_entry.WriteBool(has);
+		return has;
+	}
+
+	private void WriteChange<T>(OwnerChanges<T>.Change change, long tick)
+	{
+		// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
+		_entry.WriteVarInt(Math.Max(tick - change.After, 0));
+		_entry.WriteVarUInt((ulong)change.Values.Length);
 	}
 
 	// The owner of an entity it predicts shows the cues it predicts itself, so it gets only the others.

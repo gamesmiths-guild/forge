@@ -20,14 +20,10 @@ public sealed class ReplicatedEntity
 	// A change the server has seen but not yet stamped with a send.
 	internal const long Pending = long.MaxValue;
 
-	// How many changes to the blocked tags are kept for an owner that hasn't heard of them, far more than a round trip
-	// sees; past it, the oldest a send took go, and past what a packet carries, the oldest of any, far older than an
-	// owner can go back to.
-	private const int MaxBlockedChanges = 16;
-
 	private readonly TagsManager _tagsManager;
 	private readonly HashSet<ushort> _currentTags = [];
 	private readonly List<ushort> _scratch = [];
+	private readonly List<WaitingAbility> _waiting = [];
 	private readonly Dictionary<ActiveEffect, ReplicatedEffect> _effectsByActive = [];
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
@@ -117,9 +113,12 @@ public sealed class ReplicatedEntity
 	// them has heard.
 	internal Dictionary<ushort, long> RemovedTags { get; } = [];
 
-	// The latest changes to the tags that block the entity's abilities, oldest first, which only the owner hears of: it
-	// predicts the abilities they block, and replays its inputs against each set from the tick it came after.
-	internal List<BlockedChange> BlockedChanges { get; } = [];
+	// The tags that block the entity's abilities, which only the owner hears of: it predicts the abilities they block.
+	internal OwnerChanges<ushort> BlockedChanges { get; } = new();
+
+	// The abilities whose trigger's tag is there and unanswered, of those the owner predicts: what answers a tag from
+	// outside its ticks, or keeps it from being answered, may be the server's alone to know.
+	internal OwnerChanges<WaitingAbility> WaitingChanges { get; } = new();
 
 	internal List<CueInstance> Cues { get; } = [];
 
@@ -212,21 +211,16 @@ public sealed class ReplicatedEntity
 		Array.Fill(ShadowBases, int.MinValue);
 
 		entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
+		entity.Abilities.OnTriggerWaitChanged = () => NoteWaitingChange(ChangeTick());
 		NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
+		NoteWaitingChange(clock.Tick - 1);
 	}
 
-	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
-	// tick made it too; one from outside lands after the tick the entity last advanced through, or the server's clock
-	// did, since a restore puts the entity's ticks back and not the server's. None comes after the server's clock: an
-	// entity can carry ticks from ahead of it, or from an earlier session.
-	internal void NoteBlockedChange(TagContainer tags)
+	// Lets go of the entity's abilities.
+	internal void StopNotingChanges()
 	{
-		EffectsManager effects = Entity.EffectsManager;
-		NoteBlockedChange(
-			tags,
-			Math.Min(
-				effects.IsAdvancing ? effects.Tick : Math.Max(effects.AdvancedTick, _clock.Tick - 1),
-				_clock.Tick));
+		Entity.Abilities.BlockedAbilityTags.OnTagsChanged -= NoteBlockedChange;
+		Entity.Abilities.OnTriggerWaitChanged = null;
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.
@@ -258,14 +252,12 @@ public sealed class ReplicatedEntity
 
 		CaptureTags(tick);
 
-		// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds come
-		// after its own tick, the first the server's ticks had it by.
+		// A restore puts the tags and triggers back without a word, so the send looks at them too, and has a change it
+		// finds come after its own tick, the first the server's ticks had it by.
 		NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
-
-		for (int i = BlockedChanges.Count - 1; i >= 0 && BlockedChanges[i].Stamp == Pending; i--)
-		{
-			BlockedChanges[i].Stamp = tick;
-		}
+		NoteWaitingChange(tick);
+		BlockedChanges.Stamp(tick);
+		WaitingChanges.Stamp(tick);
 
 		foreach (CueInstance cue in Cues)
 		{
@@ -427,6 +419,23 @@ public sealed class ReplicatedEntity
 		return graph;
 	}
 
+	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
+	// tick made it too; one from outside lands after the tick the entity last advanced through, or the server's clock
+	// did, since a restore puts the entity's ticks back and not the server's. None comes after the server's clock: an
+	// entity can carry ticks from ahead of it, or from an earlier session.
+	private long ChangeTick()
+	{
+		EffectsManager effects = Entity.EffectsManager;
+		return Math.Min(
+			effects.IsAdvancing ? effects.Tick : Math.Max(effects.AdvancedTick, _clock.Tick - 1),
+			_clock.Tick);
+	}
+
+	private void NoteBlockedChange(TagContainer tags)
+	{
+		NoteBlockedChange(tags, ChangeTick());
+	}
+
 	private void NoteBlockedChange(TagContainer tags, long after)
 	{
 		_scratch.Clear();
@@ -442,30 +451,22 @@ public sealed class ReplicatedEntity
 		}
 
 		_scratch.Sort();
-		BlockedChange? last = BlockedChanges.Count > 0 ? BlockedChanges[^1] : null;
+		BlockedChanges.Note(_scratch, after);
+	}
 
-		if (_scratch.SequenceEqual(last?.Tags ?? []))
+	private void NoteWaitingChange(long after)
+	{
+		_waiting.Clear();
+
+		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
-			return;
+			if (handle.Ability is { WaitsForTag: true } ability)
+			{
+				_waiting.Add(WaitingAbility.Of(ability));
+			}
 		}
 
-		// One the entity made running ahead of the server's clock comes after the ones it follows, and so takes their
-		// place.
-		after = Math.Max(after, last?.After ?? after);
-
-		// Only the last change in a tick tells what the tick left, unless a send already took the one before.
-		if (last is not null && last.After == after && last.Stamp == Pending)
-		{
-			BlockedChanges.RemoveAt(BlockedChanges.Count - 1);
-		}
-
-		BlockedChanges.Add(new BlockedChange(after, [.. _scratch]));
-
-		while (BlockedChanges.Count > MaxBlockedChanges
-			&& (BlockedChanges[0].Stamp != Pending || BlockedChanges.Count > ReplicationCodec.MaxCount))
-		{
-			BlockedChanges.RemoveAt(0);
-		}
+		WaitingChanges.Note(_waiting, after);
 	}
 
 	private void CaptureTags(long tick)
@@ -507,17 +508,6 @@ public sealed class ReplicatedEntity
 		{
 			LiveTags.Remove(index);
 		}
-	}
-
-	// The tags blocking the entity's abilities as a change left them, by net index in order, with the tick it came
-	// after and the send that took it.
-	internal sealed class BlockedChange(long after, ushort[] tags)
-	{
-		public long After { get; } = after;
-
-		public ushort[] Tags { get; } = tags;
-
-		public long Stamp { get; set; } = Pending;
 	}
 
 	// A persistent cue applied on the entity, numbered so a client can tell it from another of the same cue.
