@@ -61,6 +61,92 @@ public class PredictionTests
 	private static readonly InputActionSet _actions =
 		new(["right", "dash", "chant", "spark", "guard", "shoot", "volley"]);
 
+	[Theory]
+	[InlineData(EffectVisibility.ServerOnly, EffectVisibility.Public)]
+	[InlineData(EffectVisibility.Public, EffectVisibility.ServerOnly)]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_keeps_the_default_visibility_it_went_active_with(EffectVisibility was, EffectVisibility now)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.Server.Replication!.DefaultEffectVisibility = was;
+		rig.Mirror.DefaultEffectVisibility = was;
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Server.Replication.DefaultEffectVisibility = now;
+		rig.Mirror.DefaultEffectVisibility = now;
+		rig.Idle(20);
+
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_owner_does_not_have_stays_the_servers_as_the_owner_gets_its_ability()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player other = rig.AddDummy();
+		rig.Idle(10);
+		Teach(rig, LessonIn(EffectVisibility.ServerOnly, rig.ServerAssets.Poise), other);
+		Run(rig, rig.ServerAssets.Poise, other);
+		rig.Idle(10);
+
+		Teach(rig, rig.ServerAssets.Lesson, other);
+		rig.Idle(8);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(10);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "only taking the effect in may need one");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_owner_finishes_a_run_of_an_ability_only_a_hidden_grant_still_holds()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player other = rig.AddDummy();
+		rig.Idle(10);
+		Teach(rig, LessonIn(EffectVisibility.ServerOnly, rig.ServerAssets.Poise), other);
+		ActiveEffectHandle heard = Teach(rig, rig.ServerAssets.Lesson, other);
+		rig.Idle(10);
+		Run(rig, rig.ServerAssets.Poise, other);
+		rig.Idle(8);
+		AbilityHandle poise = player.Abilities.GrantedAbilities.Single(x => x?.IsActive == true);
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(heard);
+		rig.Idle(7);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(4);
+
+		poise.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_server_only_run_finishing_without_its_grant_is_the_servers()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player other = rig.AddDummy();
+		rig.Idle(10);
+		ActiveEffectHandle heard = Teach(rig, rig.ServerAssets.Lesson, other);
+		rig.Idle(10);
+		Run(rig, rig.ServerAssets.Vigil, other);
+		rig.Idle(8);
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(heard);
+		rig.Idle(8);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(10);
+
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void The_owner_runs_ahead_of_the_server_and_every_packet_agrees()
@@ -1683,6 +1769,42 @@ public class PredictionTests
 		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(effect, new EffectOwnership(null, null)));
 	}
 
+	private static ActiveEffectHandle Teach(Rig rig, EffectData lesson, Player source)
+	{
+		return rig.ServerPlayer.EffectsManager
+			.ApplyEffect(new Effect(lesson, new EffectOwnership(source, source)))!;
+	}
+
+	// Starts, from outside the player's tick, the ability the source gave it.
+	private static void Run(Rig rig, AbilityData ability, Player source)
+	{
+		rig.ServerPlayer.Abilities.TryGetAbility(ability, out AbilityHandle? handle, source).Should().BeTrue();
+		handle!.TryActivate(out _).Should().BeTrue();
+	}
+
+	// An effect that grants abilities, which finish what they run after it ends.
+	private static EffectData LessonIn(EffectVisibility visibility, params AbilityData[] abilities)
+	{
+		return new EffectData(
+			"Lesson",
+			new DurationData(DurationType.Infinite),
+			effectComponents:
+			[
+				new GrantAbilityEffectComponent(
+				[
+					.. abilities.Select(x => new GrantAbilityConfig(
+						x,
+						new ScalableInt(1),
+						AbilityDeactivationPolicy.RemoveOnEnd,
+						AbilityDeactivationPolicy.CancelImmediately,
+						false,
+						false,
+						LevelComparison.None)),
+				]),
+			],
+			visibility: visibility);
+	}
+
 	private static void GrantWaiting(Rig rig, int index)
 	{
 		var ability = new AbilityData(
@@ -1703,26 +1825,10 @@ public class PredictionTests
 		rig.JoinWithPlayer();
 		Player other = rig.AddDummy();
 		rig.Idle(10);
-		var gift = new EffectData(
-			"Gift",
-			new DurationData(DurationType.Infinite),
-			effectComponents:
-			[
-				new GrantAbilityEffectComponent(
-				[
-					new GrantAbilityConfig(
-						ability(rig.ServerAssets),
-						new ScalableInt(1),
-						AbilityDeactivationPolicy.RemoveOnEnd,
-						AbilityDeactivationPolicy.CancelImmediately,
-						false,
-						false,
-						LevelComparison.None),
-				]),
-			],
-			visibility: EffectVisibility.ServerOnly);
-		ActiveEffectHandle given = rig.ServerPlayer.EffectsManager
-			.ApplyEffect(new Effect(gift, new EffectOwnership(other, other)))!;
+		ActiveEffectHandle given = Teach(
+			rig,
+			LessonIn(EffectVisibility.ServerOnly, ability(rig.ServerAssets)),
+			other);
 		long bytes = rig.Server.Replication!.BytesSent;
 		long corrections = rig.Mirror.Corrections;
 
@@ -1731,9 +1837,7 @@ public class PredictionTests
 
 		if (runs)
 		{
-			rig.ServerPlayer.Abilities
-				.TryGetAbility(ability(rig.ServerAssets), out AbilityHandle? hidden, other).Should().BeTrue();
-			hidden!.TryActivate(out _).Should().BeTrue();
+			Run(rig, ability(rig.ServerAssets), other);
 		}
 
 		if (ends)
@@ -1863,6 +1967,15 @@ public class PredictionTests
 
 		// Triggered by event.shove, several at once: waits half a second, with nothing for a client to run.
 		public AbilityData Brace { get; }
+
+		// Waits half a second, as brace does.
+		public AbilityData Poise { get; }
+
+		// The same, for the server alone to run.
+		public AbilityData Vigil { get; }
+
+		// Grants poise and vigil, which nothing else does.
+		public EffectData Lesson { get; }
 
 		// Bound to shoot: a coded behavior that launches a ball along +X and ends a tick later.
 		public AbilityData Shoot { get; }
@@ -2021,6 +2134,15 @@ public class PredictionTests
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.shove")),
 				behaviorFactory: () => new GraphAbilityBehavior(wait));
 
+			Poise = new AbilityData("Poise", behaviorFactory: () => new GraphAbilityBehavior(wait));
+
+			Vigil = new AbilityData(
+				"Vigil",
+				behaviorFactory: () => new GraphAbilityBehavior(wait),
+				serverOnly: true);
+
+			Lesson = LessonIn(EffectVisibility.Default, Poise, Vigil);
+
 			Shoot = new AbilityData(
 				"Shoot",
 				behaviorFactory: () => new ShootBehavior(this),
@@ -2042,6 +2164,7 @@ public class PredictionTests
 				inputBinding: AbilityInputBinding.ForAction("guard"));
 
 			Registry.Register(AssetKind.Scene, "uid://player", "Player");
+			Registry.Register(AssetKind.Effect, "uid://lesson", Lesson);
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
 			Registry.Register(AssetKind.Effect, "uid://hurt", Hurt);
 			Registry.Register(AssetKind.Effect, "uid://dashing", Dashing);
@@ -2053,6 +2176,8 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://chant", Chant);
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);
 			Registry.Register(AssetKind.Ability, "uid://sparks", Sparks);
+			Registry.Register(AssetKind.Ability, "uid://poise", Poise);
+			Registry.Register(AssetKind.Ability, "uid://vigil", Vigil);
 			Registry.Register(AssetKind.Ability, "uid://brace", Brace);
 			Registry.Register(AssetKind.Ability, "uid://answer", Answer);
 			Registry.Register(AssetKind.Ability, "uid://alert", Alert);

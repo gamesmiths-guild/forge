@@ -277,14 +277,26 @@ public sealed class EntitySnapshot
 
 	private static void WriteGraphs(IStateWriter writer, GrantedAbilitySnapshot ability, bool predicted)
 	{
-		for (int j = 0; j < ability.State.Behaviors.Length; j++)
+		int index = 0;
+
+		foreach (Ability.BehaviorSnapshot behavior in ability.State.Behaviors)
 		{
-			if (ability.State.Behaviors[j].State is GraphSnapshot graph)
+			if (predicted
+				&& !Array.Exists(
+					ability.State.ActiveInstances,
+					x => x.Instance == behavior.Instance && x.RunsOnOwner))
 			{
-				writer.Open("Graphs", j);
+				continue;
+			}
+
+			if (behavior.State is GraphSnapshot graph)
+			{
+				writer.Open("Graphs", index);
 				graph.Write(writer, predicted);
 				writer.Close();
 			}
+
+			index++;
 		}
 	}
 
@@ -404,7 +416,9 @@ public sealed class EntitySnapshot
 
 		foreach (GrantedAbilitySnapshot ability in Abilities.Abilities)
 		{
-			if (!scope.OwnerHas(ability.Ability, ability.GrantSources))
+			int runs = ability.State.ActiveInstances.Count(x => x.RunsOnOwner);
+
+			if (runs == 0 && !scope.OwnerHasAny(ability.GrantSources))
 			{
 				continue;
 			}
@@ -417,7 +431,7 @@ public sealed class EntitySnapshot
 			{
 				bool waits = ability.Ability.FollowsTag
 					&& ability.State.TriggerTagState == Ability.TriggerTagState.Appeared;
-				writer.Write("Instances", ability.State.ActiveInstances.Length);
+				writer.Write("Instances", runs);
 				writer.Write("Waits for its tag", waits ? 1 : 0);
 				WriteGraphs(writer, ability, predicted: true);
 			}

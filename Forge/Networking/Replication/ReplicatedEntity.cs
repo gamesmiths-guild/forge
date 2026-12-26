@@ -318,8 +318,7 @@ public sealed class ReplicatedEntity
 
 	internal bool HeardByOwner(ActiveEffect activeEffect)
 	{
-		return _effectsByActive.TryGetValue(activeEffect, out ReplicatedEffect? effect)
-			&& effect.Visibility != EffectVisibility.ServerOnly;
+		return PredictionScope.HeardByOwner(activeEffect);
 	}
 
 	// A persistent cue the entity's owner shows itself: one its own tick applied, or one of an effect it has.
@@ -396,7 +395,7 @@ public sealed class ReplicatedEntity
 
 			// A graph clients run nothing of still goes to an owner that takes its run in.
 			if (behavior.Processor.Graph.NetworkTable.RunsOnClients
-				|| (context.InstanceHandle.AbilityInstance?.IsFromOutside == true && OwnerPredicts(context)))
+				|| context.InstanceHandle.AbilityInstance is { IsFromOutside: true, RunsOnOwner: true })
 			{
 				GraphFor(behavior.Processor, context, server, tick).Capture(tick);
 			}
@@ -426,7 +425,7 @@ public sealed class ReplicatedEntity
 		}
 
 		graph?.Remove(tick);
-		graph = server.DescribeGraph(NextGraphInstance++, processor, context, OwnerPredicts(context));
+		graph = server.DescribeGraph(NextGraphInstance++, processor, context);
 		_graphsByProcessor[processor] = graph;
 		Graphs.Add(graph);
 		return graph;
@@ -467,15 +466,6 @@ public sealed class ReplicatedEntity
 		BlockedChanges.Note(_scratch, after);
 	}
 
-	// Whether the entity's owner runs what the run's ability does itself.
-	private bool OwnerPredicts(AbilityBehaviorContext context)
-	{
-		return Entity.Abilities.TracksPrediction
-			&& context.AbilityHandle.Ability is Ability ability
-			&& ability.IsPredictable()
-			&& PredictionScope.OwnerHas(ability, Entity.Abilities.GrantSourcesOf(ability));
-	}
-
 	private void NoteWaitingChange(long after)
 	{
 		_waiting.Clear();
@@ -483,7 +473,7 @@ public sealed class ReplicatedEntity
 		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
 			if (handle.Ability is { WaitsForTag: true } ability
-				&& PredictionScope.OwnerHas(ability, Entity.Abilities.GrantSourcesOf(ability)))
+				&& Entity.Abilities.OwnerHas(ability))
 			{
 				_waiting.Add(WaitingAbility.Of(ability));
 			}

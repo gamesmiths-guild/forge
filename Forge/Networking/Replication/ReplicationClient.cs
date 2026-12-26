@@ -82,7 +82,6 @@ public sealed class ReplicationClient
 	private readonly List<PredictedCue> _predictedCues = [];
 	private readonly MirrorPresenter _presenter;
 	private PredictionTimeline? _timeline;
-	private PredictionScope? _predictionScope;
 	private long _shownTick = -1;
 	private uint _ackMask;
 	private bool _ackPending;
@@ -181,7 +180,25 @@ public sealed class ReplicationClient
 	/// is, as <see cref="ReplicationServer.DefaultEffectVisibility"/> is on the server: a predicted entity is checked
 	/// on the effects this client hears of.
 	/// </summary>
-	public EffectVisibility DefaultEffectVisibility { get; set; } = EffectVisibility.Public;
+	public EffectVisibility DefaultEffectVisibility
+	{
+		get;
+
+		set
+		{
+			field = value;
+
+			foreach (Mirror mirror in _mirrors.Values)
+			{
+				mirror.Entity.EffectsManager.DefaultVisibility = value;
+			}
+
+			foreach (Prediction prediction in _timeline?.Members ?? [])
+			{
+				prediction.Entity.EffectsManager.DefaultVisibility = value;
+			}
+		}
+	} = EffectVisibility.Public;
 
 	/// <summary>
 	/// Gets or sets a value indicating whether a cue whose <see cref="CueData.PredictOnOthers"/> is
@@ -241,6 +258,10 @@ public sealed class ReplicationClient
 			}
 		}
 	}
+
+	private PredictionScope PredictionScope => field ??= new PredictionScope(
+		x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
+		_session.Clock.TickRate);
 
 	// The entities this client predicts, made as the first one is bound or spawned.
 	private PredictionTimeline Timeline
@@ -775,13 +796,6 @@ public sealed class ReplicationClient
 		return floor;
 	}
 
-	private static void MarkPredicted(IForgeEntity entity, bool predicted)
-	{
-		entity.Abilities.IsPredicted = predicted;
-		entity.Abilities.TracksPrediction = predicted;
-		entity.EffectsManager.IsPredicted = predicted;
-	}
-
 	private static void SettleTriggers(List<Prediction> members, long tick)
 	{
 		foreach (Prediction prediction in members)
@@ -822,6 +836,15 @@ public sealed class ReplicationClient
 		uint ability = reader.ReadUInt32();
 		int node = ReplicationCodec.ReadCount(reader, int.MaxValue);
 		return new SpawnKey(spawner, tick - (long)ago, ability, node, ReplicationCodec.ReadCount(reader, int.MaxValue));
+	}
+
+	private void MarkPredicted(IForgeEntity entity, bool predicted)
+	{
+		entity.Abilities.IsPredicted = predicted;
+		entity.Abilities.OwnerScope = null;
+		entity.Abilities.TracksPrediction = predicted;
+		entity.EffectsManager.IsPredicted = predicted;
+		entity.EffectsManager.DefaultVisibility = DefaultEffectVisibility;
 	}
 
 	private void ReadBody(BitReader reader, Mirror? mirror, RemoteBody? body, long tick, long previousTick)
@@ -2161,20 +2184,7 @@ public sealed class ReplicationClient
 			return false;
 		}
 
-		_predictionScope ??= new PredictionScope(HeardByOwner, _session.Clock.TickRate);
-		return EntitySimulation.PredictionChecksum(snapshot, _predictionScope) == prediction.Checksum;
-	}
-
-	// Whether the server tells this client of an effect on the client's own entity, as ReplicationServer decides it.
-	private bool HeardByOwner(ActiveEffect activeEffect)
-	{
-		EffectData data = activeEffect.EffectData;
-		EffectVisibility visibility = data.Visibility == EffectVisibility.Default
-			? DefaultEffectVisibility
-			: data.Visibility;
-
-		return visibility != EffectVisibility.ServerOnly
-			&& _session.Registry.IndexOfAsset(AssetKind.Effect, data) >= 0;
+		return EntitySimulation.PredictionChecksum(snapshot, PredictionScope) == prediction.Checksum;
 	}
 
 	// Rolls the timeline back to the earliest tick it has to change after, takes in at the tick each came after the
@@ -2600,7 +2610,9 @@ public sealed class ReplicationClient
 	{
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
-		var own = entity.EffectsManager.ActiveEffects.Where(x => !x.IsFromOutside && HeardByOwner(x)).ToList();
+		var own = entity.EffectsManager.ActiveEffects
+			.Where(x => !x.IsFromOutside && PredictionScope.HeardByOwner(x))
+			.ToList();
 		var matched = new HashSet<ActiveEffect>();
 
 		foreach (ServerEffect server in prediction.Effects.OrderBy(x => x.Key).Select(x => x.Value))

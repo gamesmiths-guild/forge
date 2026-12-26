@@ -41,9 +41,11 @@ internal sealed class Ability
 	/// </summary>
 	/// <param name="Instance">The running instance.</param>
 	/// <param name="TagLink">Where the instance stood with the trigger's tag.</param>
+	/// <param name="RunsOnOwner">Whether the entity's owner had the run too.</param>
 	internal readonly record struct InstanceSnapshot(
 		AbilityInstance Instance,
-		AbilityInstance.TriggerTagLink TagLink);
+		AbilityInstance.TriggerTagLink TagLink,
+		bool RunsOnOwner);
 
 	/// <summary>
 	/// A running instance's behavior, with what it was started with and its captured run.
@@ -116,8 +118,7 @@ internal sealed class Ability
 
 	internal bool IsActive => _activeInstances.Count > 0;
 
-	// The last of its grants to go, for one that finishes its runs without any.
-	internal IAbilityGrantSource? LastGrantSource { get; set; }
+	internal bool RunsOnOwner => _activeInstances.Exists(x => x.RunsOnOwner);
 
 	// When the grant took hold of what the ability's trigger watches.
 	internal long HoldOrder { get; } = HoldSequence.Next();
@@ -329,7 +330,7 @@ internal sealed class Ability
 
 		foreach (AbilityInstance instance in _activeInstances)
 		{
-			var captured = new InstanceSnapshot(instance, instance.TagLink);
+			var captured = new InstanceSnapshot(instance, instance.TagLink, instance.RunsOnOwner);
 
 			if (!_behaviors.TryGetValue(instance, out BehaviorBinding binding))
 			{
@@ -417,6 +418,7 @@ internal sealed class Ability
 		foreach (InstanceSnapshot captured in snapshot.ActiveInstances)
 		{
 			captured.Instance.Restore(captured.TagLink);
+			captured.Instance.RunsOnOwner = captured.RunsOnOwner;
 			_activeInstances.Add(captured.Instance);
 		}
 
@@ -613,6 +615,12 @@ internal sealed class Ability
 		}
 
 		instance.Handle.Free();
+
+		// It may have been all the owner still had of the ability.
+		if (instance.RunsOnOwner && WaitsForTag)
+		{
+			Owner.Abilities.NotifyTriggerWaitChanged();
+		}
 
 		if (_activeInstances.Count == 0 && _isAnnounced)
 		{
@@ -862,6 +870,16 @@ internal sealed class Ability
 
 		_behaviorIsPredictable ??= AbilityData.BehaviorFactory?.Invoke() is null or ISnapshotAbilityBehavior;
 		return _behaviorIsPredictable.Value;
+	}
+
+	// Settles which of the runs going on the client predicting the owner has: all of them or, once its grants are gone
+	// and its runs with them, none.
+	internal void SettleRunsOnOwner()
+	{
+		foreach (AbilityInstance instance in _activeInstances)
+		{
+			instance.RunsOnOwner = Owner.Abilities.OwnerRuns(this);
+		}
 	}
 
 	internal CooldownData[] GetCooldownData()

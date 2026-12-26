@@ -10,7 +10,7 @@ namespace Gamesmiths.Forge.Core;
 // predicts, and times in whole ticks, since an effect the client made from the server's word counts its time from a
 // tick rather than from the same sums of fixed steps. Shared variables, input and outside state aren't sent, and the
 // body is compared on its own, within a quantum.
-internal sealed class PredictionScope(Func<ActiveEffect, bool> heardByOwner, int tickRate)
+internal sealed class PredictionScope(Func<EffectData, bool> isListed, int tickRate)
 {
 	// A time this close above a whole number of ticks is that number: a time is a sum of fixed steps with their
 	// rounding errors.
@@ -18,23 +18,22 @@ internal sealed class PredictionScope(Func<ActiveEffect, bool> heardByOwner, int
 
 	public bool HeardByOwner(ActiveEffect effect)
 	{
-		return heardByOwner(effect);
+		return effect.Visibility != EffectVisibility.ServerOnly && isListed(effect.EffectData);
 	}
 
-	// Whether the owner has an ability with these grants. One that only effects it doesn't hear of grant is the
-	// server's.
-	public bool OwnerHas(Ability ability, IReadOnlyList<IAbilityGrantSource> grantSources)
+	// Whether a grant is the owner's too. One of an effect it doesn't hear of is the server's.
+	public bool OwnerHas(IAbilityGrantSource grantSource)
 	{
-		return grantSources.Count == 0 ? OwnerHas(ability.LastGrantSource) : grantSources.Any(OwnerHas);
+		return grantSource is not EffectGrantSource { Effect: { IsFromOutside: true } effect } || HeardByOwner(effect);
+	}
+
+	public bool OwnerHasAny(IReadOnlyList<IAbilityGrantSource> grantSources)
+	{
+		return grantSources.Any(OwnerHas);
 	}
 
 	public long Ticks(double seconds)
 	{
 		return (long)Math.Ceiling((seconds * tickRate) - TickTolerance);
-	}
-
-	private bool OwnerHas(IAbilityGrantSource? grantSource)
-	{
-		return grantSource is not EffectGrantSource { Effect: { IsFromOutside: true } effect } || HeardByOwner(effect);
 	}
 }

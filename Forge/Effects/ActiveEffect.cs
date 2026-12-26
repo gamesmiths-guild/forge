@@ -87,6 +87,9 @@ internal sealed class ActiveEffect
 	// than from what the target's own tick or its setup did. A client predicting the target can't foresee those.
 	internal bool IsFromOutside { get; init; }
 
+	// Who hears of it, settled as it goes active: Default only until a session says what that is.
+	internal EffectVisibility Visibility { get; set; }
+
 	// A predicting client's copy of an effect the server applied from outside: its executions count and time as the
 	// server's do, and change nothing, since the server sends what they did.
 	internal bool ExecutesOnServer { get; init; }

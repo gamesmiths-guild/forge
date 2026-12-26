@@ -203,6 +203,26 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	// what the owner doesn't predict. Before its first tick, it's how the owner starts.
 	internal bool FromOutside => Tick >= 0 && !RaisesOwnTick;
 
+	// Who hears of an effect whose data leaves it to the session, for the effects that go active from here on and those
+	// that did before any session said.
+	internal EffectVisibility DefaultVisibility
+	{
+		get;
+
+		set
+		{
+			field = value;
+
+			foreach (ActiveEffect effect in _activeEffects)
+			{
+				if (effect.Visibility == EffectVisibility.Default)
+				{
+					effect.Visibility = value;
+				}
+			}
+		}
+	}
+
 	// On the client that predicts the owner, only what the owner's own ticks apply lands, and what the server applied
 	// from elsewhere arrives through ApplyServerEffect.
 	internal bool IsPredicted { get; set; }
@@ -1091,6 +1111,17 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		return ApplyNewEffect(effect, applicationContext).Handle;
 	}
 
+	// A client hears of an effect the server tells it of, whatever its own default says.
+	private EffectVisibility VisibilityOf(EffectData effectData)
+	{
+		if (_applyingServerEffect)
+		{
+			return EffectVisibility.Public;
+		}
+
+		return effectData.Visibility == EffectVisibility.Default ? DefaultVisibility : effectData.Visibility;
+	}
+
 	// A predicted owner takes what its own ticks apply, and the effect a predicting client applies for the server, but
 	// not what that effect sets off: the server sends that as well.
 	private bool RefusesOutsideApplication()
@@ -1271,6 +1302,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			AfterTick = AdvancedTick,
 			IsFromOutside = _applyingServerEffect ? _serverEffectFromOutside : FromOutside,
 			ExecutesOnServer = _applyingServerEffect && _serverEffectFromOutside,
+			Visibility = VisibilityOf(effect.EffectData),
 		};
 
 		_activeEffects.Add(activeEffect);

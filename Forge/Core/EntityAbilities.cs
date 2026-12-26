@@ -135,7 +135,24 @@ public class EntityAbilities(IForgeEntity owner)
 
 	// Set on the server for an entity a client owns, and on that client: abilities that client doesn't predict count
 	// UnpredictedDepth while they run, so what they raise is told from what the client raises itself.
-	internal bool TracksPrediction { get; set; }
+	internal bool TracksPrediction
+	{
+		get;
+
+		set
+		{
+			field = value;
+
+			foreach (AbilityHandle handle in _grantedAbilities)
+			{
+				handle.Ability?.SettleRunsOnOwner();
+			}
+		}
+	}
+
+	// On the server, for an entity a client predicts: what that client, its owner, has of it. Set before
+	// TracksPrediction.
+	internal PredictionScope? OwnerScope { get; set; }
 
 	internal int UnpredictedDepth { get; set; }
 
@@ -900,9 +917,18 @@ public class EntityAbilities(IForgeEntity owner)
 		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) && sources.Count > 0;
 	}
 
-	internal IReadOnlyList<IAbilityGrantSource> GrantSourcesOf(Ability ability)
+	// Whether the entity's owner has the ability: by a grant, or while it finishes a run it had it for.
+	internal bool OwnerHas(Ability ability)
 	{
-		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) ? sources : [];
+		return OwnerScope?.OwnerHasAny(_grantSources[ability]) != false || ability.RunsOnOwner;
+	}
+
+	// Whether the client predicting the entity runs what the ability starts now.
+	internal bool OwnerRuns(Ability ability)
+	{
+		return TracksPrediction
+			&& OwnerScope?.OwnerHasAny(_grantSources[ability]) != false
+			&& ability.IsPredictable();
 	}
 
 	internal void BeginChange()
@@ -1138,11 +1164,19 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 
 		grantSources.Remove(grantSource);
-		abilityToRemove.LastGrantSource = grantSource;
-		NotifyTriggerWaitChanged();
 
 		if (grantSources.Count > 0)
 		{
+			// The owner ends its runs with the last grant it hears of, whatever still grants the ability here.
+			if (removalPolicy == AbilityDeactivationPolicy.CancelImmediately
+				&& OwnerScope?.OwnerHas(grantSource) == true
+				&& !OwnerScope.OwnerHasAny(grantSources))
+			{
+				abilityToRemove.SettleRunsOnOwner();
+			}
+
+			NotifyTriggerWaitChanged();
+
 			if (CheckIsInhibited(abilityToRemove))
 			{
 				InhibitAbilityBasedOnPolicy(abilityToRemove, inhibitionPolicy);
@@ -1151,6 +1185,7 @@ public class EntityAbilities(IForgeEntity owner)
 			return;
 		}
 
+		NotifyTriggerWaitChanged();
 		ApplyRemovalPolicy(abilityToRemove, removalPolicy);
 	}
 

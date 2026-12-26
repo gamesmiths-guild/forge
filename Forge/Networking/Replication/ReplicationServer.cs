@@ -127,9 +127,17 @@ public sealed class ReplicationServer
 	public EffectVisibility DefaultEffectVisibility
 	{
 		get;
-		set => field = value != EffectVisibility.Default
-			? value
-			: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
+		set
+		{
+			field = value != EffectVisibility.Default
+				? value
+				: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
+
+			foreach (ReplicatedEntity entity in _entityList)
+			{
+				entity.Entity.EffectsManager.DefaultVisibility = value;
+			}
+		}
 	} = EffectVisibility.Public;
 
 	/// <summary>
@@ -214,8 +222,15 @@ public sealed class ReplicationServer
 			throw new ArgumentException($"The registry has no scene {sceneIndex}.", nameof(sceneIndex));
 		}
 
+		entity.EffectsManager.DefaultVisibility = DefaultEffectVisibility;
+		_predictionScope ??= new PredictionScope(
+			x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
+			_session.Clock.TickRate);
+
 		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
-		entity.Abilities.TracksPrediction = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
+		bool predicted = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
+		entity.Abilities.OwnerScope = predicted ? _predictionScope : null;
+		entity.Abilities.TracksPrediction = predicted;
 
 		var replicated = new ReplicatedEntity(
 			entity,
@@ -225,7 +240,7 @@ public sealed class ReplicationServer
 			_session.Clock,
 			BodySource(entity),
 			spawnKey,
-			_predictionScope ??= new PredictionScope(HeardByOwner, _session.Clock.TickRate));
+			_predictionScope);
 		_entities[entity.NetworkId] = replicated;
 		_byEntity[entity] = replicated;
 		_entityList.Add(replicated);
@@ -429,7 +444,7 @@ public sealed class ReplicationServer
 	internal ReplicatedEffect DescribeEffect(uint instance, ActiveEffect activeEffect)
 	{
 		EffectData data = activeEffect.EffectData;
-		EffectVisibility visibility = VisibilityOf(data);
+		EffectVisibility visibility = activeEffect.Visibility;
 		int assetIndex = -1;
 
 		if (visibility != EffectVisibility.ServerOnly)
@@ -456,11 +471,7 @@ public sealed class ReplicationServer
 	}
 
 	// What a graph run seen for the first time is on the wire: the ability it runs for and that activation's context.
-	internal ReplicatedGraph DescribeGraph(
-		uint instance,
-		GraphProcessor processor,
-		AbilityBehaviorContext context,
-		bool ownerPredicts)
+	internal ReplicatedGraph DescribeGraph(uint instance, GraphProcessor processor, AbilityBehaviorContext context)
 	{
 		int assetIndex = -1;
 
@@ -474,7 +485,7 @@ public sealed class ReplicationServer
 			}
 		}
 
-		return new ReplicatedGraph(instance, processor, context, assetIndex, ownerPredicts);
+		return new ReplicatedGraph(instance, processor, context, assetIndex);
 	}
 
 	// The session is over: the entities live on, and their cues, graphs and effects are no longer anything to this
@@ -1186,18 +1197,6 @@ public sealed class ReplicationServer
 				_entry.WriteVarUInt(ability.SourceId);
 			}
 		}
-	}
-
-	// Whether an entity's owner hears of an effect on it, as its client decides it too.
-	private bool HeardByOwner(ActiveEffect activeEffect)
-	{
-		return VisibilityOf(activeEffect.EffectData) != EffectVisibility.ServerOnly
-			&& _session.Registry.IndexOfAsset(AssetKind.Effect, activeEffect.EffectData) >= 0;
-	}
-
-	private EffectVisibility VisibilityOf(EffectData data)
-	{
-		return data.Visibility == EffectVisibility.Default ? DefaultEffectVisibility : data.Visibility;
 	}
 
 	private bool WriteHasChanges<T>(EntityView view, OwnerChanges<T> changes)

@@ -79,8 +79,7 @@ internal sealed class ReplicatedGraph
 		uint instance,
 		GraphProcessor processor,
 		AbilityBehaviorContext context,
-		int assetIndex,
-		bool ownerPredicts)
+		int assetIndex)
 	{
 		Instance = instance;
 		Processor = processor;
@@ -92,8 +91,8 @@ internal sealed class ReplicatedGraph
 		Level = context.Level;
 		Magnitude = context.Magnitude;
 		AbilityInstance? run = context.InstanceHandle.AbilityInstance;
-		TakenInByOwner = ownerPredicts && run?.IsFromOutside == true;
-		PredictedByOwner = ownerPredicts && run?.IsFromOutside == false;
+		TakenInByOwner = run is { RunsOnOwner: true, IsFromOutside: true };
+		PredictedByOwner = run is { RunsOnOwner: true, IsFromOutside: false };
 		AfterTick = run?.AfterTick ?? -1;
 
 		GraphVariableDefinitions definitions = processor.Graph.VariableDefinitions;
