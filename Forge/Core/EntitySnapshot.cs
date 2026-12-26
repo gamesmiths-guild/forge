@@ -404,7 +404,7 @@ public sealed class EntitySnapshot
 
 		foreach (GrantedAbilitySnapshot ability in Abilities.Abilities)
 		{
-			if (!scope.OwnerHas(ability.GrantSources))
+			if (!scope.OwnerHas(ability.Ability, ability.GrantSources))
 			{
 				continue;
 			}

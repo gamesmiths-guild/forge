@@ -116,6 +116,9 @@ internal sealed class Ability
 
 	internal bool IsActive => _activeInstances.Count > 0;
 
+	// The last of its grants to go, for one that finishes its runs without any.
+	internal IAbilityGrantSource? LastGrantSource { get; set; }
+
 	// When the grant took hold of what the ability's trigger watches.
 	internal long HoldOrder { get; } = HoldSequence.Next();
 

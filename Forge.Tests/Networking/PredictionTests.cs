@@ -733,6 +733,7 @@ public class PredictionTests
 		idle.Corrections.Should().BeLessThanOrEqualTo(1, "only taking the effects in may need one");
 		waiting.Should().Be(idle);
 		GrantHidden(assets => assets.Brace, runs: true).Should().Be(idle);
+		GrantHidden(assets => assets.Brace, runs: true, ends: true).Should().Be(idle);
 	}
 
 	[Fact]
@@ -1691,8 +1692,12 @@ public class PredictionTests
 		rig.ServerPlayer.Abilities.GrantAbilityPermanently(ability, 1, LevelComparison.None, null);
 	}
 
-	// The bytes sent and the corrections of a while in which a server-only effect has granted an ability.
-	private static (long Bytes, long Corrections) GrantHidden(Func<Assets, AbilityData> ability, bool runs = false)
+	// The bytes sent and the corrections of a while in which a server-only effect has granted an ability, which runs in
+	// it or not, and which the effect's end leaves to its run or not.
+	private static (long Bytes, long Corrections) GrantHidden(
+		Func<Assets, AbilityData> ability,
+		bool runs = false,
+		bool ends = false)
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		rig.JoinWithPlayer();
@@ -1708,7 +1713,7 @@ public class PredictionTests
 					new GrantAbilityConfig(
 						ability(rig.ServerAssets),
 						new ScalableInt(1),
-						AbilityDeactivationPolicy.CancelImmediately,
+						AbilityDeactivationPolicy.RemoveOnEnd,
 						AbilityDeactivationPolicy.CancelImmediately,
 						false,
 						false,
@@ -1716,7 +1721,8 @@ public class PredictionTests
 				]),
 			],
 			visibility: EffectVisibility.ServerOnly);
-		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(gift, new EffectOwnership(other, other)));
+		ActiveEffectHandle given = rig.ServerPlayer.EffectsManager
+			.ApplyEffect(new Effect(gift, new EffectOwnership(other, other)))!;
 		long bytes = rig.Server.Replication!.BytesSent;
 		long corrections = rig.Mirror.Corrections;
 
@@ -1728,6 +1734,11 @@ public class PredictionTests
 			rig.ServerPlayer.Abilities
 				.TryGetAbility(ability(rig.ServerAssets), out AbilityHandle? hidden, other).Should().BeTrue();
 			hidden!.TryActivate(out _).Should().BeTrue();
+		}
+
+		if (ends)
+		{
+			rig.ServerPlayer.EffectsManager.RemoveEffect(given);
 		}
 
 		rig.Idle(20);

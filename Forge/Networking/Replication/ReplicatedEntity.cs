@@ -473,7 +473,7 @@ public sealed class ReplicatedEntity
 		return Entity.Abilities.TracksPrediction
 			&& context.AbilityHandle.Ability is Ability ability
 			&& ability.IsPredictable()
-			&& PredictionScope.OwnerHas(Entity.Abilities.GrantSourcesOf(ability));
+			&& PredictionScope.OwnerHas(ability, Entity.Abilities.GrantSourcesOf(ability));
 	}
 
 	private void NoteWaitingChange(long after)
@@ -483,7 +483,7 @@ public sealed class ReplicatedEntity
 		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
 			if (handle.Ability is { WaitsForTag: true } ability
-				&& PredictionScope.OwnerHas(Entity.Abilities.GrantSourcesOf(ability)))
+				&& PredictionScope.OwnerHas(ability, Entity.Abilities.GrantSourcesOf(ability)))
 			{
 				_waiting.Add(WaitingAbility.Of(ability));
 			}

@@ -23,15 +23,18 @@ internal sealed class PredictionScope(Func<ActiveEffect, bool> heardByOwner, int
 
 	// Whether the owner has an ability with these grants. One that only effects it doesn't hear of grant is the
 	// server's.
-	public bool OwnerHas(IReadOnlyList<IAbilityGrantSource> grantSources)
+	public bool OwnerHas(Ability ability, IReadOnlyList<IAbilityGrantSource> grantSources)
 	{
-		return grantSources.Count == 0 || grantSources.Any(
-			x => x is not EffectGrantSource { EffectHandle.ActiveEffect: { IsFromOutside: true } effect }
-				|| HeardByOwner(effect));
+		return grantSources.Count == 0 ? OwnerHas(ability.LastGrantSource) : grantSources.Any(OwnerHas);
 	}
 
 	public long Ticks(double seconds)
 	{
 		return (long)Math.Ceiling((seconds * tickRate) - TickTolerance);
+	}
+
+	private bool OwnerHas(IAbilityGrantSource? grantSource)
+	{
+		return grantSource is not EffectGrantSource { Effect: { IsFromOutside: true } effect } || HeardByOwner(effect);
 	}
 }

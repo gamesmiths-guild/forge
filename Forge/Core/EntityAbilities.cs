@@ -1138,6 +1138,7 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 
 		grantSources.Remove(grantSource);
+		abilityToRemove.LastGrantSource = grantSource;
 		NotifyTriggerWaitChanged();
 
 		if (grantSources.Count > 0)
