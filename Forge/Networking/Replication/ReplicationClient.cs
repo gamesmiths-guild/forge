@@ -2046,7 +2046,7 @@ public sealed class ReplicationClient
 			for (int i = 0; i < waits.Count; i++)
 			{
 				if (CheckedAt(prediction, waits, i, floor, tick) is long at
-					&& !prediction.WaitsAsServer(prediction.History.SnapshotAt(at), waits[i].Values))
+					&& !Prediction.WaitsAsServer(prediction.History.SnapshotAt(at), waits[i].Values))
 				{
 					from = Math.Min(from, at);
 					correct = true;

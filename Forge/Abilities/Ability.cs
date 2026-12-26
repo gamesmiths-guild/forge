@@ -124,9 +124,10 @@ internal sealed class Ability
 
 	internal bool FollowsTag => AbilityData.AbilityTriggerData is { TriggerSource: AbilityTriggerSource.TagPresent };
 
-	// Whether the trigger's tag is there with no run having answered it, on an ability the owner's client predicts:
-	// the next change to the owner's tags tries again.
-	internal bool WaitsForTag => FollowsTag && TriggerTag == TriggerTagState.Appeared && IsPredictable();
+	// Whether the trigger's tag is there with no run having answered it, on an ability the owner's client may predict:
+	// the next change to the owner's tags tries again. Whether the client does is left to it: finding out can make a
+	// behavior, and grants, removals and restores ask this midway.
+	internal bool WaitsForTag => FollowsTag && TriggerTag == TriggerTagState.Appeared && !AbilityData.ServerOnly;
 
 	private TriggerTagState TriggerTag
 	{

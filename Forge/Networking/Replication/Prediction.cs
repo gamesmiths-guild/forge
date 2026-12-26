@@ -101,6 +101,26 @@ internal sealed class Prediction(
 	// The newest tick the server agreed with, or -1 before any.
 	public long ConfirmedTick { get; set; } = -1;
 
+	// Whether the abilities a tick left waiting to answer their trigger's tag here are the ones the server says.
+	public static bool WaitsAsServer(EntitySnapshot snapshot, HashSet<WaitingAbility> waiting)
+	{
+		IEnumerable<Ability> abilities = snapshot.Abilities.Abilities.Select(x => x.Ability);
+
+		foreach (GrantedAbilitySnapshot granted in snapshot.Abilities.Abilities)
+		{
+			if (granted.Ability.FollowsTag
+				&& granted.Ability.IsPredictable()
+				&& granted.State.TriggerTagState != Ability.TriggerTagState.Absent
+				&& (granted.State.TriggerTagState == Ability.TriggerTagState.Appeared)
+					!= Waits(granted.Ability, abilities, waiting))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	public void NoteBlocked(ServerChanges<Tag>.Change change)
 	{
 		if (!BlockedChanges.Note(change))
@@ -122,24 +142,6 @@ internal sealed class Prediction(
 		}
 	}
 
-	// Whether the abilities a tick left waiting to answer their trigger's tag here are the ones the server says.
-	public bool WaitsAsServer(EntitySnapshot snapshot, HashSet<WaitingAbility> waiting)
-	{
-		foreach (GrantedAbilitySnapshot granted in snapshot.Abilities.Abilities)
-		{
-			if (granted.Ability.FollowsTag
-				&& granted.Ability.IsPredictable()
-				&& granted.State.TriggerTagState != Ability.TriggerTagState.Absent
-				&& (granted.State.TriggerTagState == Ability.TriggerTagState.Appeared)
-					!= Waits(granted.Ability, waiting))
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
 	// Has the triggers stand with their tags as the server's did once the tick was over, for a tick it has told of.
 	// A tag that isn't here yet has nothing to answer.
 	public void SettleTriggers(long tick)
@@ -150,12 +152,13 @@ internal sealed class Prediction(
 		}
 
 		HashSet<WaitingAbility>? waiting = WaitingChanges.At(tick);
+		IEnumerable<Ability> abilities = Entity.Abilities.GrantOrder.Select(x => x.Ability!);
 
 		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
 			if (handle.Ability is { FollowsTag: true } ability)
 			{
-				ability.TakeServerTriggerTag(waits: waiting is not null && Waits(ability, waiting));
+				ability.TakeServerTriggerTag(waits: waiting is not null && Waits(ability, abilities, waiting));
 			}
 		}
 	}
@@ -170,16 +173,16 @@ internal sealed class Prediction(
 			&& History.Holds(tick);
 	}
 
-	// Whether the server says the ability waits. One without a source here may have one on the server that this client
-	// lacks, which no other ability here has.
-	private bool Waits(Ability ability, HashSet<WaitingAbility> waiting)
+	// Whether the server says the ability waits, one of those the entity had. One without a source here may have one on
+	// the server that this client lacks, which none of the others has.
+	private static bool Waits(Ability ability, IEnumerable<Ability> abilities, HashSet<WaitingAbility> waiting)
 	{
 		var here = WaitingAbility.Of(ability);
 
 		return waiting.Contains(here)
 			|| (ability.SourceEntity is null
 				&& waiting.Any(x => x.Ability == here.Ability
-					&& !Entity.Abilities.GrantOrder.Exists(y => WaitingAbility.Of(y.Ability!) == x)));
+					&& !abilities.Any(y => WaitingAbility.Of(y) == x)));
 	}
 
 	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);

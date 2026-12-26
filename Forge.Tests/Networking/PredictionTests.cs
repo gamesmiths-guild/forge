@@ -777,6 +777,63 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_ability_taken_away_since_does_not_make_another_one_seem_to_wait()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		OnBoth((abilities, assets, _) =>
+			abilities.GrantAbilityPermanently(assets.Answer, 1, LevelComparison.None, null));
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		// One packet tells the owner of both changes, with the one that waited gone on both machines.
+		rig.Server.Replication!.SendInterval = 1000;
+		OnBoth(GrantAnswerAnew);
+		OnBoth(RevokeAnswer);
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		rig.Idle(12);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "both machines had the same one wait");
+
+		// Has both do it at the same tick, which the owner gets to first.
+		void OnBoth(Action<EntityAbilities, Assets, Player> change)
+		{
+			change(player.Abilities, rig.Assets, player);
+			long changed = rig.Client.Clock.Tick;
+
+			while (rig.Server.Clock.Tick <= changed)
+			{
+				rig.Idle(1);
+			}
+
+			change(rig.ServerPlayer.Abilities, rig.ServerAssets, rig.ServerPlayer);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Granting_an_ability_that_waits_for_its_tag_does_not_make_its_behavior()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Apply(rig, rig.ServerAssets.Shout);
+		EntityAbilities abilities = rig.ServerPlayer.Abilities;
+		var broken = new AbilityData(
+			"Broken",
+			abilityTriggerData: AbilityTriggerData.ForTagPresent(rig.ServerAssets.Tag("state.called")),
+			behaviorFactory: () => throw new InvalidOperationException("factory"));
+
+		AbilityHandle handle = abilities.GrantAbilityPermanently(broken, 1, LevelComparison.None, null);
+
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, EntitySimulation.CaptureSnapshot(rig.ServerPlayer));
+		abilities.ClearAbility(handle).Should().BeTrue();
+		handle.IsValid.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_is_taken_in_by_an_ability_the_owner_waits_to_remove()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -1499,10 +1556,19 @@ public class PredictionTests
 	// Takes the player's own answer away on the server and grants it again, with its tag to answer again.
 	private static void GrantAnswerAnew(Rig rig)
 	{
-		EntityAbilities abilities = rig.ServerPlayer.Abilities;
-		abilities.TryGetAbility(rig.ServerAssets.Answer, out AbilityHandle? answer, rig.ServerPlayer).Should().BeTrue();
+		GrantAnswerAnew(rig.ServerPlayer.Abilities, rig.ServerAssets, rig.ServerPlayer);
+	}
+
+	private static void GrantAnswerAnew(EntityAbilities abilities, Assets assets, Player player)
+	{
+		RevokeAnswer(abilities, assets, player);
+		abilities.GrantAbilityPermanently(assets.Answer, 1, LevelComparison.None, player);
+	}
+
+	private static void RevokeAnswer(EntityAbilities abilities, Assets assets, Player player)
+	{
+		abilities.TryGetAbility(assets.Answer, out AbilityHandle? answer, player).Should().BeTrue();
 		abilities.RevokeAbility(answer!, AbilityDeactivationPolicy.CancelImmediately);
-		abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, rig.ServerPlayer);
 	}
 
 	private static void Apply(Rig rig, EffectData effect)
