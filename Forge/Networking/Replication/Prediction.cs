@@ -75,7 +75,7 @@ internal sealed class Prediction(
 
 	// The oldest tick among the changes heard of since the last check: a correction put the ones before in already,
 	// and what it couldn't put right there, checking them again won't.
-	public long BlockedCheckFrom { get; set; } = long.MaxValue;
+	public long ChangesCheckFrom { get; set; } = long.MaxValue;
 
 	// The effects the server says are on the entity, by instance, for the ones it heard of.
 	public Dictionary<uint, ServerEffect> Effects { get; } = [];
@@ -95,8 +95,8 @@ internal sealed class Prediction(
 
 	public ulong Checksum { get; set; }
 
-	// The tick of the packet whose checksum is the last one read, or -1 before any.
-	public long ChecksumTick { get; set; } = -1;
+	// The tick of the last packet read with the entity's state, or -1 before any.
+	public long StateTick { get; set; } = -1;
 
 	// The newest tick the server agreed with, or -1 before any.
 	public long ConfirmedTick { get; set; } = -1;
@@ -108,17 +108,43 @@ internal sealed class Prediction(
 			return;
 		}
 
-		BlockedCheckFrom = Math.Min(BlockedCheckFrom, change.After);
+		ChangesCheckFrom = Math.Min(ChangesCheckFrom, change.After);
 
 		BlockedAbilityTags.Clear();
 		BlockedAbilityTags.UnionWith(BlockedChanges[^1].Values);
+	}
+
+	public void NoteWaiting(ServerChanges<WaitingAbility>.Change change)
+	{
+		if (WaitingChanges.Note(change))
+		{
+			ChangesCheckFrom = Math.Min(ChangesCheckFrom, change.After);
+		}
+	}
+
+	// Whether the abilities a tick left waiting to answer their trigger's tag here are the ones the server says.
+	public bool WaitsAsServer(EntitySnapshot snapshot, HashSet<WaitingAbility> waiting)
+	{
+		foreach (GrantedAbilitySnapshot granted in snapshot.Abilities.Abilities)
+		{
+			if (granted.Ability.FollowsTag
+				&& granted.Ability.IsPredictable()
+				&& granted.State.TriggerTagState != Ability.TriggerTagState.Absent
+				&& (granted.State.TriggerTagState == Ability.TriggerTagState.Appeared)
+					!= Waits(granted.Ability, waiting))
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	// Has the triggers stand with their tags as the server's did once the tick was over, for a tick it has told of.
 	// A tag that isn't here yet has nothing to answer.
 	public void SettleTriggers(long tick)
 	{
-		if (State != PredictionState.InWorld || tick > ChecksumTick)
+		if (State != PredictionState.InWorld || tick > StateTick)
 		{
 			return;
 		}
@@ -129,7 +155,7 @@ internal sealed class Prediction(
 		{
 			if (handle.Ability is { FollowsTag: true } ability)
 			{
-				ability.TakeServerTriggerTag(waits: waiting?.Any(x => x.Names(ability)) == true);
+				ability.TakeServerTriggerTag(waits: waiting is not null && Waits(ability, waiting));
 			}
 		}
 	}
@@ -142,6 +168,18 @@ internal sealed class Prediction(
 			&& JoinTick <= tick
 			&& (LeaveTick is null || tick < LeaveTick)
 			&& History.Holds(tick);
+	}
+
+	// Whether the server says the ability waits. One without a source here may have one on the server that this client
+	// lacks, which no other ability here has.
+	private bool Waits(Ability ability, HashSet<WaitingAbility> waiting)
+	{
+		var here = WaitingAbility.Of(ability);
+
+		return waiting.Contains(here)
+			|| (ability.SourceEntity is null
+				&& waiting.Any(x => x.Ability == here.Ability
+					&& !Entity.Abilities.GrantOrder.Exists(y => WaitingAbility.Of(y.Ability!) == x)));
 	}
 
 	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);

@@ -252,10 +252,9 @@ public sealed class ReplicatedEntity
 
 		CaptureTags(tick);
 
-		// A restore puts the tags and triggers back without a word, so the send looks at them too, and has a change it
-		// finds come after its own tick, the first the server's ticks had it by.
+		// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds come
+		// after its own tick, the first the server's ticks had it by.
 		NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
-		NoteWaitingChange(tick);
 		BlockedChanges.Stamp(tick);
 		WaitingChanges.Stamp(tick);
 

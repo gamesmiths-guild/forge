@@ -482,6 +482,7 @@ public class EntityAbilities(IForgeEntity owner)
 		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
 		_grantedAbilities.Add(newAbility.Handle);
 		GrantOrder.Add(newAbility.Handle);
+		NotifyTriggerWaitChanged();
 		_grantSources[newAbility] = [new PermanentGrantSource()];
 
 		OnAbilityGranted?.Invoke(newAbility.Handle);
@@ -841,6 +842,7 @@ public class EntityAbilities(IForgeEntity owner)
 		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
 		_grantedAbilities.Add(newAbility.Handle);
 		GrantOrder.Add(newAbility.Handle);
+		NotifyTriggerWaitChanged();
 		_grantSources[newAbility] = [grantSource];
 
 		// Set before announcing the grant, so the handle already reports its settled inhibition state and an inhibited
@@ -979,6 +981,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 		_removeAbility = snapshot.RemoveAbility;
 		_inhibitAbility = snapshot.InhibitAbility;
+		NotifyTriggerWaitChanged();
 	}
 
 	internal void AddHolds(List<EntityHold> holds)
@@ -1238,6 +1241,7 @@ public class EntityAbilities(IForgeEntity owner)
 			abilityToRemove.Cleanup();
 			_grantedAbilities.Remove(abilityToRemove.Handle);
 			GrantOrder.Remove(abilityToRemove.Handle);
+			NotifyTriggerWaitChanged();
 
 			// The ability is gone for good, so its now-empty entry goes too. Leaving it behind roots the dead Ability
 			// as a dictionary key for the lifetime of the entity, and a revoke/re-grant cycle repeats that without

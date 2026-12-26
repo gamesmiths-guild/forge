@@ -640,10 +640,7 @@ public class PredictionTests
 		long corrections = rig.Mirror.Corrections;
 
 		// Granted anew, it has the tag to answer again, and the block keeps it from doing so.
-		EntityAbilities abilities = rig.ServerPlayer.Abilities;
-		abilities.TryGetAbility(rig.ServerAssets.Answer, out AbilityHandle? answer).Should().BeTrue();
-		abilities.RevokeAbility(answer!, AbilityDeactivationPolicy.CancelImmediately);
-		abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, rig.ServerPlayer);
+		GrantAnswerAnew(rig);
 		rig.Idle(10);
 
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "nothing else about the entity differs");
@@ -717,6 +714,65 @@ public class PredictionTests
 		rig.Idle(12);
 
 		rig.Mirror.Corrections.Should().Be(corrections, "the owner knows both of its answers wait");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_granted_anew_and_answered_between_sends_is_answered_by_the_owner_too()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(10);
+		Func<int> served = CountAnswers(rig.ServerPlayer, rig.ServerAssets);
+		Func<int> predicted = CountAnswers(player, rig.Assets);
+
+		// One packet tells the owner that the ability waited, and of the tick after its dash that answered it.
+		rig.Server.Replication!.SendInterval = 1000;
+		GrantAnswerAnew(rig);
+		rig.Press("dash");
+
+		for (int i = 0; i < 30 && served() == 0; i++)
+		{
+			rig.Idle(1);
+		}
+
+		served().Should().Be(1);
+		predicted().Should().Be(0, "the owner never heard that it waits again");
+		long corrections = rig.Mirror.Corrections;
+		rig.Server.Replication.SendInterval = ReplicationServer.DefaultSendInterval;
+		rig.Idle(20);
+
+		served().Should().Be(1);
+		predicted().Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_without_a_source_does_not_wait_for_one_the_owner_has_from_another_source()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		// Both grant it at the same tick, which the owner gets to first.
+		player.Abilities.GrantAbilityPermanently(rig.Assets.Answer, 1, LevelComparison.None, null);
+		long granted = rig.Client.Clock.Tick;
+
+		while (rig.Server.Clock.Tick <= granted)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, null);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		GrantAnswerAnew(rig);
+		rig.Idle(12);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "only the one granted anew waits");
 	}
 
 	[Fact]
@@ -1438,6 +1494,15 @@ public class PredictionTests
 		rig.Idle(6);
 
 		glows.Log.Should().Equal(["apply", "interrupt"], "its despawn withdrew it before the server's word came");
+	}
+
+	// Takes the player's own answer away on the server and grants it again, with its tag to answer again.
+	private static void GrantAnswerAnew(Rig rig)
+	{
+		EntityAbilities abilities = rig.ServerPlayer.Abilities;
+		abilities.TryGetAbility(rig.ServerAssets.Answer, out AbilityHandle? answer, rig.ServerPlayer).Should().BeTrue();
+		abilities.RevokeAbility(answer!, AbilityDeactivationPolicy.CancelImmediately);
+		abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, rig.ServerPlayer);
 	}
 
 	private static void Apply(Rig rig, EffectData effect)

@@ -48,6 +48,7 @@ public sealed class ReplicationClient
 		Effect = 1,
 		Run = 2,
 		Block = 3,
+		Wait = 4,
 	}
 
 	private readonly NetworkSession _session;
@@ -789,6 +790,25 @@ public sealed class ReplicationClient
 		}
 	}
 
+	// The tick to check one of the server's changes at, or null for one checked before, one another took the place of
+	// by the oldest tick to go back to, or one after a tick the entity wasn't in.
+	private static long? CheckedAt<T>(
+		Prediction prediction,
+		ServerChanges<T> changes,
+		int index,
+		long floor,
+		long tick)
+	{
+		long at = Math.Max(Math.Max(changes[index].After, prediction.JoinTick), floor);
+
+		return changes[index].After < prediction.ChangesCheckFrom
+			|| (index + 1 < changes.Count && changes[index + 1].After <= at)
+			|| at > tick
+			|| !prediction.WasIn(at)
+				? null
+				: at;
+	}
+
 	private static SpawnKey ReadSpawnKey(BitReader reader, long tick)
 	{
 		var spawner = new NetworkEntityId(ReplicationCodec.ReadEntityId(reader));
@@ -1153,9 +1173,13 @@ public sealed class ReplicationClient
 					abilities.Add(new WaitingAbility(reader.ReadUInt32(), ReplicationCodec.ReadEntityId(reader)));
 				}
 
-				mirror?.Prediction?.WaitingChanges.Note(
-					new ServerChanges<WaitingAbility>.Change(after, abilities));
+				mirror?.Prediction?.NoteWaiting(new ServerChanges<WaitingAbility>.Change(after, abilities));
 			}
+		}
+
+		if (mirror?.Prediction is Prediction told)
+		{
+			told.StateTick = tick;
 		}
 
 		if (reader.ReadBool())
@@ -1193,7 +1217,6 @@ public sealed class ReplicationClient
 		if (mirror?.Prediction is Prediction prediction)
 		{
 			prediction.Checksum = checksum;
-			prediction.ChecksumTick = tick;
 			_toReconcile.Add(prediction);
 
 			// The server has one the timeline no longer makes: it comes back from the tick it was made in.
@@ -2000,26 +2023,30 @@ public sealed class ReplicationClient
 				}
 			}
 
-			// Blocked tags the entity lacks or keeps against the server's word go right from the first tick a change
-			// heard of since the last check left them otherwise here, so the inputs since meet them as the server's
-			// ticks did.
+			// Blocked tags the entity lacks or keeps against the server's word, and triggers that wait or not against
+			// it, go right from the first tick a change heard of since the last check left them otherwise here, so the
+			// inputs since meet them as the server's ticks did.
 			ServerChanges<Tag> changes = prediction.BlockedChanges;
 			changes.ForgetBefore(floor);
-			prediction.WaitingChanges.ForgetBefore(floor);
 
 			for (int i = 0; i < changes.Count; i++)
 			{
-				long at = Math.Max(Math.Max(changes[i].After, prediction.JoinTick), floor);
-
-				if (changes[i].After < prediction.BlockedCheckFrom
-					|| (i + 1 < changes.Count && changes[i + 1].After <= at)
-					|| at > tick
-					|| !prediction.WasIn(at))
+				if (CheckedAt(prediction, changes, i, floor, tick) is long at
+					&& !BlocksAsServer(prediction.History.SnapshotAt(at).BlockedAbilityTags, changes[i].Values))
 				{
-					continue;
+					from = Math.Min(from, at);
+					correct = true;
+					break;
 				}
+			}
 
-				if (!BlocksAsServer(prediction.History.SnapshotAt(at).BlockedAbilityTags, changes[i].Values))
+			ServerChanges<WaitingAbility> waits = prediction.WaitingChanges;
+			waits.ForgetBefore(floor);
+
+			for (int i = 0; i < waits.Count; i++)
+			{
+				if (CheckedAt(prediction, waits, i, floor, tick) is long at
+					&& !prediction.WaitsAsServer(prediction.History.SnapshotAt(at), waits[i].Values))
 				{
 					from = Math.Min(from, at);
 					correct = true;
@@ -2077,7 +2104,7 @@ public sealed class ReplicationClient
 		// Only now are the changes checked: a correction that threw leaves them for the next packet.
 		foreach (Prediction prediction in checks)
 		{
-			prediction.BlockedCheckFrom = long.MaxValue;
+			prediction.ChangesCheckFrom = long.MaxValue;
 		}
 
 		ReleaseUnreachable();
@@ -2178,7 +2205,8 @@ public sealed class ReplicationClient
 			// by then first, so a run they'd refuse goes in, then the effects that came after a tick, then the runs,
 			// which they may have started, then the blocks the server had from then on, so a block an effect or run
 			// gives here isn't made a base tag too. Last, once a tick's are all in, each trigger is told whether the
-			// server answered its tag. An input replayed meets them all, at the next tick.
+			// server answered its tag, at each tick where that changed. An input replayed meets them all, at the next
+			// tick.
 			var members = timeline.Members.ToList();
 			var takeIn = members
 				.SelectMany((prediction, index) => prediction.Effects
@@ -2203,7 +2231,14 @@ public sealed class ReplicationClient
 							Math.Max(Math.Max(prediction.BlockedChanges[x].After, prediction.JoinTick), from),
 							kind,
 							index,
-							(uint)x)))))
+							(uint)x))))
+					.Concat(Enumerable.Range(0, prediction.WaitingChanges.Count)
+						.Where(x => prediction.WaitingChanges[x].After > from)
+						.Select(x => new Arrival(
+							Math.Max(prediction.WaitingChanges[x].After, prediction.JoinTick),
+							ArrivalKind.Wait,
+							index,
+							(uint)x))))
 				.OrderBy(x => x.After)
 				.ThenBy(x => x.Kind)
 				.ThenBy(x => x.Member)
@@ -2221,7 +2256,7 @@ public sealed class ReplicationClient
 
 				Prediction prediction = members[arrival.Member];
 
-				if (prediction.State != PredictionState.InWorld)
+				if (prediction.State != PredictionState.InWorld || arrival.Kind == ArrivalKind.Wait)
 				{
 					continue;
 				}
