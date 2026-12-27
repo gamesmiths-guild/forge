@@ -348,7 +348,7 @@ internal sealed class ActiveEffect
 
 			if (changesOwner)
 			{
-				NotifyOwnershipChanged();
+				NotifyOwnershipChanged()?.Throw();
 			}
 		}
 		else
@@ -480,17 +480,27 @@ internal sealed class ActiveEffect
 	}
 
 	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
-	// duration stays: this happens on a client, which has it from the server.
-	internal void FollowOwnership(bool reevaluates)
+	// duration stays: this happens on a client, which has it from the server. The components hear of it even if a
+	// handler of the re-application throws, and the first exception is handed back.
+	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates)
 	{
+		ExceptionDispatchInfo? failure = null;
 		RebindAttributes();
 
 		if (reevaluates)
 		{
-			ReapplyEffect(Effect);
+			try
+			{
+				ReapplyEffect(Effect);
+			}
+			catch (Exception exception)
+			{
+				failure = ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
-		NotifyOwnershipChanged();
+		ExceptionDispatchInfo? notifying = NotifyOwnershipChanged();
+		return failure ?? notifying;
 	}
 
 	// Reads the other entities its magnitudes follow again after a restore, which brought back what they were read as
@@ -878,25 +888,37 @@ internal sealed class ActiveEffect
 		RegisterAttributeDependencies();
 	}
 
-	private void NotifyOwnershipChanged()
+	// A component that throws doesn't keep the others from hearing of it, since it isn't told again.
+	private ExceptionDispatchInfo? NotifyOwnershipChanged()
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (IEffectComponent component in ComponentInstances)
 		{
 			// One before it can end the effect, as a requirement the new source meets.
 			if (!Handle.IsValid)
 			{
-				return;
+				break;
 			}
 
-			component.OnOwnershipChanged(
-				EffectEvaluatedData.Target,
-				new ActiveEffectEvaluatedData(
-					Handle,
-					EffectEvaluatedData,
-					RemainingDuration,
-					NextPeriodicTick,
-					ExecutionCount));
+			try
+			{
+				component.OnOwnershipChanged(
+					EffectEvaluatedData.Target,
+					new ActiveEffectEvaluatedData(
+						Handle,
+						EffectEvaluatedData,
+						RemainingDuration,
+						NextPeriodicTick,
+						ExecutionCount));
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		return failure;
 	}
 
 	private void ReapplyEffect(Effect effect, int? level = null, bool isStackingCall = false)

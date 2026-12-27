@@ -1720,6 +1720,55 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void Every_component_hears_of_a_source_that_leaves_when_one_throws()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		rig.Idle(8);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		var following = new EffectData(
+			"Following",
+			new DurationData(DurationType.Infinite),
+			effectComponents: [new FollowingComponent(rig.Assets), new FollowingComponent(rig.Assets)]);
+		var here = new Effect(following, new EffectOwnership(mirrored, mirrored));
+		var there = new Effect(following, new EffectOwnership(source, source));
+		EchoOnBoth(
+			rig,
+			player,
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(here);
+				x.EffectsManager.ApplyEffect(here);
+			},
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(there);
+				x.EffectsManager.ApplyEffect(there);
+			});
+		var followed = new List<IForgeEntity?>();
+		rig.Assets.Followed = x =>
+		{
+			followed.Add(x);
+
+			if (followed.Count == 1)
+			{
+				throw new InvalidOperationException("the first one fails");
+			}
+		};
+
+		relevancy.Hidden = source;
+		rig.Invoking(x => x.Idle(12)).Should().Throw<InvalidOperationException>().WithMessage("the first one fails");
+		rig.Idle(12);
+
+		followed.Should().Equal(null, null, null, null);
+		rig.Mirror.Corrections.Should().Be(0);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_effect_that_follows_its_source_can_bind_another_entity()
 	{
 		var rig = new Rig(NetworkConditions.Good);

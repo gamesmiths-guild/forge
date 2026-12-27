@@ -111,22 +111,7 @@ internal sealed class Ability
 	internal int Level { get; set; }
 
 	// The ability's owner, and what granted it, which its costs and cooldowns come from too.
-	internal EffectOwnership Ownership
-	{
-		get;
-
-		set
-		{
-			field = value;
-
-			foreach (Effect cooldown in _cooldownEffects ?? [])
-			{
-				cooldown.ChangeOwnership(value);
-			}
-
-			_costEffect?.ChangeOwnership(value);
-		}
-	}
+	internal EffectOwnership Ownership { get; private set; }
 
 	internal IForgeEntity? SourceEntity => Ownership.Source;
 
@@ -236,6 +221,23 @@ internal sealed class Ability
 		}
 
 		Handle = new AbilityHandle(this);
+	}
+
+	// Goes on with another entity as what granted it, and so do its costs and cooldowns, each even if one before it
+	// throws: the first exception is handed back.
+	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership)
+	{
+		Ownership = ownership;
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (Effect cooldown in _cooldownEffects ?? [])
+		{
+			ExceptionDispatchInfo? following = cooldown.ChangeOwnership(ownership);
+			failure ??= following;
+		}
+
+		ExceptionDispatchInfo? followingCost = _costEffect?.ChangeOwnership(ownership);
+		return failure ?? followingCost;
 	}
 
 	// Whether the ownership's source granted the ability, by the id every machine knows it by if it has one.

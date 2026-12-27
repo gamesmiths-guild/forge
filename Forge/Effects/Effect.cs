@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects.Calculator;
@@ -472,36 +473,35 @@ public class Effect
 		return LastRead(capture) is not null;
 	}
 
-	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with.
-	internal void ChangeOwnership(EffectOwnership ownership)
+	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with. Each one
+	// follows even if one before it throws, and the first exception is handed back.
+	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership)
 	{
 		EffectOwnership previous = Ownership;
 		Ownership = ownership;
 
 		if (ownership.Owner == previous.Owner && ownership.Source == previous.Source)
 		{
-			return;
+			return null;
 		}
 
 		// What a magnitude last read from an entity this client no longer has is closer than reading nothing.
 		bool reevaluates = (ownership.Owner != previous.Owner && !ownership.IsOwnerMissing)
 			|| (ownership.Source != previous.Source && !ownership.IsSourceMissing);
+		ExceptionDispatchInfo? failure = null;
 		int count = CopyApplications(out ActiveEffect[] applications);
 
-		try
+		for (int i = 0; i < count; i++)
 		{
-			for (int i = 0; i < count; i++)
+			if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
 			{
-				if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
-				{
-					applications[i].FollowOwnership(reevaluates);
-				}
+				ExceptionDispatchInfo? following = applications[i].FollowOwnership(reevaluates);
+				failure ??= following;
 			}
 		}
-		finally
-		{
-			ReleaseApplications(applications, count);
-		}
+
+		ReleaseApplications(applications, count);
+		return failure;
 	}
 
 	// Puts back whose effect it was, before its applications take hold of that owner and source again.

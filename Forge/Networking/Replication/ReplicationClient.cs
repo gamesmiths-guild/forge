@@ -393,7 +393,8 @@ public sealed class ReplicationClient
 			}
 
 			_shownTick = packet.Tick;
-			FollowEffects();
+			ExceptionDispatchInfo? following = FollowEffects();
+			failure ??= following;
 		}
 
 		// The tick asked for, or the last one shown as holding is turned off, which asks for every tick.
@@ -680,10 +681,10 @@ public sealed class ReplicationClient
 		else
 		{
 			_shownTick = tick;
-			FollowEffects();
+			ExceptionDispatchInfo? following = FollowEffects();
 			ExceptionDispatchInfo? expiry = ExpirePredictedCues(tick);
 			ExpireMirroredShots(tick);
-			failure ??= expiry;
+			failure ??= following ?? expiry;
 		}
 
 		failure?.Throw();
@@ -1499,11 +1500,12 @@ public sealed class ReplicationClient
 		}
 
 		effect.State = changed;
-		effect.Active.Effect.ChangeOwnership(Ownership(changed));
+		ExceptionDispatchInfo? failure = effect.Active.Effect.ChangeOwnership(Ownership(changed));
 		effect.Active.Effect.RestoreSnapshot(changed.Level, [.. _setByCallers]);
 		effect.Active.SetMirrored(changed.Level, changed.StackCount, changed.Duration, changed.IsInhibited);
 		effect.Active.RemainingDuration = RemainingDuration(changed, tick);
 		mirror.Entity.EffectsManager.RaiseMirrorEffect(effect.Active, added: false);
+		failure?.Throw();
 	}
 
 	private bool SameSetByCallers(Effect effect)
@@ -2234,7 +2236,8 @@ public sealed class ReplicationClient
 			// since a handler can let go of an entity.
 			foreach (Prediction prediction in timeline.Members.ToArray())
 			{
-				FollowOwners(prediction.Entity);
+				ExceptionDispatchInfo? following = FollowOwners(prediction.Entity);
+				failure ??= following;
 
 				foreach (ActiveEffect active in prediction.Entity.EffectsManager.ActiveEffects.ToArray())
 				{
@@ -2365,7 +2368,7 @@ public sealed class ReplicationClient
 		}
 		catch (Exception exception)
 		{
-			failure = ExceptionDispatchInfo.Capture(exception);
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 		finally
 		{
@@ -2584,7 +2587,7 @@ public sealed class ReplicationClient
 				continue;
 			}
 
-			taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+			taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId))?.Throw();
 
 			if (!taken.Value.Handle.IsValid)
 			{
@@ -2665,7 +2668,7 @@ public sealed class ReplicationClient
 
 			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
 			{
-				handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+				handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId))?.Throw();
 			}
 
 			// Taking one in can end another here that the server applied after it, and so can handing it over.
@@ -2733,7 +2736,8 @@ public sealed class ReplicationClient
 
 	// After every packet: what's left of each effect follows the newest state, so it hears nothing to count down, and
 	// the owner and source of an effect, and the source of an ability, are whatever this client has of them now.
-	private void FollowEffects()
+	// Each one follows even if one before it throws, and the first exception is handed back.
+	private ExceptionDispatchInfo? FollowEffects()
 	{
 		foreach (Mirror mirror in _mirrors.Values)
 		{
@@ -2745,41 +2749,44 @@ public sealed class ReplicationClient
 
 		if (!_effectOwnersStale)
 		{
-			return;
+			return null;
 		}
 
 		_effectOwnersStale = false;
+		ExceptionDispatchInfo? failure = null;
 
-		try
+		// Copied, since a handler can bind or forget an entity, which the next packet follows.
+		foreach (Mirror mirror in _mirrors.Values.ToArray())
 		{
-			// Copied, since a handler can bind or forget an entity, which the next packet follows.
-			foreach (Mirror mirror in _mirrors.Values.ToArray())
-			{
-				FollowOwners(mirror.Entity);
-			}
+			ExceptionDispatchInfo? following = FollowOwners(mirror.Entity);
+			failure ??= following;
 		}
-		catch
-		{
-			_effectOwnersStale = true;
-			throw;
-		}
+
+		return failure;
 	}
 
-	private void FollowOwners(IForgeEntity entity)
+	private ExceptionDispatchInfo? FollowOwners(IForgeEntity entity)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		// Copied, as the effects are, since a cooldown that follows its source can end effects and take grants away.
 		foreach (AbilityHandle handle in entity.Abilities.GrantOrder.ToArray())
 		{
 			if (handle.Ability is Ability ability)
 			{
-				ability.Ownership = WithEntitiesHere(ability.Ownership);
+				ExceptionDispatchInfo? following = ability.ChangeOwnership(WithEntitiesHere(ability.Ownership));
+				failure ??= following;
 			}
 		}
 
 		foreach (ActiveEffect active in entity.EffectsManager.ActiveEffects.ToArray())
 		{
-			active.Effect.ChangeOwnership(WithEntitiesHere(active.Effect.Ownership));
+			ExceptionDispatchInfo? following =
+				active.Effect.ChangeOwnership(WithEntitiesHere(active.Effect.Ownership));
+			failure ??= following;
 		}
+
+		return failure;
 	}
 
 	private Tag TagAt(ushort index)
