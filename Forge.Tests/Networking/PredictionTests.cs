@@ -11,6 +11,7 @@ using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
 using Gamesmiths.Forge.Effects.Periodic;
+using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Events;
 using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Networking.Replication;
@@ -1344,6 +1345,172 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_effect_predicted_from_another_source_gives_way_to_the_server_s()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.AddDummy();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Bequest, new EffectOwnership(mirrored, mirrored))),
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Bequest, new EffectOwnership(gone, gone))));
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.Abilities.TryGetAbility(rig.ServerAssets.Trinket, out AbilityHandle? trinket, gone);
+		trinket!.TryActivate(out _).Should().BeTrue();
+		rig.Idle(10);
+
+		player.EffectsManager.GetActiveEffects().Count(x => x.Effect!.EffectData == rig.Assets.Bequest).Should().Be(1);
+		player.Abilities.TryGetAbility(rig.Assets.Trinket, out _, mirrored).Should().BeFalse();
+		started.Should().ContainSingle("the server starts the ability of the source it named");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "one takes the run in, and nothing is left to settle");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_effect_stays_when_its_source_can_still_be_the_server_s(bool isHandedOver)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.AddDummy();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+
+		// Either a stack handed it over on the server, or its source here has no id yet.
+		IForgeEntity source = isHandedOver
+			? rig.Mirror.Entities.Single(x => x != player)
+			: new Player(rig.Assets, player.CuesManager);
+		ActiveEffectHandle? predicted = null;
+		EchoOnBoth(
+			rig,
+			player,
+			x => predicted ??= x.EffectsManager.ApplyEffect(new Effect(
+				isHandedOver ? rig.Assets.Mantle : rig.Assets.Bequest,
+				new EffectOwnership(source, source))),
+			x => x.EffectsManager.ApplyEffect(new Effect(
+				isHandedOver ? rig.ServerAssets.Mantle : rig.ServerAssets.Bequest,
+				new EffectOwnership(gone, gone))));
+
+		rig.Mirror.Corrections.Should().Be(1);
+		predicted!.IsValid.Should().BeTrue();
+		player.EffectsManager.GetActiveEffects().Count(x => x.Effect!.EffectData == predicted.Effect!.EffectData)
+			.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_keeps_its_source_that_is_not_networked_through_a_correction()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		var trap = new Player(rig.Assets, player.CuesManager);
+		var serverTrap = new Player(rig.ServerAssets, rig.ServerCues);
+
+		// The server applies one more before it, from an entity this client doesn't have.
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Bequest, new EffectOwnership(trap, trap))),
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Bequest, new EffectOwnership(gone, gone)));
+				x.EffectsManager.ApplyEffect(
+					new Effect(rig.ServerAssets.Bequest, new EffectOwnership(serverTrap, serverTrap)));
+			});
+
+		rig.Mirror.Corrections.Should().Be(1);
+		player.EffectsManager.GetActiveEffects().Where(x => x.Effect!.EffectData == rig.Assets.Bequest)
+			.Select(x => x.Effect!.Ownership.Source)
+			.Should().BeEquivalentTo(new IForgeEntity?[] { trap, null });
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_only_its_owner_stacks_gives_way_in_one_correction()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.AddDummy();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Feud, new EffectOwnership(mirrored, mirrored))),
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Feud, new EffectOwnership(gone, gone))));
+
+		rig.Mirror.Corrections.Should().Be(1);
+		player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.Feud)
+			.Effect!.Ownership.Source.Should().BeNull("the client doesn't have the one the server says");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_that_ends_as_another_is_taken_in_leaves_nothing_behind()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		int speed = player.Attributes[Speed].CurrentValue;
+
+		// The client misses the one that takes slows away, which the server applies first.
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Slow, new EffectOwnership(x, x))),
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Cleanse, new EffectOwnership(x, x)));
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Slow, new EffectOwnership(x, x), 2));
+			});
+
+		rig.Mirror.Corrections.Should().Be(1);
+		player.Attributes[Speed].CurrentValue.Should().Be(speed - 50);
+		rig.Idle(60);
+		player.Attributes[Speed].CurrentValue.Should().Be(speed);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Owners_the_client_does_not_have_stack_apart()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player one = rig.AddDummy();
+		Player other = rig.AddDummy();
+		rig.Server.Replication!.Unregister(one);
+		rig.Server.Replication.Unregister(other);
+		rig.Idle(10);
+		Lend(rig, rig.ServerAssets.Bequest, one);
+		Lend(rig, rig.ServerAssets.Bequest, other);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+
+		EchoOnBoth(rig, player, rig.Assets.HoldGrudges, rig.ServerAssets.HoldGrudges);
+
+		player.EffectsManager.GetActiveEffects().Count(x => x.Effect!.EffectData == rig.Assets.Grudge).Should().Be(2);
+		player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.Feud)
+			.StackCount.Should().Be(1, "only the first owner can stack it");
+		rig.Mirror.Corrections.Should().Be(corrections, "both machines tell the two owners apart");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void The_source_a_run_reads_is_whatever_the_client_has_of_it()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -2169,6 +2336,16 @@ public class PredictionTests
 		return handle;
 	}
 
+	// Has the player start a run that does one thing here and another on the server.
+	private static void EchoOnBoth(Rig rig, Player player, Action<Player> here, Action<Player> there)
+	{
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = here;
+		rig.ServerAssets.OnEcho = there;
+		rig.Press("right");
+		rig.Idle(24);
+	}
+
 	private static void Apply(Rig rig, EffectData effect)
 	{
 		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(effect, new EffectOwnership(null, null)));
@@ -2383,6 +2560,26 @@ public class PredictionTests
 
 		// Waits half a second.
 		public AbilityData Trinket { get; }
+
+		// Bound to right, and does what each machine says.
+		public AbilityData Echo { get; }
+
+		public Action<Player>? OnEcho { get; set; }
+
+		// Grants the trinket.
+		public EffectData Bequest { get; }
+
+		// Two seconds long: each owner has a stack of its own.
+		public EffectData Grudge { get; }
+
+		// Two seconds long: only the first owner can stack it.
+		public EffectData Feud { get; }
+
+		// Two seconds long: a new owner's stack takes it over.
+		public EffectData Mantle { get; }
+
+		// Two seconds long: takes the slows away as it's applied.
+		public EffectData Cleanse { get; }
 
 		// The last run of the keepsake that runs on.
 		public AbilityBehaviorContext? Held { get; set; }
@@ -2621,6 +2818,21 @@ public class PredictionTests
 				inputBinding: AbilityInputBinding.ForAction("right"));
 			KeepsakeLoan = LoanOf("Keepsake loan", ripple, hold);
 
+			Echo = new AbilityData(
+				"Echo",
+				behaviorFactory: () => new EchoBehavior(this),
+				inputBinding: AbilityInputBinding.ForAction("right"));
+			Bequest = LoanOf("Bequest", Trinket);
+			Cleanse = new EffectData(
+				"Cleanse",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
+				effectComponents: [new RemoveOtherEffectComponent([new EffectQuery(EffectDefinition: Slow)])]);
+			Grudge = Stacking("Grudge", StackPolicy.AggregateBySource, null);
+			Feud = Stacking("Feud", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.DenyIfDifferent);
+			Mantle = Stacking("Mantle", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.AlwaysAllow);
+
 			Shoot = new AbilityData(
 				"Shoot",
 				behaviorFactory: () => new ShootBehavior(this),
@@ -2654,6 +2866,11 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://tiring-loan", TiringLoan);
 			Registry.Register(AssetKind.Effect, "uid://rest", rest);
 			Registry.Register(AssetKind.Effect, "uid://keepsake-loan", KeepsakeLoan);
+			Registry.Register(AssetKind.Effect, "uid://bequest", Bequest);
+			Registry.Register(AssetKind.Effect, "uid://cleanse", Cleanse);
+			Registry.Register(AssetKind.Effect, "uid://grudge", Grudge);
+			Registry.Register(AssetKind.Effect, "uid://feud", Feud);
+			Registry.Register(AssetKind.Effect, "uid://mantle", Mantle);
 
 			for (int i = 0; i < Ripples.Length; i++)
 			{
@@ -2662,6 +2879,7 @@ public class PredictionTests
 
 			Registry.Register(AssetKind.Ability, "uid://ripple", ripple);
 			Registry.Register(AssetKind.Ability, "uid://hold", hold);
+			Registry.Register(AssetKind.Ability, "uid://echo", Echo);
 			Registry.Register(AssetKind.Ability, "uid://trinket", Trinket);
 			Registry.Register(AssetKind.Ability, "uid://tiring", tiring);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
@@ -2686,12 +2904,46 @@ public class PredictionTests
 			return Forge.Tags.Tag.RequestTag(Tags, name);
 		}
 
+		// Applies the grudge and the feud from the owner of each bequest.
+		public void HoldGrudges(Player player)
+		{
+			foreach (ActiveEffectHandle bequest in player.EffectsManager.GetActiveEffects()
+				.Where(x => x.Effect!.EffectData == Bequest)
+				.ToArray())
+			{
+				player.EffectsManager.ApplyEffect(new Effect(Grudge, bequest.Effect!.Ownership));
+				player.EffectsManager.ApplyEffect(new Effect(Feud, bequest.Effect.Ownership));
+			}
+		}
+
 		private static Modifier Flat(string attribute, int amount)
 		{
 			return new Modifier(
 				attribute,
 				ModifierOperation.FlatBonus,
 				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount)));
+		}
+
+		private static EffectData Stacking(string name, StackPolicy policy, StackOwnerDenialPolicy? ownerDenial)
+		{
+			bool isHandedOver = ownerDenial == StackOwnerDenialPolicy.AlwaysAllow;
+			return new EffectData(
+				name,
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
+				stackingData: new StackingData(
+					new ScalableInt(3),
+					new ScalableInt(1),
+					policy,
+					StackLevelPolicy.SegregateLevels,
+					StackMagnitudePolicy.DontStack,
+					StackOverflowPolicy.DenyApplication,
+					StackExpirationPolicy.ClearEntireStack,
+					ownerDenial,
+					isHandedOver ? StackOwnerOverridePolicy.Override : null,
+					isHandedOver ? StackOwnerOverrideStackCountPolicy.IncreaseStacks : null,
+					ApplicationRefreshPolicy: StackApplicationRefreshPolicy.NeverRefresh));
 		}
 
 		private static EffectData LoanOf(string name, params AbilityData[] abilities)
@@ -2933,6 +3185,20 @@ public class PredictionTests
 			{
 				Context.Ability?.InstanceHandle.End();
 			}
+		}
+	}
+
+	private sealed class EchoBehavior(Assets assets) : RollbackBehavior<ShootContext>
+	{
+		public override void OnStarted(AbilityBehaviorContext context)
+		{
+			base.OnStarted(context);
+			assets.OnEcho?.Invoke((Player)context.Owner);
+			context.InstanceHandle.End();
+		}
+
+		public override void OnEnded(AbilityBehaviorContext context)
+		{
 		}
 	}
 

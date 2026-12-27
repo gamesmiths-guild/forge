@@ -20,4 +20,14 @@ public readonly record struct EffectOwnership(IForgeEntity? Owner, IForgeEntity?
 	internal NetworkEntityId OwnerId => Owner?.NetworkId ?? MissingOwner;
 
 	internal NetworkEntityId SourceId => Source?.NetworkId ?? MissingSource;
+
+	internal bool HasSameOwner(EffectOwnership other)
+	{
+		return OwnerId == other.OwnerId && (OwnerId.IsValid || Owner == other.Owner);
+	}
+
+	internal bool HasSameSource(EffectOwnership other)
+	{
+		return SourceId == other.SourceId && (SourceId.IsValid || Source == other.Source);
+	}
 }

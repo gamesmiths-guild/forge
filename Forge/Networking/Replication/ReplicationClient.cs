@@ -8,6 +8,7 @@ using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Networking.Messages;
 using Gamesmiths.Forge.Shots;
 using Gamesmiths.Forge.Statescript;
@@ -2629,8 +2630,8 @@ public sealed class ReplicationClient
 	}
 
 	// The effects the entity's own ticks applied that this client hears of, matched in the order they were applied with
-	// the server's, and put as the server has them: one the server has and this client lacks is taken in, one this
-	// client predicted that the server never applied goes, and the rest take the server's state.
+	// the server's by what they are and whose, and put as the server has them: one the server has and this client lacks
+	// is taken in, one this client predicted that the server never applied goes, and the rest take the server's state.
 	private void SettleOwnEffects(Mirror mirror, long tick)
 	{
 		Prediction prediction = mirror.Prediction!;
@@ -2638,29 +2639,32 @@ public sealed class ReplicationClient
 		var own = entity.EffectsManager.ActiveEffects
 			.Where(x => !x.IsFromOutside && PredictionScope.HeardByOwner(x))
 			.ToList();
-		var matched = new HashSet<ActiveEffect>();
+		ServerEffect[] there =
+			[.. prediction.Effects.OrderBy(x => x.Key).Select(x => x.Value).Where(x => !x.FromOutside)];
+		var matches = new ActiveEffect?[there.Length];
+		Match(IsFrom);
+		Match(CanBeFrom);
 
-		foreach (ServerEffect server in prediction.Effects.OrderBy(x => x.Key).Select(x => x.Value))
+		for (int i = 0; i < there.Length; i++)
 		{
-			if (server.FromOutside)
-			{
-				continue;
-			}
+			ServerEffect server = there[i];
 
-			ActiveEffect? match = own.Find(x => !matched.Contains(x) && x.EffectData.Equals(server.Data));
-
-			if (match is null)
+			// Taking one in can end another here that the server applied after it.
+			if (matches[i] is not { Handle.IsValid: true } match)
 			{
-				if (TakeIn(entity, server, tick, fromOutside: false) is ActiveEffect made)
+				// One that stacks whoever applies it would take the server's as a stack.
+				if (server.Data.StackingData?.StackPolicy == StackPolicy.AggregateByTarget)
 				{
-					matched.Add(made);
+					RemoveUnmatched(x => x.EffectData.Equals(server.Data));
 				}
 
+				matches[i] = TakeIn(entity, server, tick, fromOutside: false);
 				continue;
 			}
 
-			matched.Add(match);
-			match.Effect.Ownership = Ownership(server.OwnerId, server.SourceId);
+			match.Effect.Ownership = IsFrom(match, server)
+				? WithEntitiesHere(match.Effect.Ownership)
+				: Ownership(server.OwnerId, server.SourceId);
 			match.TakeServerState(
 				server.Level,
 				server.SetByCallers,
@@ -2670,12 +2674,55 @@ public sealed class ReplicationClient
 				server.ExecutionCount);
 		}
 
-		foreach (ActiveEffect effect in own)
+		RemoveUnmatched(_ => true);
+
+		static bool IsFrom(ActiveEffect effect, ServerEffect server)
 		{
-			if (!matched.Contains(effect) && effect.Handle.IsValid)
+			EffectOwnership ownership = effect.Effect.Ownership;
+			return ownership.OwnerId.Value == server.OwnerId && ownership.SourceId.Value == server.SourceId;
+		}
+
+		void Match(Func<ActiveEffect, ServerEffect, bool> isSame)
+		{
+			for (int i = 0; i < there.Length; i++)
 			{
-				entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true);
+				ServerEffect server = there[i];
+
+				if (matches[i] is null
+					&& own.Find(x => x.EffectData.Equals(server.Data) && !matches.Contains(x) && isSame(x, server))
+						is ActiveEffect match)
+				{
+					matches[i] = match;
+				}
 			}
+		}
+
+		void RemoveUnmatched(Func<ActiveEffect, bool> isGoing)
+		{
+			foreach (ActiveEffect effect in own)
+			{
+				if (!matches.Contains(effect) && effect.Handle.IsValid && isGoing(effect))
+				{
+					entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true);
+				}
+			}
+		}
+	}
+
+	// Whether an effect here can be the server's though its owner or source has another id: a stack can hand it to
+	// another owner, and a spawn this client made has no id until the server confirms it.
+	private bool CanBeFrom(ActiveEffect effect, ServerEffect server)
+	{
+		EffectOwnership ownership = effect.Effect.Ownership;
+
+		return server.Data.StackingData?.OwnerOverridePolicy == StackOwnerOverridePolicy.Override
+			|| (CanBe(ownership.Owner, ownership.OwnerId, server.OwnerId)
+				&& CanBe(ownership.Source, ownership.SourceId, server.SourceId));
+
+		bool CanBe(IForgeEntity? entity, NetworkEntityId id, uint serverId)
+		{
+			return id.Value == serverId
+				|| (entity is not null && !id.IsValid && _resolve(new NetworkEntityId(serverId)) is null);
 		}
 	}
 

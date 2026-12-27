@@ -241,8 +241,7 @@ internal sealed class Ability
 	// Whether the ownership's source granted the ability, by the id every machine knows it by if it has one.
 	internal bool IsGrantedBy(EffectOwnership ownership)
 	{
-		return Ownership.SourceId == ownership.SourceId
-			&& (ownership.SourceId.IsValid || SourceEntity == ownership.Source);
+		return Ownership.HasSameSource(ownership);
 	}
 
 	internal bool TryActivateAbility(

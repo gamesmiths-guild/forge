@@ -296,13 +296,13 @@ internal sealed class ActiveEffect
 		if (stackingData.OwnerDenialPolicy.HasValue)
 		{
 			if (stackingData.OwnerDenialPolicy.Value == StackOwnerDenialPolicy.DenyIfDifferent &&
-				Effect.Ownership.Owner != effect.Ownership.Owner)
+				!Effect.Ownership.HasSameOwner(effect.Ownership))
 			{
 				return false;
 			}
 
 			if (stackingData.OwnerOverridePolicy == StackOwnerOverridePolicy.Override &&
-				Effect.Ownership.Owner != effect.Ownership.Owner)
+				!Effect.Ownership.HasSameOwner(effect.Ownership))
 			{
 				evaluatedEffect = effect;
 				hasChanges = true;

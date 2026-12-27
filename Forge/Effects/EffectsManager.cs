@@ -970,7 +970,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			"StackingData should always be valid at this point.");
 
 		return newEffect.EffectData.StackingData.Value.StackPolicy == StackPolicy.AggregateByTarget
-			|| existingEffect.EffectEvaluatedData.Effect.Ownership.Owner == newEffect.Ownership.Owner;
+			|| existingEffect.EffectEvaluatedData.Effect.Ownership.HasSameOwner(newEffect.Ownership);
 	}
 
 	private static bool MatchesStackLevelPolicy(ActiveEffect existingEffect, Effect newEffect)
