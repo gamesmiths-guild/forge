@@ -66,51 +66,7 @@ public static class EntitySimulation
 	public static void Tick(IReadOnlyList<IForgeEntity> entities, long tick, double fixedDeltaTime)
 	{
 		ExceptionDispatchInfo? failure = null;
-
-		// An array or a list is walked without boxing an enumerator, as it is every tick; a list still throws if it
-		// changes while it's walked, as through the interface.
-		if (entities is IForgeEntity[] array)
-		{
-			foreach (IForgeEntity entity in array)
-			{
-				BeginTick(entity, tick);
-			}
-
-			foreach (IForgeEntity entity in array)
-			{
-				RunStages(entity, fixedDeltaTime, ref failure);
-			}
-
-			failure?.Throw();
-			return;
-		}
-
-		if (entities is List<IForgeEntity> list)
-		{
-			foreach (IForgeEntity entity in list)
-			{
-				BeginTick(entity, tick);
-			}
-
-			foreach (IForgeEntity entity in list)
-			{
-				RunStages(entity, fixedDeltaTime, ref failure);
-			}
-
-			failure?.Throw();
-			return;
-		}
-
-		foreach (IForgeEntity entity in entities)
-		{
-			BeginTick(entity, tick);
-		}
-
-		foreach (IForgeEntity entity in entities)
-		{
-			RunStages(entity, fixedDeltaTime, ref failure);
-		}
-
+		Tick(entities, tick, fixedDeltaTime, ref failure);
 		failure?.Throw();
 	}
 
@@ -370,6 +326,56 @@ public static class EntitySimulation
 		return failure;
 	}
 
+	// Advances the entities by one fixed tick. The first exception of it is kept, after one kept already.
+	internal static void Tick(
+		IReadOnlyList<IForgeEntity> entities,
+		long tick,
+		double fixedDeltaTime,
+		ref ExceptionDispatchInfo? failure)
+	{
+		// An array or a list is walked without boxing an enumerator, as it is every tick; a list still throws if it
+		// changes while it's walked, as through the interface.
+		if (entities is IForgeEntity[] array)
+		{
+			foreach (IForgeEntity entity in array)
+			{
+				BeginTick(entity, tick);
+			}
+
+			foreach (IForgeEntity entity in array)
+			{
+				RunStages(entity, fixedDeltaTime, ref failure);
+			}
+
+			return;
+		}
+
+		if (entities is List<IForgeEntity> list)
+		{
+			foreach (IForgeEntity entity in list)
+			{
+				BeginTick(entity, tick);
+			}
+
+			foreach (IForgeEntity entity in list)
+			{
+				RunStages(entity, fixedDeltaTime, ref failure);
+			}
+
+			return;
+		}
+
+		foreach (IForgeEntity entity in entities)
+		{
+			BeginTick(entity, tick);
+		}
+
+		foreach (IForgeEntity entity in entities)
+		{
+			RunStages(entity, fixedDeltaTime, ref failure);
+		}
+	}
+
 	// Throws if one of the entities can't let go, or one of the snapshots can't be put back, so a caller can act
 	// between the check and the restore.
 	internal static void ThrowIfCannotRestore(
@@ -420,12 +426,8 @@ public static class EntitySimulation
 		if (entity.Input is EntityInput input)
 		{
 			input.BeginInputStage();
-			RunStage(static (x, _) => x.Input!.RaiseEvents(x), entity, fixedDeltaTime, ref failure);
-			RunStage(
-				static (x, _) => x.Abilities.ActivateBoundAbilities(x.Input!),
-				entity,
-				fixedDeltaTime,
-				ref failure);
+			RunStage(static (x, raised) => raised.RaiseEvents(x), entity, input, ref failure);
+			RunStage(static (x, bound) => x.Abilities.ActivateBoundAbilities(bound), entity, input, ref failure);
 		}
 
 		RunStage(static (x, step) => x.Mover?.Move(step), entity, fixedDeltaTime, ref failure);
@@ -436,15 +438,15 @@ public static class EntitySimulation
 		effects.IsAdvancing = advancing;
 	}
 
-	private static void RunStage(
-		Action<IForgeEntity, double> stage,
+	private static void RunStage<TArgument>(
+		Action<IForgeEntity, TArgument> stage,
 		IForgeEntity entity,
-		double fixedDeltaTime,
+		TArgument argument,
 		ref ExceptionDispatchInfo? failure)
 	{
 		try
 		{
-			stage(entity, fixedDeltaTime);
+			stage(entity, argument);
 		}
 		catch (Exception exception)
 		{

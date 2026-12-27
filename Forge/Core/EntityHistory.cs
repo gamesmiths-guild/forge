@@ -149,7 +149,15 @@ public sealed class EntityHistory
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 
-			_snapshots[slot] = EntitySimulation.CaptureSnapshot(Entity);
+			try
+			{
+				_snapshots[slot] = EntitySimulation.CaptureSnapshot(Entity);
+			}
+			catch (Exception) when (failure is not null)
+			{
+				failure.Throw();
+			}
+
 			_currentTick = tick;
 		}
 

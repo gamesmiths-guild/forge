@@ -151,6 +151,35 @@ public class EntitySimulationTests(TagsAndCuesFixture fixture) : IClassFixture<T
 		node.FixedUpdateCount.Should().Be(1);
 	}
 
+	[Theory]
+	[Trait("Simulation", "Tick")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void An_input_a_listener_replaces_still_has_its_tick(bool isRemoved)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var input = new EntityInput(new InputActionSet(["jump"]));
+		entity.Input = input;
+		AbilityHandle jump = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Jump",
+				behaviorFactory: () => new ThrowingBehavior(),
+				inputBinding: AbilityInputBinding.ForAction("jump")),
+			1,
+			LevelComparison.None,
+			entity);
+		var tag = Tag.RequestTag(_tagsManager, "simple.tag");
+		entity.Events.Subscribe(
+			tag,
+			_ => entity.Input = isRemoved ? null : new EntityInput(new InputActionSet(["jump"])));
+		input.Submit(new InputFrame { Held = 1, Pressed = 1 }.WithEvent(tag));
+
+		entity.Invoking(x => EntitySimulation.Tick(x, 1, Step))
+			.Should().Throw<InvalidOperationException>().WithMessage("ability");
+
+		jump.IsActive.Should().BeTrue();
+	}
+
 	[Fact]
 	[Trait("Simulation", "Tick")]
 	public void Ticks_leave_the_frame_rail_alone()

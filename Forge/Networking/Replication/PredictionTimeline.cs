@@ -19,8 +19,8 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	private readonly List<Recorded> _recorded = [];
 	private IForgeEntity[] _live = [];
 
-	// What a listener threw as a member came back in the tick being advanced through.
-	private ExceptionDispatchInfo? _remaking;
+	// What was thrown first in the tick being advanced through, by it or by a listener as a member came back in it.
+	private ExceptionDispatchInfo? _thrown;
 	private long _newestTick;
 	private int _count;
 
@@ -115,12 +115,12 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	}
 
 	// Advances the members through a tick and records it, even if a handler throws in it. The first exception is handed
-	// back.
+	// back, or thrown if the tick can't be recorded.
 	public ExceptionDispatchInfo? Tick(long tick, double deltaTime)
 	{
-		ExceptionDispatchInfo? failure = Advance(tick, deltaTime);
-		ExceptionDispatchInfo? recording = Record(tick, again: false);
-		return failure ?? recording;
+		ExceptionDispatchInfo? failure = null;
+		AdvanceAndRecord(tick, deltaTime, again: false, ref failure);
+		return failure;
 	}
 
 	// Advances the members through a tick no input was submitted for, each holding what it held, without presses or
@@ -220,10 +220,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			}
 #pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
 
-			ExceptionDispatchInfo? advancing = Advance(tick, FixedDeltaTime);
-			failure ??= advancing;
-			ExceptionDispatchInfo? recording = Record(tick, again: true);
-			failure ??= recording;
+			AdvanceAndRecord(tick, FixedDeltaTime, again: true, ref failure);
 		}
 
 		return failure;
@@ -272,7 +269,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		else
 		{
 			_joining.Add(member);
-			_remaking ??= failure;
+			_thrown ??= failure;
 			return member;
 		}
 
@@ -352,23 +349,39 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		}
 	}
 
-	private ExceptionDispatchInfo? Advance(long tick, double deltaTime)
+	// Keeps the first exception, and throws it if the tick then can't be recorded.
+	private void AdvanceAndRecord(long tick, double deltaTime, bool again, ref ExceptionDispatchInfo? failure)
 	{
-		Advancing = tick;
-		ExceptionDispatchInfo? failure = null;
+		ExceptionDispatchInfo? advancing = Advance(tick, deltaTime);
+		failure ??= advancing;
 
 		try
 		{
-			EntitySimulation.Tick(_live, tick, deltaTime);
+			ExceptionDispatchInfo? recording = Record(tick, again);
+			failure ??= recording;
+		}
+		catch (Exception) when (failure is not null)
+		{
+			failure.Throw();
+		}
+	}
+
+	private ExceptionDispatchInfo? Advance(long tick, double deltaTime)
+	{
+		Advancing = tick;
+
+		try
+		{
+			EntitySimulation.Tick(_live, tick, deltaTime, ref _thrown);
 		}
 		catch (Exception exception)
 		{
-			failure = ExceptionDispatchInfo.Capture(exception);
+			_thrown ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
 		Advancing = null;
-		failure ??= _remaking;
-		_remaking = null;
+		ExceptionDispatchInfo? failure = _thrown;
+		_thrown = null;
 		return failure;
 	}
 

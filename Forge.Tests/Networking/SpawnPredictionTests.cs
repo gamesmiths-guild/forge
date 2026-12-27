@@ -179,6 +179,66 @@ public class SpawnPredictionTests
 		}
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_throws_first_in_a_tick_comes_out_though_it_is_a_listener()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.SlowServerPlayer();
+		rig.Press("fire");
+		bool hasReturned = false;
+		rig.Mirror.LeftLimbo += _ =>
+		{
+			hasReturned = true;
+			throw new InvalidOperationException("listener");
+		};
+		rig.ClientPlayer!.Mover.Moving = () =>
+		{
+			if (hasReturned)
+			{
+				hasReturned = false;
+				throw new InvalidOperationException("mover");
+			}
+		};
+
+		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+
+		hasReturned.Should().BeFalse("the player moved after its shot came back");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_packet_held_until_it_is_shown_stays_when_the_ticks_up_to_it_cannot_be_recorded()
+	{
+		var rig = new Rig(NetworkConditions.Good) { ShowsBehind = 2 };
+		rig.JoinWithPlayer();
+		Player other = rig.AddServerPlayer();
+		rig.Idle(30);
+		rig.Despawned.Should().BeEmpty();
+		Player player = rig.ClientPlayer!;
+		player.Mover.Capturing = () =>
+		{
+			if (EntitySimulation.TickOf(player) > rig.Client.Clock.Tick)
+			{
+				player.Mover.Capturing = null;
+				throw new InvalidOperationException("capture");
+			}
+		};
+
+		rig.Server.Replication!.Unregister(other);
+		rig.Server.Clock.Set(rig.Server.Clock.Tick + 40);
+
+		// Only the first packet since arrives, before the server hears that it did.
+		rig.Idle(2);
+		rig.ServerLink.Conditions = NetworkConditions.Good with { LossRate = 1 };
+		rig.Invoking(x => x.Idle(20)).Should().Throw<InvalidOperationException>().WithMessage("capture");
+		rig.Idle(20);
+		rig.ServerLink.Conditions = NetworkConditions.Good;
+		rig.Idle(60);
+		rig.Despawned.Should().ContainSingle("the packet that said so was acknowledged");
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(true)]
@@ -593,8 +653,13 @@ public class SpawnPredictionTests
 		public BodyState Body { get; private set; } =
 			new(Vector3.Zero, Quaternion.Identity, Vector3.Zero, Grounded: true);
 
+		public Action? Moving { get; set; }
+
+		public Action? Capturing { get; set; }
+
 		public void Move(double fixedDeltaTime)
 		{
+			Moving?.Invoke();
 			float speed = player.Input!.IsHeld("right") ? player.Attributes[SpeedAttribute].CurrentValue / 100f : 0f;
 			var velocity = new Vector3(speed, 0, 0);
 			Body = Body with { Position = Body.Position + (velocity * (float)fixedDeltaTime), Velocity = velocity };
@@ -602,6 +667,7 @@ public class SpawnPredictionTests
 
 		public BodyState CaptureState()
 		{
+			Capturing?.Invoke();
 			return Body;
 		}
 
@@ -877,6 +943,14 @@ public class SpawnPredictionTests
 				.TryActivate(out _).Should().BeTrue();
 		}
 
+		// Registers a player of the server's own.
+		public Player AddServerPlayer()
+		{
+			var player = new Player(ServerAssets, ServerCues) { NetworkId = Server.Replication!.AllocateId() };
+			Server.Replication.Register(player, 0, PeerId.None);
+			return player;
+		}
+
 		// Slows the server's player from outside its ticks, as the world would.
 		public void SlowServerPlayer()
 		{
@@ -995,7 +1069,12 @@ public class SpawnPredictionTests
 			}
 
 			var player = new Player(Assets, ClientCues) { NetworkId = id, Random = new DeterministicRandom(id.Value) };
-			ClientPlayer = player;
+
+			if (owner == Client.LocalPeer)
+			{
+				ClientPlayer = player;
+			}
+
 			return player;
 		}
 

@@ -688,15 +688,15 @@ public sealed class ReplicationClient
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 
-			// One newer than the timeline simulated, with the client's clock behind the server's, is run up to first.
-			for (long behind = (timeline.NewestTick ?? tick) + 1; behind <= tick; behind++)
-			{
-				ExceptionDispatchInfo? holding = timeline.TickHeld(behind, timeline.FixedDeltaTime);
-				failure ??= holding;
-			}
-
 			try
 			{
+				// One newer than the timeline simulated, the client's clock being behind, is run up to first.
+				for (long behind = (timeline.NewestTick ?? tick) + 1; behind <= tick; behind++)
+				{
+					ExceptionDispatchInfo? holding = timeline.TickHeld(behind, timeline.FixedDeltaTime);
+					failure ??= holding;
+				}
+
 				Reconcile(tick);
 			}
 			catch (Exception exception)
