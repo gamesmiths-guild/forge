@@ -110,7 +110,25 @@ internal sealed class Ability
 
 	internal int Level { get; set; }
 
-	internal IForgeEntity? SourceEntity { get; }
+	// The ability's owner, and what granted it, which its costs and cooldowns come from too.
+	internal EffectOwnership Ownership
+	{
+		get;
+
+		set
+		{
+			field = value;
+
+			foreach (Effect cooldown in _cooldownEffects ?? [])
+			{
+				cooldown.Ownership = value;
+			}
+
+			_costEffect?.Ownership = value;
+		}
+	}
+
+	internal IForgeEntity? SourceEntity => Ownership.Source;
 
 	internal AbilityHandle Handle { get; }
 
@@ -160,17 +178,17 @@ internal sealed class Ability
 	/// <param name="owner">The entity that owns this ability.</param>
 	/// <param name="abilityData">The data defining this ability.</param>
 	/// <param name="level">The level of the ability.</param>
-	/// <param name="sourceEntity">The entity that granted us this ability.</param>
+	/// <param name="grantedBy">The ownership whose source granted us this ability.</param>
 	internal Ability(
 		IForgeEntity owner,
 		AbilityData abilityData,
 		int level,
-		IForgeEntity? sourceEntity = null)
+		EffectOwnership grantedBy)
 	{
 		Owner = owner;
 		AbilityData = abilityData;
 		Level = level;
-		SourceEntity = sourceEntity;
+		Ownership = grantedBy with { Owner = owner, MissingOwner = NetworkEntityId.None };
 		IsInhibited = false;
 
 		if (abilityData.CooldownEffects is not null)
@@ -182,7 +200,7 @@ internal sealed class Ability
 			{
 				_cooldownEffects[i] = new Effect(
 					abilityData.CooldownEffects[i],
-					new EffectOwnership(owner, sourceEntity),
+					Ownership,
 					level);
 			}
 		}
@@ -191,7 +209,7 @@ internal sealed class Ability
 		{
 			_costEffect = new Effect(
 				abilityData.CostEffect.Value,
-				new EffectOwnership(owner, sourceEntity),
+				Ownership,
 				level);
 		}
 
@@ -218,6 +236,13 @@ internal sealed class Ability
 		}
 
 		Handle = new AbilityHandle(this);
+	}
+
+	// Whether the ownership's source granted the ability, by the id every machine knows it by if it has one.
+	internal bool IsGrantedBy(EffectOwnership ownership)
+	{
+		return Ownership.SourceId == ownership.SourceId
+			&& (ownership.SourceId.IsValid || SourceEntity == ownership.Source);
 	}
 
 	internal bool TryActivateAbility(

@@ -18,6 +18,7 @@ using Gamesmiths.Forge.Shots;
 using Gamesmiths.Forge.Statescript;
 using Gamesmiths.Forge.Statescript.Nodes;
 using Gamesmiths.Forge.Statescript.Nodes.Action;
+using Gamesmiths.Forge.Statescript.Nodes.Condition;
 using Gamesmiths.Forge.Statescript.Nodes.State;
 using Gamesmiths.Forge.Statescript.Properties;
 using Gamesmiths.Forge.Tags;
@@ -955,21 +956,11 @@ public class PredictionTests
 	public void An_ability_granted_by_an_entity_the_owner_does_not_have_waits_for_its_tag_too()
 	{
 		var rig = new Rig(NetworkConditions.Good);
-		Player player = rig.JoinWithPlayer();
+		rig.JoinWithPlayer();
 		Player gone = rig.AddDummy();
 		rig.Server.Replication!.Unregister(gone);
 		rig.Idle(10);
-
-		// Both grant it at the same tick, which the owner gets to first.
-		player.Abilities.GrantAbilityPermanently(rig.Assets.Answer, 1, LevelComparison.None, null);
-		long granted = rig.Client.Clock.Tick;
-
-		while (rig.Server.Clock.Tick <= granted)
-		{
-			rig.Idle(1);
-		}
-
-		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, gone);
+		Lend(rig, rig.ServerAssets.Loan, gone);
 		Apply(rig, rig.ServerAssets.Hush);
 		Apply(rig, rig.ServerAssets.Shout);
 		rig.Idle(12);
@@ -1096,6 +1087,40 @@ public class PredictionTests
 		handle.IsValid.Should().BeFalse();
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_without_a_source_does_not_answer_again_for_one_only_the_server_has()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+
+		// Both grant it at the same tick, which the owner gets to first, and it answers the tag.
+		AbilityHandle answered =
+			player.Abilities.GrantAbilityPermanently(rig.Assets.Answer, 1, LevelComparison.None, null);
+		long granted = rig.Client.Clock.Tick;
+
+		while (rig.Server.Clock.Tick <= granted)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, null);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(10);
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, gone);
+		rig.Idle(12);
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+
+		rig.Press("dash");
+		rig.Idle(12);
+
+		started.Should().NotBeEmpty().And.NotContain(answered);
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
@@ -1151,6 +1176,110 @@ public class PredictionTests
 				serverSource);
 			return handle;
 		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_from_an_entity_the_owner_does_not_have_stays_apart_from_one_without_a_source()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+
+		// Both grant it without a source at the same tick, which the owner gets to first, and it answers the tag.
+		player.Abilities.GrantAbilityPermanently(rig.Assets.Answer, 1, LevelComparison.None, null);
+		long granted = rig.Client.Clock.Tick;
+
+		while (rig.Server.Clock.Tick <= granted)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, null);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(10);
+
+		Lend(rig, rig.ServerAssets.Loan, gone);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+
+		rig.Press("dash");
+		rig.Idle(12);
+
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash).Should().BeTrue();
+		started.Should().Equal(dash!, Lent(player)[0]);
+		rig.Mirror.Corrections.Should().Be(corrections, "both machines have the same abilities");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_source_of_an_ability_an_effect_grants_is_whatever_the_client_has_of_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		relevancy.Hidden = source;
+		rig.Idle(10);
+		Lend(rig, rig.ServerAssets.Loan, source);
+		rig.Idle(8);
+		int abilities = player.Abilities.GrantedAbilities.Count;
+
+		relevancy.Hidden = null;
+		rig.Idle(8);
+
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		player.Abilities.TryGetAbility(rig.Assets.Answer, out AbilityHandle? answer, mirrored).Should().BeTrue();
+		answer.Should().Be(Lent(player)[0]);
+
+		Lend(rig, rig.ServerAssets.Loan, source);
+		rig.Idle(8);
+		player.Abilities.GrantedAbilities.Should().HaveCount(abilities, "the source's first loan granted them");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_goes_to_the_ability_of_its_source()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		Lend(rig, rig.ServerAssets.Loan, gone);
+		rig.Idle(10);
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+
+		Lent(rig.ServerPlayer)[1].TryActivate(out _).Should().BeTrue();
+		rig.Idle(10);
+
+		started.Should().Equal(Lent(player)[1]);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_cooldown_of_an_ability_from_an_entity_the_owner_does_not_have_needs_no_correction()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		Lend(rig, rig.ServerAssets.TiringLoan, gone);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+		rig.Idle(24);
+
+		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.slowed")).Should().BeTrue("its run committed the cooldown");
+		rig.Mirror.Corrections.Should().Be(corrections, "both machines know the cooldown's source by the same id");
 	}
 
 	[Fact]
@@ -1892,6 +2021,19 @@ public class PredictionTests
 		abilities.RevokeAbility(answer!, AbilityDeactivationPolicy.CancelImmediately);
 	}
 
+	private static void Lend(Rig rig, EffectData loan, Player source)
+	{
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(loan, new EffectOwnership(source, source)));
+	}
+
+	// The abilities the player's first loan granted.
+	private static IReadOnlyList<AbilityHandle> Lent(Player player)
+	{
+		return player.EffectsManager.GetActiveEffects()
+			.Select(x => x.GetComponent<GrantAbilityEffectComponent>())
+			.First(x => x is not null)!.GrantedAbilities;
+	}
+
 	private static void Apply(Rig rig, EffectData effect)
 	{
 		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(effect, new EffectOwnership(null, null)));
@@ -2090,6 +2232,12 @@ public class PredictionTests
 
 		// A second, listed for the owner to hear of: the state.called tag.
 		public EffectData Shout { get; }
+
+		// Grants an answer and a brace for as long as it lasts.
+		public EffectData Loan { get; }
+
+		// Grants an ability bound to right: commits a two seconds long cooldown, and is over at once.
+		public EffectData TiringLoan { get; }
 
 		// Half a second, for the server alone to know of: blocks the answer.
 		public EffectData Hush { get; }
@@ -2290,6 +2438,21 @@ public class PredictionTests
 
 			Lesson = LessonIn(EffectVisibility.Default, Poise, Vigil);
 
+			Loan = LoanOf("Loan", Answer, Brace);
+
+			var rest = new EffectData(
+				"Rest",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
+				effectComponents: [new ModifierTagsEffectComponent(Container("state.slowed"))]);
+			var tiring = new AbilityData(
+				"Tiring",
+				cooldownEffects: [rest],
+				behaviorFactory: () => new GraphAbilityBehavior(CommitOnce()),
+				inputBinding: AbilityInputBinding.ForAction("right"));
+			TiringLoan = LoanOf("Tiring loan", tiring);
+
 			Shoot = new AbilityData(
 				"Shoot",
 				behaviorFactory: () => new ShootBehavior(this),
@@ -2319,6 +2482,10 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://pulse", Pulse);
 			Registry.Register(AssetKind.Effect, "uid://daze", Daze);
 			Registry.Register(AssetKind.Effect, "uid://shout", Shout);
+			Registry.Register(AssetKind.Effect, "uid://loan", Loan);
+			Registry.Register(AssetKind.Effect, "uid://tiring-loan", TiringLoan);
+			Registry.Register(AssetKind.Effect, "uid://rest", rest);
+			Registry.Register(AssetKind.Ability, "uid://tiring", tiring);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
 			Registry.Register(AssetKind.Ability, "uid://chant", Chant);
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);
@@ -2347,6 +2514,38 @@ public class PredictionTests
 				attribute,
 				ModifierOperation.FlatBonus,
 				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount)));
+		}
+
+		private static EffectData LoanOf(string name, params AbilityData[] abilities)
+		{
+			return new EffectData(
+				name,
+				new DurationData(DurationType.Infinite),
+				effectComponents:
+				[
+					new GrantAbilityEffectComponent(
+					[
+						.. abilities.Select(x => new GrantAbilityConfig(
+							x,
+							new ScalableInt(1),
+							AbilityDeactivationPolicy.CancelImmediately,
+							AbilityDeactivationPolicy.CancelImmediately,
+							false,
+							false,
+							LevelComparison.None)),
+					]),
+				]);
+		}
+
+		private static Graph CommitOnce()
+		{
+			var graph = new Graph();
+			var commit = new TryCommitAbilityNode();
+			graph.AddNode(commit);
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				commit.InputPorts[ConditionNode.InputPort]));
+			return graph;
 		}
 
 		private static Graph Wait()

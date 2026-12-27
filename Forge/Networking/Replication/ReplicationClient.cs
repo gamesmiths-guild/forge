@@ -2511,15 +2511,18 @@ public sealed class ReplicationClient
 	// A run the server started from outside the entity's ticks, started here as the server did.
 	private AbilityInstance? TakeIn(IForgeEntity entity, Prediction.ServerRun server)
 	{
-		if (!entity.Abilities.TryGetAbility(
+		Ability? ability = entity.Abilities.FindGrant(server.Data, Ownership(0, server.SourceId));
+
+		// One the game granted here from another source than there.
+		if (ability is null && entity.Abilities.TryGetAbility(
 			server.Data,
 			out AbilityHandle? handle,
 			_resolve(new NetworkEntityId(server.SourceId))))
 		{
-			return null;
+			ability = handle.Ability;
 		}
 
-		return handle.Ability?.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude);
+		return ability?.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude);
 	}
 
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its
@@ -2677,7 +2680,7 @@ public sealed class ReplicationClient
 	}
 
 	// After every packet: what's left of each effect follows the newest state, so it hears nothing to count down, and
-	// an effect's owner and source are whatever this client has of them now.
+	// the owner and source of an effect, and the source of an ability, are whatever this client has of them now.
 	private void FollowEffects()
 	{
 		foreach (Mirror mirror in _mirrors.Values)
@@ -2692,6 +2695,11 @@ public sealed class ReplicationClient
 				foreach (ActiveEffect active in mirror.Entity.EffectsManager.ActiveEffects)
 				{
 					active.Effect.Ownership = WithEntitiesHere(active.Effect.Ownership);
+				}
+
+				foreach (AbilityHandle handle in mirror.Entity.Abilities.GrantOrder)
+				{
+					handle.Ability!.Ownership = WithEntitiesHere(handle.Ability.Ownership);
 				}
 			}
 		}

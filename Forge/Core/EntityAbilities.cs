@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
+using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Statescript;
 using Gamesmiths.Forge.Tags;
 
@@ -211,8 +212,8 @@ public class EntityAbilities(IForgeEntity owner)
 		Ability? ability = GrantedAbilities.FirstOrDefault(
 			x => x?.Ability?.AbilityData == abilityData
 				&& (exactSourceMatch
-					? x.Ability?.SourceEntity == source
-					: source is null || x.Ability?.SourceEntity == source))?.Ability;
+					? x.Ability.IsGrantedBy(new EffectOwnership(null, source))
+					: source is null || x.Ability.SourceEntity == source))?.Ability;
 		if (ability is not null)
 		{
 			abilityHandle = ability.Handle;
@@ -463,47 +464,11 @@ public class EntityAbilities(IForgeEntity owner)
 		LevelComparison levelOverridePolicy,
 		IForgeEntity? sourceEntity)
 	{
-		if (_tornDown)
-		{
-			return new AbilityHandle(null);
-		}
-
-		if (TryGetAbility(abilityData, out AbilityHandle? existing, sourceEntity, exactSourceMatch: true))
-		{
-			Ability existingAbility = existing.Ability!;
-			bool wasInhibited = existingAbility.IsInhibited;
-			int previousLevel = existingAbility.Level;
-
-			_grantSources[existingAbility].Add(new PermanentGrantSource());
-			NotifyTriggerWaitChanged();
-
-			// If the ability was fully inhibited, this permanent grant should re-enable it.
-			existingAbility.IsInhibited = false;
-
-			bool shouldOverride =
-				(levelOverridePolicy.HasFlag(LevelComparison.Higher) && abilityLevel > existingAbility.Level) ||
-				(levelOverridePolicy.HasFlag(LevelComparison.Lower) && abilityLevel < existingAbility.Level) ||
-				(levelOverridePolicy.HasFlag(LevelComparison.Equal) && abilityLevel == existingAbility.Level);
-
-			if (shouldOverride)
-			{
-				existingAbility.Level = abilityLevel;
-			}
-
-			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel);
-
-			return existingAbility.Handle;
-		}
-
-		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
-		_grantedAbilities.Add(newAbility.Handle);
-		GrantOrder.Add(newAbility.Handle);
-		_grantSources[newAbility] = [new PermanentGrantSource()];
-		NotifyTriggerWaitChanged();
-
-		OnAbilityGranted?.Invoke(newAbility.Handle);
-
-		return newAbility.Handle;
+		return GrantPermanently(
+			abilityData,
+			abilityLevel,
+			levelOverridePolicy,
+			new EffectOwnership(null, sourceEntity));
 	}
 
 	/// <summary>
@@ -588,7 +553,7 @@ public class EntityAbilities(IForgeEntity owner)
 	/// <summary>
 	/// Updates all active ability behaviors on the frame rail. Call this once per frame. A host with a fixed step
 	/// advances effects together with the fixed rail through <see cref="EntitySimulation"/>; one without calls
-	/// <see cref="Effects.EffectsManager.UpdateEffects(double)"/> alongside this.
+	/// <see cref="EffectsManager.UpdateEffects(double)"/> alongside this.
 	/// </summary>
 	/// <param name="deltaTime">The time elapsed since the last update, in seconds.</param>
 	public void UpdateAbilities(double deltaTime)
@@ -814,21 +779,75 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 	}
 
-	internal AbilityHandle GrantAbility(
+	// The ability the ownership's source granted, whether or not this machine has that source.
+	internal Ability? FindGrant(AbilityData abilityData, EffectOwnership grantedBy)
+	{
+		return GrantOrder
+			.Find(x => x.Ability!.AbilityData == abilityData && x.Ability.IsGrantedBy(grantedBy))?.Ability;
+	}
+
+	internal AbilityHandle GrantPermanently(
 		AbilityData abilityData,
 		int abilityLevel,
 		LevelComparison levelOverridePolicy,
-		IAbilityGrantSource grantSource,
-		IForgeEntity? sourceEntity)
+		EffectOwnership grantedBy)
 	{
 		if (_tornDown)
 		{
 			return new AbilityHandle(null);
 		}
 
-		if (TryGetAbility(abilityData, out AbilityHandle? existing, sourceEntity, exactSourceMatch: true))
+		if (FindGrant(abilityData, grantedBy) is Ability existingAbility)
 		{
-			Ability existingAbility = existing.Ability!;
+			bool wasInhibited = existingAbility.IsInhibited;
+			int previousLevel = existingAbility.Level;
+
+			_grantSources[existingAbility].Add(new PermanentGrantSource());
+			NotifyTriggerWaitChanged();
+
+			// If the ability was fully inhibited, this permanent grant should re-enable it.
+			existingAbility.IsInhibited = false;
+
+			bool shouldOverride =
+				(levelOverridePolicy.HasFlag(LevelComparison.Higher) && abilityLevel > existingAbility.Level) ||
+				(levelOverridePolicy.HasFlag(LevelComparison.Lower) && abilityLevel < existingAbility.Level) ||
+				(levelOverridePolicy.HasFlag(LevelComparison.Equal) && abilityLevel == existingAbility.Level);
+
+			if (shouldOverride)
+			{
+				existingAbility.Level = abilityLevel;
+			}
+
+			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel);
+
+			return existingAbility.Handle;
+		}
+
+		var newAbility = new Ability(Owner, abilityData, abilityLevel, grantedBy);
+		_grantedAbilities.Add(newAbility.Handle);
+		GrantOrder.Add(newAbility.Handle);
+		_grantSources[newAbility] = [new PermanentGrantSource()];
+		NotifyTriggerWaitChanged();
+
+		OnAbilityGranted?.Invoke(newAbility.Handle);
+
+		return newAbility.Handle;
+	}
+
+	internal AbilityHandle GrantAbility(
+		AbilityData abilityData,
+		int abilityLevel,
+		LevelComparison levelOverridePolicy,
+		IAbilityGrantSource grantSource,
+		EffectOwnership grantedBy)
+	{
+		if (_tornDown)
+		{
+			return new AbilityHandle(null);
+		}
+
+		if (FindGrant(abilityData, grantedBy) is Ability existingAbility)
+		{
 			bool wasInhibited = existingAbility.IsInhibited;
 			int previousLevel = existingAbility.Level;
 
@@ -854,7 +873,7 @@ public class EntityAbilities(IForgeEntity owner)
 			return existingAbility.Handle;
 		}
 
-		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
+		var newAbility = new Ability(Owner, abilityData, abilityLevel, grantedBy);
 		_grantedAbilities.Add(newAbility.Handle);
 		GrantOrder.Add(newAbility.Handle);
 		_grantSources[newAbility] = [grantSource];
@@ -1094,7 +1113,7 @@ public class EntityAbilities(IForgeEntity owner)
 			abilityLevel,
 			levelOverridePolicy,
 			grantSource,
-			sourceEntity);
+			new EffectOwnership(null, sourceEntity));
 	}
 
 	private bool RemoveGrantSources(
