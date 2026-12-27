@@ -146,6 +146,22 @@ public interface IEffectComponent
 	}
 
 	/// <summary>
+	/// Executes and implements extra functionality for when the effect's owner or source changes, so a component
+	/// watching one of them can go on with the new one.
+	/// </summary>
+	/// <remarks>
+	/// It changes when a stack hands the effect to another owner, and on a client when the owner or source leaves or
+	/// comes back. One the client doesn't have is <see langword="null"/> there, though the server has it still.
+	/// Let go of the former one then, and keep what the effect has until the next call.
+	/// </remarks>
+	/// <param name="target">The target of the effect.</param>
+	/// <param name="activeEffectEvaluatedData">The evaluated data for the active effect, newly owned.</param>
+	void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+	{
+		// This method is intentionally left blank.
+	}
+
+	/// <summary>
 	/// Executes and implements extra functionality for when a effect is applied to a target.
 	/// </summary>
 	/// <remarks>

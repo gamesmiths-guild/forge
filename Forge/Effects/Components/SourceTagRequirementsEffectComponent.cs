@@ -109,13 +109,10 @@ public class SourceTagRequirementsEffectComponent(
 			}
 		}
 
-		// A null source has no tag container to watch, so the requirements stay frozen at their initial evaluation.
-		if (sourceEntity is not null)
-		{
-			_handler = Handler;
-			_subscribedTags = sourceEntity.Tags;
-			_subscribedTags.OnTagsChanged += _handler;
-		}
+		// A null source has no tag container to watch, so the requirements stay as they were evaluated here.
+		_handler = Handler;
+		_subscribedTags = sourceEntity?.Tags;
+		_subscribedTags?.OnTagsChanged += _handler;
 
 		return OngoingTagRequirements?.IsEmpty != false
 			|| OngoingTagRequirements.Value.RequirementsMet(
@@ -134,6 +131,27 @@ public class SourceTagRequirementsEffectComponent(
 			_subscribedTags.OnTagsChanged -= _handler;
 			_subscribedTags = null;
 			_handler = null;
+		}
+	}
+
+	/// <inheritdoc/>
+	public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+	{
+		EffectOwnership ownership = activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership;
+		EntityTags? tags = ResolveEntity(ownership)?.Tags;
+
+		if (_handler is null || tags == _subscribedTags)
+		{
+			return;
+		}
+
+		_subscribedTags?.OnTagsChanged -= _handler;
+		_subscribedTags = tags;
+		_subscribedTags?.OnTagsChanged += _handler;
+
+		if (!ownership.IsMissing(OwnershipEntity))
+		{
+			_handler(ResolveTags(ownership, target));
 		}
 	}
 

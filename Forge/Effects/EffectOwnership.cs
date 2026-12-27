@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects.Components;
 
 namespace Gamesmiths.Forge.Effects;
 
@@ -20,6 +21,16 @@ public readonly record struct EffectOwnership(IForgeEntity? Owner, IForgeEntity?
 	internal NetworkEntityId OwnerId => Owner?.NetworkId ?? MissingOwner;
 
 	internal NetworkEntityId SourceId => Source?.NetworkId ?? MissingSource;
+
+	// Whether there is an owner or a source that this client has no entity of.
+	internal bool IsOwnerMissing => Owner is null && MissingOwner.IsValid;
+
+	internal bool IsSourceMissing => Source is null && MissingSource.IsValid;
+
+	internal bool IsMissing(OwnershipEntity entity)
+	{
+		return entity == OwnershipEntity.Owner ? IsOwnerMissing : IsSourceMissing;
+	}
 
 	internal bool HasSameOwner(EffectOwnership other)
 	{

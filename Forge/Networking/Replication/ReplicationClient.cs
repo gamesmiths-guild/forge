@@ -1499,7 +1499,7 @@ public sealed class ReplicationClient
 		}
 
 		effect.State = changed;
-		effect.Active.Effect.Ownership = Ownership(changed);
+		effect.Active.Effect.ChangeOwnership(Ownership(changed));
 		effect.Active.Effect.RestoreSnapshot(changed.Level, [.. _setByCallers]);
 		effect.Active.SetMirrored(changed.Level, changed.StackCount, changed.Duration, changed.IsInhibited);
 		effect.Active.RemainingDuration = RemainingDuration(changed, tick);
@@ -2229,6 +2229,18 @@ public sealed class ReplicationClient
 		try
 		{
 			timeline.Rollback(from);
+
+			// The rollback brought back the sources the tick had, which can have left, come or changed since.
+			foreach (Prediction prediction in timeline.Members)
+			{
+				FollowOwners(prediction.Entity);
+
+				foreach (ActiveEffect active in prediction.Entity.EffectsManager.ActiveEffects.ToArray())
+				{
+					active.ReadOthersAgain();
+				}
+			}
+
 			_spawnKeys.ForgetAfter(from);
 			long at = from;
 
@@ -2571,12 +2583,13 @@ public sealed class ReplicationClient
 				continue;
 			}
 
+			taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+
 			if (!taken.Value.Handle.IsValid)
 			{
 				continue;
 			}
 
-			taken.Value.Effect.Ownership = Ownership(server.OwnerId, server.SourceId);
 			taken.Value.TakeServerState(
 				server.Level,
 				server.SetByCallers,
@@ -2649,16 +2662,18 @@ public sealed class ReplicationClient
 		{
 			ServerEffect server = there[i];
 
-			// Taking one in can end another here that the server applied after it.
+			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
+			{
+				handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+			}
+
+			// Taking one in can end another here that the server applied after it, and so can handing it over.
 			if (matches[i] is not { Handle.IsValid: true } match)
 			{
 				matches[i] = TakeIn(entity, server, tick, fromOutside: false);
 				continue;
 			}
 
-			match.Effect.Ownership = IsFrom(match, server)
-				? WithEntitiesHere(match.Effect.Ownership)
-				: Ownership(server.OwnerId, server.SourceId);
 			match.TakeServerState(
 				server.Level,
 				server.SetByCallers,
@@ -2728,19 +2743,25 @@ public sealed class ReplicationClient
 
 			if (_effectOwnersStale)
 			{
-				foreach (ActiveEffect active in mirror.Entity.EffectsManager.ActiveEffects)
-				{
-					active.Effect.Ownership = WithEntitiesHere(active.Effect.Ownership);
-				}
-
-				foreach (AbilityHandle handle in mirror.Entity.Abilities.GrantOrder)
-				{
-					handle.Ability!.Ownership = WithEntitiesHere(handle.Ability.Ownership);
-				}
+				FollowOwners(mirror.Entity);
 			}
 		}
 
 		_effectOwnersStale = false;
+	}
+
+	private void FollowOwners(IForgeEntity entity)
+	{
+		foreach (AbilityHandle handle in entity.Abilities.GrantOrder)
+		{
+			handle.Ability!.Ownership = WithEntitiesHere(handle.Ability.Ownership);
+		}
+
+		// Copied, since one can end as it follows its source.
+		foreach (ActiveEffect active in entity.EffectsManager.ActiveEffects.ToArray())
+		{
+			active.Effect.ChangeOwnership(WithEntitiesHere(active.Effect.Ownership));
+		}
 	}
 
 	private Tag TagAt(ushort index)

@@ -99,6 +99,8 @@ The data goes once, as the effect first reaches a client. It never changes on th
 
 An effect's owner and source are sent as their `NetworkId`s, and `Effect.Ownership` holds whatever mirrors the client has of them. A client that doesn't have the entity, because it isn't relevant to that client or isn't networked at all, sees `null`, and sees the entity as soon as it has it, such as when the source comes into range. A source that leaves goes back to `null`, so nothing holds on to an entity that's gone. The [prediction checksum](prediction.md#checking-a-tick) compares the ids, so a client without the entity still agrees with the server.
 
+An effect whose magnitudes or requirements read its owner or source goes on with the entity the client has: it follows that entity's attributes and tags as they change, and those of the one that comes back after it left. While the client doesn't have the entity, the effect keeps what it last read.
+
 The abilities an effect grants come from the same source, and so do their costs and cooldowns. Abilities granted by two entities the client doesn't have stay two abilities there, as on the server, and each run the server starts goes to the right one.
 
 A run's graph passes the source on the same way. What it applies, grants or looks up through the ability's source, or through an active effect's owner or source, keeps the id on a client without the entity. A behavior in code keeps it by giving its effects `context.Ownership`, not an ownership made from `context.Source`. A variable holds only the entity too, so read the source where it's used instead of storing it.

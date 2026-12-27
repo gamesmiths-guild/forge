@@ -6,6 +6,8 @@ using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
+using Gamesmiths.Forge.Effects.Magnitudes;
+using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Tags;
 using Gamesmiths.Forge.Tests.Helpers;
 
@@ -141,6 +143,46 @@ public class SourceTagRequirementsComponentTests(TagsAndCuesFixture tagsAndCuesF
 				new EffectOwnership(null, null),
 				applicationTagRequirements: new TagRequirements(IgnoreTags: TagsOf("color.red"))))
 			.Should().NotBeNull();
+	}
+
+	[Fact]
+	[Trait("Reactive", null)]
+	public void Requirements_follow_the_owner_a_stack_hands_the_effect_to()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		var first = new TestEntity(_tagsManager, _cuesManager);
+		var second = new TestEntity(_tagsManager, _cuesManager);
+		var effectData = new EffectData(
+			"Handed over",
+			new DurationData(DurationType.Infinite),
+			stackingData: new StackingData(
+				new ScalableInt(3),
+				new ScalableInt(1),
+				StackPolicy.AggregateByTarget,
+				StackLevelPolicy.SegregateLevels,
+				StackMagnitudePolicy.DontStack,
+				StackOverflowPolicy.DenyApplication,
+				StackExpirationPolicy.ClearEntireStack,
+				StackOwnerDenialPolicy.AlwaysAllow,
+				StackOwnerOverridePolicy.Override,
+				StackOwnerOverrideStackCountPolicy.IncreaseStacks),
+			effectComponents:
+			[
+				new SourceTagRequirementsEffectComponent(
+					ongoingTagRequirements: new TagRequirements(IgnoreTags: TagsOf("color.red"))),
+			]);
+		ActiveEffectHandle handle =
+			target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(first, first)))!;
+		ActiveEffectHandle? tag = ApplyTagEffect(second, TagsOf("color.red"));
+
+		target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(second, second)));
+		handle.IsInhibited.Should().BeTrue("the new owner has the tag");
+
+		second.EffectsManager.RemoveEffect(tag!);
+		handle.IsInhibited.Should().BeFalse();
+
+		ApplyTagEffect(first, TagsOf("color.red"));
+		handle.IsInhibited.Should().BeFalse("the first owner is no longer watched");
 	}
 
 	private static ActiveEffectHandle? ApplyTagEffect(TestEntity entity, TagContainer tags)

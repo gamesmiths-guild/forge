@@ -52,7 +52,7 @@ public class Effect
 	/// <summary>
 	/// Gets information about the ownership and source of this effect.
 	/// </summary>
-	public EffectOwnership Ownership { get; internal set; }
+	public EffectOwnership Ownership { get; private set; }
 
 	/// <summary>
 	/// Gets the current level o this effect.
@@ -422,6 +422,44 @@ public class Effect
 		TagsManager? tagsManager = ResolveTagsManager();
 
 		return tagsManager is null ? null : new TagContainer(tagsManager);
+	}
+
+	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with.
+	internal void ChangeOwnership(EffectOwnership ownership)
+	{
+		EffectOwnership previous = Ownership;
+		Ownership = ownership;
+
+		if (ownership.Owner == previous.Owner && ownership.Source == previous.Source)
+		{
+			return;
+		}
+
+		// What a magnitude last read from an entity this client no longer has is closer than reading nothing.
+		bool reevaluates = (ownership.Owner != previous.Owner && !ownership.IsOwnerMissing)
+			|| (ownership.Source != previous.Source && !ownership.IsSourceMissing);
+		int count = CopyApplications(out ActiveEffect[] applications);
+
+		try
+		{
+			for (int i = 0; i < count; i++)
+			{
+				if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
+				{
+					applications[i].FollowOwnership(reevaluates);
+				}
+			}
+		}
+		finally
+		{
+			ReleaseApplications(applications, count);
+		}
+	}
+
+	// Puts back whose effect it was, before its applications take hold of that owner and source again.
+	internal void RestoreOwnership(EffectOwnership ownership)
+	{
+		Ownership = ownership;
 	}
 
 	// Puts the level and set by caller values back without raising OnLevelChanged or OnSetByCallerFloatChanged.

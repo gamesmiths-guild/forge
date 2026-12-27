@@ -121,10 +121,10 @@ internal sealed class Ability
 
 			foreach (Effect cooldown in _cooldownEffects ?? [])
 			{
-				cooldown.Ownership = value;
+				cooldown.ChangeOwnership(value);
 			}
 
-			_costEffect?.Ownership = value;
+			_costEffect?.ChangeOwnership(value);
 		}
 	}
 

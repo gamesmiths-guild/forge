@@ -98,6 +98,7 @@ public interface IEffectComponent
     void OnPostActiveEffectAdded(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData);
     void OnActiveEffectUnapplied(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData, bool removed, EffectRemovalReason reason);
     void OnActiveEffectChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData);
+    void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData);
     void OnEffectApplied(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData);
     void OnEffectExecuted(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData);
     object? CaptureSnapshot();
@@ -260,6 +261,23 @@ Use cases:
 
 - Updating related game systems.
 - Adjusting dependent mechanics.
+
+#### OnOwnershipChanged
+
+Called when an active effect's owner or source changes: a stack handed the effect to another owner, or, on a [client](../../networking/effects.md#who-did-it), the owner or source left or came back.
+
+```csharp
+public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+{
+    // Watch the new owner or source instead of the former one
+}
+```
+
+Use cases:
+
+- Moving a subscription from the former source to the new one.
+
+A client without the entity sees `null`, though the server still has it. Let go of the former one and keep what the effect has until the next call.
 
 #### OnEffectApplied
 

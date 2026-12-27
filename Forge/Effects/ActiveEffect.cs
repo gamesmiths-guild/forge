@@ -343,7 +343,13 @@ internal sealed class ActiveEffect
 
 		if (hasChanges)
 		{
+			bool changesOwner = evaluatedEffect != Effect;
 			ReapplyEffect(evaluatedEffect, evaluatedLevel, true);
+
+			if (changesOwner)
+			{
+				NotifyOwnershipChanged();
+			}
 		}
 		else
 		{
@@ -473,6 +479,38 @@ internal sealed class ActiveEffect
 		ExecutionCount = executionCount;
 	}
 
+	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
+	// duration stays: this happens on a client, which has it from the server.
+	internal void FollowOwnership(bool reevaluates)
+	{
+		RebindAttributes();
+
+		if (reevaluates)
+		{
+			ReapplyEffect(Effect);
+		}
+
+		NotifyOwnershipChanged();
+	}
+
+	// Reads the other entities its magnitudes follow again after a restore, which brought back what they were read as
+	// then, and not those entities.
+	internal void ReadOthersAgain()
+	{
+		if (_attributeDependencies.Count == 0)
+		{
+			return;
+		}
+
+		EffectEvaluatedData now = EffectEvaluatedData.Copy();
+		now.ReEvaluate(Effect, StackCount);
+
+		if (ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
+		{
+			ReapplyEffect(Effect);
+		}
+	}
+
 	internal void DetachAttributeBindings()
 	{
 		foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
@@ -498,6 +536,7 @@ internal sealed class ActiveEffect
 			StackCount,
 			IsInhibited,
 			EffectEvaluatedData.Copy(),
+			Effect.Ownership,
 			Effect.Level,
 			[.. Effect.DataTag],
 			components,
@@ -518,6 +557,7 @@ internal sealed class ActiveEffect
 		IsInhibited = snapshot.IsInhibited;
 		AppliedCues = snapshot.AppliedCues;
 		EffectEvaluatedData.RestoreSnapshot(snapshot.EffectEvaluatedData);
+		Effect.RestoreOwnership(snapshot.EffectOwnership);
 		Effect.RestoreSnapshot(snapshot.EffectLevel, snapshot.EffectDataTags);
 
 		ExceptionDispatchInfo? failure = null;
@@ -825,6 +865,40 @@ internal sealed class ActiveEffect
 		_attributeDependencies.Clear();
 	}
 
+	private void RebindAttributes()
+	{
+		DetachAttributeBindings();
+		EffectEvaluatedData.RefreshAttributesToCapture();
+
+		foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
+		{
+			attribute.OnValueChanged += Attribute_OnValueChanged;
+		}
+
+		RegisterAttributeDependencies();
+	}
+
+	private void NotifyOwnershipChanged()
+	{
+		foreach (IEffectComponent component in ComponentInstances)
+		{
+			// One before it can end the effect, as a requirement the new source meets.
+			if (!Handle.IsValid)
+			{
+				return;
+			}
+
+			component.OnOwnershipChanged(
+				EffectEvaluatedData.Target,
+				new ActiveEffectEvaluatedData(
+					Handle,
+					EffectEvaluatedData,
+					RemainingDuration,
+					NextPeriodicTick,
+					ExecutionCount));
+		}
+	}
+
 	private void ReapplyEffect(Effect effect, int? level = null, bool isStackingCall = false)
 	{
 		// Tallied across the unapply and the re-application, and closed before any hook runs, so the update cues report
@@ -842,15 +916,7 @@ internal sealed class ActiveEffect
 		if (Effect != previousEffect)
 		{
 			previousEffect.DetachApplication(this);
-			DetachAttributeBindings();
-			EffectEvaluatedData.RefreshAttributesToCapture();
-
-			foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
-			{
-				attribute.OnValueChanged += Attribute_OnValueChanged;
-			}
-
-			RegisterAttributeDependencies();
+			RebindAttributes();
 			Effect.AttachApplication(this);
 		}
 

@@ -100,18 +100,13 @@ public class SourceAttributeRequirementsEffectComponent(
 		ActiveEffectHandle handle = activeEffectEvaluatedData.ActiveEffectHandle;
 		IForgeEntity? sourceEntity = ResolveEntity(activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership);
 
-		// Captures the target only to remove through its manager; every requirement reads the *source*.
+		// Captures the target only to remove through its manager; every requirement reads the *source*, whichever the
+		// effect has by then. Another handler of the same change can have ended the effect.
 		_handler = (_, _) =>
 		{
-			if (AttributeRequirement.RequirementsMet(RemovalRequirements, sourceEntity, emptyResult: false))
+			if (handle.Effect is Effect effect)
 			{
-				target.EffectsManager.RemoveEffect(handle, true);
-				return;
-			}
-
-			if (OngoingRequirements.Length > 0)
-			{
-				handle.SetInhibit(!AttributeRequirement.RequirementsMet(OngoingRequirements, sourceEntity));
+				React(target, handle, ResolveEntity(effect.Ownership));
 			}
 		};
 
@@ -163,20 +158,37 @@ public class SourceAttributeRequirementsEffectComponent(
 
 		_subscribedAttributes.Clear();
 		SubscribeToWatchedAttributes(changedEntity, _handler);
+		React(
+			activeEffectEvaluatedData.EffectEvaluatedData.Target,
+			activeEffectEvaluatedData.ActiveEffectHandle,
+			sourceEntity);
+	}
 
-		if (AttributeRequirement.RequirementsMet(RemovalRequirements, sourceEntity, emptyResult: false))
+	/// <inheritdoc/>
+	public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+	{
+		if (_handler is null)
 		{
-			activeEffectEvaluatedData.EffectEvaluatedData.Target.EffectsManager.RemoveEffect(
-				activeEffectEvaluatedData.ActiveEffectHandle,
-				true);
-
 			return;
 		}
 
-		if (OngoingRequirements.Length > 0)
+		foreach (EntityAttribute attribute in _subscribedAttributes)
 		{
-			activeEffectEvaluatedData.ActiveEffectHandle.SetInhibit(
-				!AttributeRequirement.RequirementsMet(OngoingRequirements, sourceEntity));
+			attribute.OnValueChanged -= _handler;
+		}
+
+		_subscribedAttributes.Clear();
+		EffectOwnership ownership = activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership;
+		IForgeEntity? sourceEntity = ResolveEntity(ownership);
+
+		if (sourceEntity is not null)
+		{
+			SubscribeToWatchedAttributes(sourceEntity, _handler);
+		}
+
+		if (!ownership.IsMissing(OwnershipEntity))
+		{
+			React(target, activeEffectEvaluatedData.ActiveEffectHandle, sourceEntity);
 		}
 	}
 
@@ -226,6 +238,20 @@ public class SourceAttributeRequirementsEffectComponent(
 	private IForgeEntity? ResolveEntity(EffectOwnership ownership)
 	{
 		return OwnershipEntity == OwnershipEntity.Owner ? ownership.Owner : ownership.Source;
+	}
+
+	private void React(IForgeEntity target, ActiveEffectHandle handle, IForgeEntity? sourceEntity)
+	{
+		if (AttributeRequirement.RequirementsMet(RemovalRequirements, sourceEntity, emptyResult: false))
+		{
+			target.EffectsManager.RemoveEffect(handle, true);
+			return;
+		}
+
+		if (OngoingRequirements.Length > 0)
+		{
+			handle.SetInhibit(!AttributeRequirement.RequirementsMet(OngoingRequirements, sourceEntity));
+		}
 	}
 
 	private void SubscribeToWatchedAttributes(IForgeEntity source, Action<EntityAttribute, int> handler)

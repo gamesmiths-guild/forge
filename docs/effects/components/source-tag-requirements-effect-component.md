@@ -38,6 +38,7 @@ All the requirement buckets are optional, and reuse the same [`TagRequirements`]
 |------|--------------------------|
 | `CanApplyEffect` | Rejects the application if the source's application requirements are unmet, or its removal requirements are already met. |
 | `OnActiveEffectAdded` | Subscribes to the *source's* `OnTagsChanged` and reports the initial inhibition state. |
+| `OnOwnershipChanged` | Watches the new source's tags instead of the former one's and evaluates the requirements again. On a [client](../../networking/effects.md#who-did-it) without the source, they stay as they were until it's back. |
 | `OnActiveEffectUnapplied` | Unsubscribes when the effect is fully removed. |
 | `CaptureSnapshot`, `RestoreSnapshot` | Captures whose tags it subscribed to for an [entity snapshot](../../rollback.md), and puts that back on a restore. |
 | `OnRestoreDetach`, `OnRestoreAttach` | Unsubscribes before a restore and subscribes again after it. |
@@ -46,7 +47,7 @@ All the requirement buckets are optional, and reuse the same [`TagRequirements`]
 
 The component is **reactive**, but it watches the source entity's tag container rather than the target's. When the source's tags change it removes the effect if the removal requirements are now met, otherwise toggles inhibition from the ongoing requirements.
 
-A **null source** is evaluated against an empty tag container. That keeps the semantics honest: required tags cannot be satisfied by a missing source, while ignored tags trivially are. There is also nothing to subscribe to, so the requirements stay frozen at their initial evaluation for the life of the effect.
+A **null source** is evaluated against an empty tag container. That keeps the semantics honest: required tags cannot be satisfied by a missing source, while ignored tags trivially are. There is also nothing to subscribe to, so the requirements stay as they were evaluated until the effect has a source.
 
 ## Validation
 

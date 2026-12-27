@@ -24,6 +24,7 @@ using Gamesmiths.Forge.Statescript.Nodes.State;
 using Gamesmiths.Forge.Statescript.Ports;
 using Gamesmiths.Forge.Statescript.Properties;
 using Gamesmiths.Forge.Tags;
+using Gamesmiths.Forge.Tests.Core;
 using Gamesmiths.Forge.Tests.Helpers;
 
 namespace Gamesmiths.Forge.Tests.Networking;
@@ -42,6 +43,8 @@ public class PredictionTests
 	private const string Speed = "TestAttributeSet.Attribute100";
 
 	private const string Health = "TestAttributeSet.Attribute90";
+
+	private const string Morale = "TestAttributeSet.Attribute1000";
 
 	private static readonly string[] _tagNames =
 	[
@@ -1100,16 +1103,7 @@ public class PredictionTests
 		rig.Idle(10);
 
 		// Both grant it at the same tick, which the owner gets to first, and it answers the tag.
-		AbilityHandle answered =
-			player.Abilities.GrantAbilityPermanently(rig.Assets.Answer, 1, LevelComparison.None, null);
-		long granted = rig.Client.Clock.Tick;
-
-		while (rig.Server.Clock.Tick <= granted)
-		{
-			rig.Idle(1);
-		}
-
-		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, null);
+		GrantOnBoth(rig, player, x => x.Answer);
 		Apply(rig, rig.ServerAssets.Shout);
 		rig.Idle(10);
 		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, gone);
@@ -1120,7 +1114,8 @@ public class PredictionTests
 		rig.Press("dash");
 		rig.Idle(12);
 
-		started.Should().NotBeEmpty().And.NotContain(answered);
+		player.Abilities.TryGetAbility(rig.Assets.Dash, out AbilityHandle? dash, player).Should().BeTrue();
+		started.Distinct().Should().Equal([dash!], "the one it has answered already");
 	}
 
 	[Theory]
@@ -1555,6 +1550,125 @@ public class PredictionTests
 
 		player.EffectsManager.GetActiveEffects().Select(x => x.Effect!.EffectData).Should().Equal(rig.Assets.Hurry);
 		rig.Mirror.Corrections.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_follows_the_attributes_of_its_source_as_they_change()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(8);
+		long corrections = rig.Mirror.Corrections;
+
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(30);
+
+		player.Attributes[Morale].CurrentValue.Should().Be(80);
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the client can't foresee the change");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	public void An_effect_follows_the_attributes_of_a_source_that_leaves_and_returns(bool isOwn, bool changesAway)
+	{
+		int returnsWith = changesAway ? 80 : 90;
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		var followed = new List<(IForgeEntity? Source, int Morale)>();
+		rig.Assets.Followed = x => followed.Add((x, player.Attributes[Morale].CurrentValue));
+
+		if (isOwn)
+		{
+			IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+			EchoOnBoth(
+				rig,
+				player,
+				x => Rally(x, rig.Assets, mirrored),
+				x => Rally(x, rig.ServerAssets, source));
+		}
+		else
+		{
+			Lend(rig, rig.ServerAssets.Rally, source);
+			rig.Idle(8);
+		}
+
+		player.Attributes[Morale].CurrentValue.Should().Be(90);
+		long corrections = rig.Mirror.Corrections;
+
+		relevancy.Hidden = source;
+		rig.Idle(12);
+		player.Attributes[Morale].CurrentValue.Should().Be(90, "it keeps what it last read");
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		if (changesAway)
+		{
+			source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		}
+
+		relevancy.Hidden = null;
+
+		while (rig.Mirror.Entities.Count == 1)
+		{
+			rig.Idle(1);
+		}
+
+		IForgeEntity returned = rig.Mirror.Entities.Single(x => x != player);
+		followed[0].Should().Be((null, 90));
+		followed[1].Should().Be((returned, returnsWith), "it reads the source as it returns");
+
+		// Taking the slow in rolls back to a tick that didn't have the source yet.
+		Apply(rig, rig.ServerAssets.Slow);
+
+		rig.Idle(12);
+		player.Attributes[Morale].CurrentValue.Should().Be(returnsWith);
+		var heard = new List<int>();
+		returned.Attributes[Health].OnValueChanged += (_, _) => heard.Add(player.Attributes[Morale].CurrentValue);
+
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(12);
+		player.Attributes[Morale].CurrentValue.Should().Be(returnsWith - 10);
+		heard.Should().Equal([returnsWith - 10], "it hears of the change before a correction");
+		corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		static void Rally(Player target, Assets assets, IForgeEntity from)
+		{
+			target.EffectsManager.ApplyEffect(new Effect(assets.Rally, new EffectOwnership(from, from)));
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_that_ends_as_it_goes_to_the_server_s_source_is_taken_in_again()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player dummy = rig.AddDummy();
+		rig.Idle(10);
+		rig.Assets.Followed = _ => player.EffectsManager.RemoveEffect(
+			player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.Mantle));
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Mantle, new EffectOwnership(x, x))),
+			x => x.EffectsManager.ApplyEffect(
+				new Effect(rig.ServerAssets.Mantle, new EffectOwnership(dummy, dummy), 2)));
+
+		player.Attributes[Morale].CurrentValue.Should().Be(2);
+		rig.Mirror.Corrections.Should().Be(1);
+		rig.Idle(100);
+		player.Attributes[Morale].CurrentValue.Should().Be(0, "it left nothing behind as it ended");
 	}
 
 	[Fact]
@@ -2647,7 +2761,7 @@ public class PredictionTests
 		// Two seconds long: only the first owner can stack it.
 		public EffectData Feud { get; }
 
-		// Two seconds long: a new owner's stack takes it over.
+		// Two seconds long, and adds its level to the target's morale: a new owner's stack takes it over.
 		public EffectData Mantle { get; }
 
 		// Two seconds long: takes the slows away as it's applied.
@@ -2655,6 +2769,12 @@ public class PredictionTests
 
 		// Two seconds long: doesn't land on a slowed target.
 		public EffectData Hurry { get; }
+
+		// Adds its source's health to the target's morale.
+		public EffectData Rally { get; }
+
+		// Hears of the sources a rally or a stacking effect goes on with.
+		public Action<IForgeEntity?>? Followed { get; set; }
 
 		// The last run of the keepsake that runs on.
 		public AbilityBehaviorContext? Held { get; set; }
@@ -2914,9 +3034,35 @@ public class PredictionTests
 					new TargetTagRequirementsEffectComponent(
 						new TagRequirements(IgnoreTags: Container("state.slowed"))),
 				]);
+			Rally = new EffectData(
+				"Rally",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.AttributeBased,
+							attributeBasedFloat: new AttributeBasedFloat(
+								new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source, false),
+								AttributeCalculationType.CurrentValue,
+								new ScalableFloat(1),
+								new ScalableFloat(0),
+								new ScalableFloat(0)))),
+				],
+				effectComponents: [new FollowingComponent(this)]);
 			Grudge = Stacking("Grudge", StackPolicy.AggregateBySource, null);
 			Feud = Stacking("Feud", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.DenyIfDifferent);
-			Mantle = Stacking("Mantle", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.AlwaysAllow);
+			Mantle = Stacking(
+				"Mantle",
+				StackPolicy.AggregateByTarget,
+				StackOwnerDenialPolicy.AlwaysAllow,
+				new Modifier(
+					Morale,
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(
+						MagnitudeCalculationType.ScalableFloat,
+						new ScalableFloat(1, new Curve([new CurveKey(1, 1), new CurveKey(2, 2)])))));
 
 			Shoot = new AbilityData(
 				"Shoot",
@@ -2954,6 +3100,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://bequest", Bequest);
 			Registry.Register(AssetKind.Effect, "uid://cleanse", Cleanse);
 			Registry.Register(AssetKind.Effect, "uid://hurry", Hurry);
+			Registry.Register(AssetKind.Effect, "uid://rally", Rally);
 			Registry.Register(AssetKind.Effect, "uid://grudge", Grudge);
 			Registry.Register(AssetKind.Effect, "uid://feud", Feud);
 			Registry.Register(AssetKind.Effect, "uid://mantle", Mantle);
@@ -3010,28 +3157,6 @@ public class PredictionTests
 				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount)));
 		}
 
-		private static EffectData Stacking(string name, StackPolicy policy, StackOwnerDenialPolicy? ownerDenial)
-		{
-			bool isHandedOver = ownerDenial == StackOwnerDenialPolicy.AlwaysAllow;
-			return new EffectData(
-				name,
-				new DurationData(
-					DurationType.HasDuration,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
-				stackingData: new StackingData(
-					new ScalableInt(3),
-					new ScalableInt(1),
-					policy,
-					StackLevelPolicy.SegregateLevels,
-					StackMagnitudePolicy.DontStack,
-					StackOverflowPolicy.DenyApplication,
-					StackExpirationPolicy.ClearEntireStack,
-					ownerDenial,
-					isHandedOver ? StackOwnerOverridePolicy.Override : null,
-					isHandedOver ? StackOwnerOverrideStackCountPolicy.IncreaseStacks : null,
-					ApplicationRefreshPolicy: StackApplicationRefreshPolicy.NeverRefresh));
-		}
-
 		private static EffectData LoanOf(string name, params AbilityData[] abilities)
 		{
 			return new EffectData(
@@ -3076,6 +3201,34 @@ public class PredictionTests
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
 				wait.InputPorts[StateNode<StateNodeContext>.InputPort]));
 			return graph;
+		}
+
+		private EffectData Stacking(
+			string name,
+			StackPolicy policy,
+			StackOwnerDenialPolicy? ownerDenial,
+			params Modifier[] modifiers)
+		{
+			bool isHandedOver = ownerDenial == StackOwnerDenialPolicy.AlwaysAllow;
+			return new EffectData(
+				name,
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
+				modifiers,
+				stackingData: new StackingData(
+					new ScalableInt(3),
+					new ScalableInt(1),
+					policy,
+					StackLevelPolicy.SegregateLevels,
+					StackMagnitudePolicy.DontStack,
+					StackOverflowPolicy.DenyApplication,
+					StackExpirationPolicy.ClearEntireStack,
+					ownerDenial,
+					isHandedOver ? StackOwnerOverridePolicy.Override : null,
+					isHandedOver ? StackOwnerOverrideStackCountPolicy.IncreaseStacks : null,
+					ApplicationRefreshPolicy: StackApplicationRefreshPolicy.NeverRefresh),
+				effectComponents: [new FollowingComponent(this)]);
 		}
 
 		// What it applies, grants and starts comes from the run's own source, named in each way a graph can.
@@ -3271,6 +3424,14 @@ public class PredictionTests
 			{
 				Context.Ability?.InstanceHandle.End();
 			}
+		}
+	}
+
+	private sealed class FollowingComponent(Assets assets) : IEffectComponent
+	{
+		public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+		{
+			assets.Followed?.Invoke(activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership.Source);
 		}
 	}
 
