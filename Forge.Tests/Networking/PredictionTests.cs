@@ -1654,6 +1654,8 @@ public class PredictionTests
 	[InlineData("snapshot")]
 	[InlineData("calculator")]
 	[InlineData("execution")]
+	[InlineData("base")]
+	[InlineData("channel")]
 	public void An_effect_evaluated_again_keeps_what_it_read_of_a_source_that_left(string reads)
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -2651,7 +2653,8 @@ public class PredictionTests
 		rig.Idle(24);
 	}
 
-	// Adds its source's health to the target's morale, read one way or another.
+	// Adds its source's health to the target's morale, read one way or another: "base" and "channel" read the current
+	// value at the first level, and another calculation of it from then on.
 	private static EffectData Cheer(string reads)
 	{
 		var health = new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source, reads == "snapshot");
@@ -2667,11 +2670,18 @@ public class PredictionTests
 				customExecutions: [new CheerExecution(health)]);
 		}
 
-		ModifierMagnitude magnitude = reads == "calculator"
+		AttributeCalculationType later = reads switch
+		{
+			"base" => AttributeCalculationType.BaseValue,
+			"channel" => AttributeCalculationType.MagnitudeEvaluatedUpToChannel,
+			_ => AttributeCalculationType.CurrentValue,
+		};
+
+		ModifierMagnitude magnitude = reads is "calculator" or "base" or "channel"
 			? new ModifierMagnitude(
 				MagnitudeCalculationType.CustomCalculatorClass,
 				customCalculationBasedFloat: new CustomCalculationBasedFloat(
-					new CheerCalculator(health),
+					new CheerCalculator(health, later),
 					one,
 					zero,
 					zero))
@@ -3590,9 +3600,12 @@ public class PredictionTests
 	{
 		private readonly AttributeCaptureDefinition _health;
 
-		public CheerCalculator(AttributeCaptureDefinition health)
+		private readonly AttributeCalculationType _later;
+
+		public CheerCalculator(AttributeCaptureDefinition health, AttributeCalculationType later)
 		{
 			_health = health;
+			_later = later;
 			AttributesToCapture.Add(health);
 		}
 
@@ -3601,7 +3614,13 @@ public class PredictionTests
 			IForgeEntity target,
 			EffectEvaluatedData? effectEvaluatedData)
 		{
-			return CaptureAttributeMagnitude(_health, effect, target, effectEvaluatedData);
+			return CaptureAttributeMagnitude(
+				_health,
+				effect,
+				target,
+				effectEvaluatedData,
+				effect.Level == 1 ? AttributeCalculationType.CurrentValue : _later,
+				_later == AttributeCalculationType.MagnitudeEvaluatedUpToChannel ? 1 : 0);
 		}
 	}
 

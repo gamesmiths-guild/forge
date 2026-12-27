@@ -20,7 +20,7 @@ public class Effect
 	private bool _owningTagsResolved;
 
 	// What its magnitudes last read of its networked owner and source, for when a client no longer has the entity.
-	private Dictionary<LastReadKey, int>? _lastReads;
+	private Dictionary<LastReadKey, int[]>? _lastReads;
 
 	// The live applications of this effect, as an intrusive list threaded through the ActiveEffects themselves, in
 	// application order. They used to subscribe to the events below, but a multicast delegate copies its whole
@@ -449,12 +449,7 @@ public class Effect
 
 		if (!capture.TryGetAttribute(entity, out EntityAttribute? attribute))
 		{
-			return _lastReads?.GetValueOrDefault(
-				new LastReadKey(
-					Ownership.MissingId(capture.Source),
-					capture.Attribute,
-					calculationType,
-					finalChannel)) ?? 0;
+			return LastRead(capture)?[calculationType.IndexInAll(finalChannel)] ?? 0;
 		}
 
 		int value = calculationType.ResolveValue(attribute, finalChannel);
@@ -462,8 +457,10 @@ public class Effect
 
 		if (capture.Source != AttributeCaptureSource.Target && entity!.NetworkId.IsValid)
 		{
+			// All of the attribute, since what reads it next can want another calculation of it.
 			_lastReads ??= [];
-			_lastReads[new LastReadKey(entity.NetworkId, capture.Attribute, calculationType, finalChannel)] = value;
+			var key = new LastReadKey(entity.NetworkId, capture.Attribute);
+			_lastReads[key] = AttributeCalculationTypeExtensions.ReadAll(attribute, _lastReads.GetValueOrDefault(key));
 		}
 
 		return value;
@@ -472,10 +469,7 @@ public class Effect
 	// Whether the attribute is one of an entity this client doesn't have, and was read while it did.
 	internal bool HasLastRead(AttributeCaptureDefinition capture)
 	{
-		NetworkEntityId missing = Ownership.MissingId(capture.Source);
-
-		return missing.IsValid
-			&& _lastReads?.Keys.Any(x => x.Entity == missing && x.Attribute == capture.Attribute) == true;
+		return LastRead(capture) is not null;
 	}
 
 	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with.
@@ -604,6 +598,12 @@ public class Effect
 		return count;
 	}
 
+	private int[]? LastRead(AttributeCaptureDefinition capture)
+	{
+		return _lastReads?.GetValueOrDefault(
+			new LastReadKey(Ownership.MissingId(capture.Source), capture.Attribute));
+	}
+
 	private void ReleaseApplications(ActiveEffect[] applications, int count)
 	{
 		// Cleared so the buffer doesn't keep ended applications, and their targets, reachable.
@@ -611,9 +611,5 @@ public class Effect
 		_notifyDepth--;
 	}
 
-	private readonly record struct LastReadKey(
-		NetworkEntityId Entity,
-		StringKey Attribute,
-		AttributeCalculationType CalculationType,
-		int FinalChannel);
+	private readonly record struct LastReadKey(NetworkEntityId Entity, StringKey Attribute);
 }
