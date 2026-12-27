@@ -209,6 +209,30 @@ public class SpawnPredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void What_a_skipped_tick_throws_comes_out_though_a_later_one_cannot_be_recorded()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player player = rig.ClientPlayer!;
+		long skipped = rig.Client.Clock.Tick + 1;
+		player.Mover.Moving = () => ThrowAt(skipped, "mover");
+		player.Mover.Capturing = () => ThrowAt(skipped + 1, "capture");
+		rig.Client.Clock.Set(skipped + 1);
+
+		rig.Invoking(x => x.Mirror.Predict(skipped + 1, rig.Client.Clock.FixedDeltaTime))
+			.Should().Throw<InvalidOperationException>().WithMessage("mover");
+
+		void ThrowAt(long tick, string message)
+		{
+			if (EntitySimulation.TickOf(player) == tick)
+			{
+				throw new InvalidOperationException(message);
+			}
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_packet_held_until_it_is_shown_stays_when_the_ticks_up_to_it_cannot_be_recorded()
 	{
 		var rig = new Rig(NetworkConditions.Good) { ShowsBehind = 2 };

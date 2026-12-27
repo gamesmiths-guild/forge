@@ -431,16 +431,24 @@ public sealed class ReplicationClient
 
 		ExceptionDispatchInfo? failure = null;
 
-		for (long held = next; held < tick; held++)
+		// A tick that can't be recorded keeps the ones after it from running, and the next call begins with it.
+		try
 		{
-			ExceptionDispatchInfo? holding = _timeline.TickHeld(held, fixedDeltaTime);
-			failure ??= holding;
-		}
+			for (long held = next; held < tick; held++)
+			{
+				ExceptionDispatchInfo? holding = _timeline.TickHeld(held, fixedDeltaTime);
+				failure ??= holding;
+			}
 
-		if (next <= tick)
+			if (next <= tick)
+			{
+				ExceptionDispatchInfo? ticking = _timeline.Tick(tick, fixedDeltaTime);
+				failure ??= ticking;
+			}
+		}
+		catch (Exception exception)
 		{
-			ExceptionDispatchInfo? ticking = _timeline.Tick(tick, fixedDeltaTime);
-			failure ??= ticking;
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
 		try
