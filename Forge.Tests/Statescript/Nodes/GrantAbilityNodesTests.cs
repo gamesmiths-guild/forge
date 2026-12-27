@@ -60,6 +60,40 @@ public class GrantAbilityNodesTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 		removedHandle.Should().BeNull();
 	}
 
+	[Theory]
+	[Trait("Graph", "GrantAbility")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Grant_ability_node_takes_its_source_from_a_variable_before_a_property(bool isSet)
+	{
+		var owner = new TestEntity(_tagsManager, _cuesManager);
+		var source = new TestEntity(_tagsManager, _cuesManager);
+		TestEntity? chosen = isSet ? new TestEntity(_tagsManager, _cuesManager) : null;
+		var abilityData = new AbilityData("Granted");
+
+		var graph = new Graph();
+		graph.VariableDefinitions.DefineObjectVariable("abilityData", abilityData);
+		graph.VariableDefinitions.DefineObjectVariable<IForgeEntity>("source", chosen!);
+		graph.VariableDefinitions.DefineObjectProperty("source", new AbilitySourceResolver());
+
+		var grantNode = new GrantAbilityNode();
+		grantNode.BindInput(GrantAbilityNode.AbilityDataInput, "abilityData");
+		grantNode.BindInput(GrantAbilityNode.SourceInput, "source");
+		graph.AddNode(grantNode);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			grantNode.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+
+		AbilityHandle granter = owner.Abilities.GrantAbilityPermanently(
+			new AbilityData("Granter", behaviorFactory: () => new GraphAbilityBehavior(graph)),
+			1,
+			LevelComparison.None,
+			source);
+		granter.TryActivate(out _).Should().BeTrue();
+
+		owner.Abilities.TryGetAbility(abilityData, out _, chosen, exactSourceMatch: true).Should().BeTrue();
+	}
+
 	[Fact]
 	[Trait("Graph", "GrantAbility")]
 	public void Grant_ability_node_output_feeds_try_activate_ability_node()

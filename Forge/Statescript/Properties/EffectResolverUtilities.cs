@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Abilities;
+using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Tags;
 
@@ -58,11 +59,13 @@ internal static class EffectResolverUtilities
 			: new EffectOwnership(null, null);
 	}
 
-	// An ownership with the entity as its source, even one this client doesn't have.
+	// An ownership with the entity as its source, even one this client doesn't have. A class a game derives from one of
+	// Forge's resolvers can resolve another entity, so it's asked for that alone.
 	public static EffectOwnership ResolveSource(GraphContext graphContext, IEntityResolver? entityResolver)
 	{
 		return entityResolver is ISourceResolver sourceResolver
-			? sourceResolver.ResolveSource(graphContext)
-			: new EffectOwnership(null, entityResolver?.Resolve(graphContext));
+			&& entityResolver.GetType().BaseType == typeof(ObjectResolver<IForgeEntity>)
+				? sourceResolver.ResolveSource(graphContext)
+				: new EffectOwnership(null, entityResolver?.Resolve(graphContext));
 	}
 }

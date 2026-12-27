@@ -55,12 +55,13 @@ internal static class AbilityNodeUtilities
 	/// <returns>An ownership with that source, even one this client doesn't have.</returns>
 	public static EffectOwnership ResolveGrantSource(GraphContext graphContext, StringKey sourceInputName)
 	{
-		return graphContext.Processor is GraphProcessor processor
+		return !graphContext.GraphVariables.TryGetObject(sourceInputName, typeof(IForgeEntity), out _)
+			&& graphContext.Processor is GraphProcessor processor
 			&& processor.Graph.VariableDefinitions.ObjectPropertiesByName.TryGetValue(
 				sourceInputName,
 				out ObjectPropertyDefinition definition)
-			&& definition.Resolver is ISourceResolver resolver
-				? resolver.ResolveSource(graphContext)
+			&& definition.Resolver is IEntityResolver resolver
+				? EffectResolverUtilities.ResolveSource(graphContext, resolver)
 				: new EffectOwnership(null, ResolveOptionalEntity(graphContext, sourceInputName));
 	}
 
