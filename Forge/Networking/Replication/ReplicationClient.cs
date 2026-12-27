@@ -2431,8 +2431,8 @@ public sealed class ReplicationClient
 
 			// What was taken in after the tick rolled back to went with the rollback, and goes back in at its tick, for
 			// every entity the rollback took back, checked by the packet or not: the base blocks the server had lifted
-			// by then first, so a run they'd refuse goes in, then the effects that came after a tick, then what's left
-			// to make the abilities the server's, then the runs, then the blocks the server had from then on, so a
+			// by then first, so they refuse nothing a run starts, then the effects that came after a tick, then what's
+			// left to make the abilities the server's, then the runs, then the blocks the server had from then on, so a
 			// block an effect or run gives here isn't made a base tag too. Last, once a tick's are all in, each trigger
 			// is told whether the server answered its tag. An input replayed meets them all, at the next tick.
 			var members = timeline.Members.ToList();

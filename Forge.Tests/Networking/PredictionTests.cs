@@ -761,6 +761,54 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void A_run_the_server_starts_fares_as_there_when_its_tick_lets_no_other_start(bool inhibits, bool cancels)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Tag called = rig.ServerAssets.Tag("state.called");
+		var lesson = new EffectData(
+			"Lesson",
+			new DurationData(DurationType.Infinite),
+			effectComponents:
+			[
+				new GrantAbilityEffectComponent(
+				[
+					new GrantAbilityConfig(
+						inhibits ? rig.ServerAssets.Flinch : rig.ServerAssets.Shy,
+						new ScalableInt(1),
+						AbilityDeactivationPolicy.CancelImmediately,
+						cancels ? AbilityDeactivationPolicy.CancelImmediately : AbilityDeactivationPolicy.RemoveOnEnd,
+						false,
+						false,
+						LevelComparison.None),
+				]),
+				new TargetTagRequirementsEffectComponent(
+					ongoingTagRequirements: new TagRequirements(
+						IgnoreTags: inhibits ? new TagContainer(rig.ServerAssets.Tags, [called]) : null)),
+			],
+			visibility: EffectVisibility.ServerOnly);
+		Player trap = rig.AddDummy();
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(lesson, new EffectOwnership(trap, trap)));
+		rig.Idle(30);
+		IForgeEntity source = rig.Mirror.Entities.Single(x => x != player);
+		player.Abilities.TryGetAbility(
+			inhibits ? rig.Assets.Flinch : rig.Assets.Shy, out AbilityHandle? here, source, exactSourceMatch: true)
+			.Should().BeTrue();
+
+		Run(rig, inhibits ? rig.ServerAssets.Flinch : rig.ServerAssets.Shy, trap);
+		Apply(rig, rig.ServerAssets.Shout);
+		rig.Idle(15);
+
+		here!.IsActive.Should().Be(!cancels);
+		rig.Idle(50);
+		here.IsActive.Should().BeFalse();
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void An_ability_has_the_source_the_server_names_later(bool isCorrected)
@@ -4123,6 +4171,9 @@ public class PredictionTests
 		// Triggered by event.hit: glows for half a second. A block on ability.dash refuses it too.
 		public AbilityData Flinch { get; }
 
+		// Waits half a second. The state.called tag refuses it.
+		public AbilityData Shy { get; }
+
 		// Bound to spark: sparks once, summons something only the server may, then waits half a second, with a glow
 		// and a variable set in a Server Only region meanwhile.
 		public AbilityData Sparks { get; }
@@ -4400,6 +4451,11 @@ public class PredictionTests
 				abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.shove")),
 				behaviorFactory: () => new GraphAbilityBehavior(wait));
 
+			Shy = new AbilityData(
+				"Shy",
+				activationBlockedTags: Container("state.called"),
+				behaviorFactory: () => new GraphAbilityBehavior(wait));
+
 			Poise = new AbilityData(
 				"Poise",
 				instancingPolicy: AbilityInstancingPolicy.PerExecution,
@@ -4633,6 +4689,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://flinch", Flinch);
 			Registry.Register(AssetKind.Ability, "uid://sparks", Sparks);
 			Registry.Register(AssetKind.Ability, "uid://poise", Poise);
+			Registry.Register(AssetKind.Ability, "uid://shy", Shy);
 			Registry.Register(AssetKind.Ability, "uid://gift", Gift);
 			Registry.Register(AssetKind.Ability, "uid://vigil", Vigil);
 			Registry.Register(AssetKind.Ability, "uid://strike", Strike);

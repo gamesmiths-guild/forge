@@ -833,18 +833,24 @@ internal sealed class Ability
 			canActivate = false;
 		}
 
-		if (IsInhibited)
-		{
-			failureFlags |= AbilityActivationFailures.Inhibited;
-			canActivate = false;
-		}
-
 		// Check instance policy for non re-triggerable persistent instance.
 		if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity
 			&& _persistentInstance is not null
 			&& (!AbilityData.RetriggerInstancedAbility || _persistentInstance.IsEnding))
 		{
 			failureFlags |= AbilityActivationFailures.PersistentInstanceActive;
+			canActivate = false;
+		}
+
+		// The server let it start already, and what's here may have come later in the same tick.
+		if (startedByServer)
+		{
+			return canActivate;
+		}
+
+		if (IsInhibited)
+		{
+			failureFlags |= AbilityActivationFailures.Inhibited;
 			canActivate = false;
 		}
 
