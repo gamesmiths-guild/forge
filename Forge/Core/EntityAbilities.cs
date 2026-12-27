@@ -948,8 +948,9 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 	}
 
-	// Puts these abilities in this order, in the places they have among the entity's.
-	internal void OrderGrants(IReadOnlyCollection<Ability> abilities)
+	// Puts these abilities in this order, in the places they have among the entity's, and has their triggers answer in
+	// it too: the entity takes hold of everything again, as a restore has it. The first exception is handed back.
+	internal ExceptionDispatchInfo? OrderGrants(IReadOnlyCollection<Ability> abilities)
 	{
 		var order = new Queue<Ability>(abilities);
 
@@ -960,6 +961,21 @@ public class EntityAbilities(IForgeEntity owner)
 				GrantOrder[i] = order.Dequeue().Handle;
 			}
 		}
+
+		Ability[] triggered = [.. abilities.Where(x => x.AbilityData.AbilityTriggerData is not null)];
+		long[] holds = [.. triggered.Select(x => x.HoldOrder).Order()];
+
+		if (triggered.Select(x => x.HoldOrder).SequenceEqual(holds))
+		{
+			return null;
+		}
+
+		for (int i = 0; i < triggered.Length; i++)
+		{
+			triggered[i].HoldOrder = holds[i];
+		}
+
+		return EntitySimulation.RestoreSnapshots([Owner], [EntitySimulation.CaptureSnapshot(Owner)]);
 	}
 
 	// Clears every ability and refuses every grant from then on, so nothing an ending ability or effect grants outlives

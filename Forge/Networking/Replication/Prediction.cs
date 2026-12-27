@@ -213,6 +213,36 @@ internal sealed class Prediction(
 		}
 	}
 
+	// The abilities the server says a tick left, or null for a tick it hasn't told of. A packet with the entity's state
+	// tells of any the server has, so with none heard of there are none.
+	public AbilityState[]? AbilitiesAt(long tick)
+	{
+		if (tick > StateTick)
+		{
+			return null;
+		}
+
+		return AbilityChanges.Count > 0 ? AbilityChanges.At(tick) : [];
+	}
+
+	// The ability's ownership, with the source the server names for it by now when it couldn't as it was granted.
+	public EffectOwnership OwnershipOf(Ability ability)
+	{
+		if (ability.SourceEntity is null
+			&& ability.ServerNumber != 0
+			&& AbilityChanges.Count > 0
+			&& Array.Find(AbilityChanges[^1].Value, x => x.Number == ability.ServerNumber) is { SourceId: not 0 } state)
+		{
+			return ability.Ownership with
+			{
+				MissingSource = new NetworkEntityId(state.SourceId),
+				HasUnnamedSource = false,
+			};
+		}
+
+		return ability.Ownership;
+	}
+
 	public Ability? AbilityOf(uint serverNumber)
 	{
 		return Entity.Abilities.GrantOrder.Find(x => x.Ability!.ServerNumber == serverNumber)?.Ability;
@@ -223,12 +253,12 @@ internal sealed class Prediction(
 	// tag that isn't here yet has nothing to answer. A handler that throws doesn't keep the rest from it.
 	public void SettleRuns(long tick, ref ExceptionDispatchInfo? failure)
 	{
-		if (State != PredictionState.InWorld || tick > StateTick)
+		if (State != PredictionState.InWorld)
 		{
 			return;
 		}
 
-		foreach (AbilityState server in AbilityChanges.At(tick) ?? [])
+		foreach (AbilityState server in AbilitiesAt(tick) ?? [])
 		{
 			if (AbilityOf(server.Number) is not Ability ability)
 			{

@@ -126,7 +126,7 @@ internal sealed class Ability
 	internal uint ServerNumber { get; set; }
 
 	// When the grant took hold of what the ability's trigger watches.
-	internal long HoldOrder { get; } = HoldSequence.Next();
+	internal long HoldOrder { get; set; } = HoldSequence.Next();
 
 	internal bool IsChanging =>
 		_updating || _behaviors.Values.Any(x => x.Behavior is INodeHoldingBehavior { IsChanging: true });

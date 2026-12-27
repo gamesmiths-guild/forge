@@ -1399,6 +1399,9 @@ public sealed class ReplicationClient
 			}
 
 			uint source = ReplicationCodec.ReadEntityId(reader);
+
+			// The server names a source it couldn't as it granted the ability.
+			_effectOwnersStale |= isNews;
 			state = new AbilityState
 			{
 				Number = number,
@@ -2391,7 +2394,7 @@ public sealed class ReplicationClient
 			// since a handler can let go of an entity.
 			foreach (Prediction prediction in timeline.Members.ToArray())
 			{
-				ExceptionDispatchInfo? following = FollowOwners(prediction.Entity);
+				ExceptionDispatchInfo? following = FollowOwners(prediction.Entity, prediction);
 				failure ??= following;
 
 				foreach (ActiveEffect active in prediction.Entity.EffectsManager.ActiveEffects.ToArray())
@@ -2751,7 +2754,7 @@ public sealed class ReplicationClient
 	// list is this client's own.
 	private void SettleAbilities(Prediction prediction, long tick, ref ExceptionDispatchInfo? failure)
 	{
-		if (tick > prediction.StateTick || prediction.AbilityChanges.At(tick) is not AbilityState[] server)
+		if (prediction.AbilitiesAt(tick) is not AbilityState[] server)
 		{
 			return;
 		}
@@ -2802,7 +2805,9 @@ public sealed class ReplicationClient
 			}
 		}
 
-		abilities.OrderGrants([.. matches.OfType<Ability>().Where(x => x.Handle.IsValid)]);
+		ExceptionDispatchInfo? ordering =
+			abilities.OrderGrants([.. matches.OfType<Ability>().Where(x => x.Handle.IsValid)]);
+		failure ??= ordering;
 
 		Ability?[] Match()
 		{
@@ -3051,7 +3056,7 @@ public sealed class ReplicationClient
 		foreach (Mirror mirror in _mirrors.Values.ToArray())
 		{
 			ActiveEffect[] taken = [.. mirror.Prediction?.Taken.Values.Where(x => x.Handle.IsValid) ?? []];
-			ExceptionDispatchInfo? following = FollowOwners(mirror.Entity);
+			ExceptionDispatchInfo? following = FollowOwners(mirror.Entity, mirror.Prediction);
 			failure ??= following;
 
 			// One that ends here as its source comes or goes is still the server's: the next packet takes it in again.
@@ -3064,7 +3069,7 @@ public sealed class ReplicationClient
 		return failure;
 	}
 
-	private ExceptionDispatchInfo? FollowOwners(IForgeEntity entity)
+	private ExceptionDispatchInfo? FollowOwners(IForgeEntity entity, Prediction? prediction)
 	{
 		ExceptionDispatchInfo? failure = null;
 
@@ -3073,7 +3078,8 @@ public sealed class ReplicationClient
 		{
 			if (handle.Ability is Ability ability)
 			{
-				ExceptionDispatchInfo? following = ability.ChangeOwnership(WithEntitiesHere(ability.Ownership));
+				ExceptionDispatchInfo? following = ability.ChangeOwnership(
+					WithEntitiesHere(prediction?.OwnershipOf(ability) ?? ability.Ownership));
 				failure ??= following;
 			}
 		}

@@ -55,6 +55,7 @@ public class PredictionTests
 		"state.called",
 		"state.alarmed",
 		"state.alert",
+		"state.answering",
 		"ability.dash",
 		"ability.answer",
 		"cue.dash",
@@ -342,6 +343,75 @@ public class PredictionTests
 
 		player.Abilities.GrantedAbilities.First().Should().Be(Find(player, rig.Assets.Dash));
 		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_owner_s_triggers_answer_an_event_in_the_order_the_server_granted_them_in()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		EntityAbilities abilities = rig.ServerPlayer.Abilities;
+
+		// The owner has the second one before the server grants both.
+		rig.LosesServerPackets = true;
+		player.Abilities.GrantAbilityPermanently(rig.Assets.Riposte, 1, LevelComparison.None, null);
+		rig.Idle(20);
+		abilities.GrantAbilityPermanently(rig.ServerAssets.Strike, 1, LevelComparison.None, null);
+		abilities.GrantAbilityPermanently(rig.ServerAssets.Riposte, 1, LevelComparison.None, null);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.RaiseInputEvent("event.hit");
+		Find(player, rig.Assets.Strike)!.IsActive.Should().BeTrue();
+		Find(player, rig.Assets.Riposte)!.IsActive.Should().BeFalse("the first one refuses it");
+
+		rig.Idle(15);
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike)!.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_owner_loses_every_ability_when_the_server_never_had_one()
+	{
+		var rig = new Rig(NetworkConditions.Good) { ServerHasNoAbilities = true };
+		Player player = rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(20);
+
+		player.Abilities.GrantedAbilities.Should().BeEmpty();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_ability_has_the_source_the_server_names_later(bool isCorrected)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		var trap = new Player(rig.ServerAssets, rig.ServerCues);
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Gift, 1, LevelComparison.None, trap);
+		rig.Idle(30);
+		AbilityHandle gift = Find(player, rig.Assets.Gift)!;
+
+		trap.NetworkId = rig.Server.Replication!.AllocateId();
+		rig.Server.Replication.Register(trap, 0, PeerId.None);
+		rig.Idle(isCorrected ? 6 : 30);
+
+		if (isCorrected)
+		{
+			Apply(rig, rig.ServerAssets.Slow);
+			rig.Idle(30);
+		}
+
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		player.Abilities.TryGetAbility(rig.Assets.Gift, out AbilityHandle? found, mirrored, exactSourceMatch: true)
+			.Should().BeTrue();
+		found.Should().Be(gift);
 	}
 
 	[Fact]
@@ -3789,6 +3859,11 @@ public class PredictionTests
 		// The same, for the server alone to run.
 		public AbilityData Vigil { get; }
 
+		// Triggered by event.hit, whichever is first refusing the other: waits half a second.
+		public AbilityData Strike { get; }
+
+		public AbilityData Riposte { get; }
+
 		// Grants poise and vigil, which nothing else does.
 		public EffectData Lesson { get; }
 
@@ -3963,6 +4038,19 @@ public class PredictionTests
 				"Vigil",
 				behaviorFactory: () => new GraphAbilityBehavior(wait),
 				serverOnly: true);
+
+			Strike = Answering("Strike");
+			Riposte = Answering("Riposte");
+
+			AbilityData Answering(string name)
+			{
+				return new AbilityData(
+					name,
+					abilityTriggerData: AbilityTriggerData.ForEvent(Tag("event.hit")),
+					activationOwnedTags: Container("state.answering"),
+					activationBlockedTags: Container("state.answering"),
+					behaviorFactory: () => new GraphAbilityBehavior(wait));
+			}
 
 			Lesson = LessonIn(EffectVisibility.Default, Poise, Vigil);
 
@@ -4171,6 +4259,8 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://poise", Poise);
 			Registry.Register(AssetKind.Ability, "uid://gift", Gift);
 			Registry.Register(AssetKind.Ability, "uid://vigil", Vigil);
+			Registry.Register(AssetKind.Ability, "uid://strike", Strike);
+			Registry.Register(AssetKind.Ability, "uid://riposte", Riposte);
 			Registry.Register(AssetKind.Ability, "uid://brace", Brace);
 			Registry.Register(AssetKind.Ability, "uid://answer", Answer);
 			Registry.Register(AssetKind.Ability, "uid://alert", Alert);
@@ -4945,6 +5035,9 @@ public class PredictionTests
 		// Whether the owner's copy of its player is given Dash after its other abilities, as the server's isn't.
 		public bool OwnerGrantsDashLast { get; init; }
 
+		// Whether the server's copy of the player has no ability as it's registered.
+		public bool ServerHasNoAbilities { get; init; }
+
 		// Whether the owner's client uses the player it had last for the next one, as one that pools them does.
 		public bool OwnerReusesPlayer { get; init; }
 
@@ -5024,6 +5117,12 @@ public class PredictionTests
 			};
 
 			PoiseOnce(ServerPlayer, ServerAssets);
+
+			if (ServerHasNoAbilities)
+			{
+				ServerPlayer.Abilities.ClearAllAbilities();
+			}
+
 			Server.Replication.Register(ServerPlayer, 0, Server.Peers[0].Id);
 			SparkAtSetup(ServerPlayer, ServerAssets);
 			ServerPlayer.Mover.Push(movedBeforeSent);
