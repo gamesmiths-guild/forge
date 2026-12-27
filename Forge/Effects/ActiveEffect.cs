@@ -352,20 +352,32 @@ internal sealed class ActiveEffect
 			hasChanges = true;
 		}
 
-		if (hasChanges)
-		{
-			bool changesOwner = evaluatedEffect != Effect;
-			ReapplyEffect(evaluatedEffect, evaluatedLevel, true);
+		// The stack has landed by now, so a handler that throws doesn't keep the rest of it from following, and the
+		// first exception comes out.
+		ExceptionDispatchInfo? failure = null;
+		bool changesOwner = evaluatedEffect != Effect;
 
-			if (changesOwner)
+		try
+		{
+			if (hasChanges)
 			{
-				NotifyOwnershipChanged()?.Throw();
+				ReapplyEffect(evaluatedEffect, evaluatedLevel, true);
+			}
+			else
+			{
+				// Nothing was re-applied, so there are no attribute changes for the update cues to report.
+				EffectEvaluatedData.Target.EffectsManager.TriggerCuesUpdate_InternalCall(this, changes: null);
 			}
 		}
-		else
+		catch (Exception exception)
 		{
-			// Nothing was re-applied, so there are no attribute changes for the update cues to report.
-			EffectEvaluatedData.Target.EffectsManager.TriggerCuesUpdate_InternalCall(this, changes: null);
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
+
+		if (changesOwner)
+		{
+			ExceptionDispatchInfo? notifying = NotifyOwnershipChanged();
+			failure ??= notifying;
 		}
 
 		if (stackingData.ApplicationRefreshPolicy == StackApplicationRefreshPolicy.RefreshOnSuccessfulApplication)
@@ -381,9 +393,17 @@ internal sealed class ActiveEffect
 
 		if (stackingData.ExecuteOnSuccessfulApplication == true && !IsInhibited)
 		{
-			Execute();
+			try
+			{
+				Execute();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
+		failure?.Throw();
 		return true;
 	}
 
