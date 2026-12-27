@@ -1769,6 +1769,28 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_effect_tells_of_a_new_owner_when_the_client_has_neither()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player one = rig.AddDummy();
+		Player other = rig.AddDummy();
+		rig.Server.Replication!.Unregister(one);
+		rig.Server.Replication.Unregister(other);
+		Lend(rig, rig.ServerAssets.Mantle, one);
+		rig.Idle(8);
+		var followed = new List<IForgeEntity?>();
+		rig.Assets.Followed = followed.Add;
+
+		Lend(rig, rig.ServerAssets.Mantle, other);
+		rig.Idle(8);
+
+		followed.Should().ContainSingle("the stack is another's now, though the client has neither of them")
+			.Which.Should().BeNull();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_effect_that_follows_its_source_can_bind_another_entity()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -2994,6 +3016,8 @@ public class PredictionTests
 		// Hears of the sources a rally or a stacking effect goes on with.
 		public Action<IForgeEntity?>? Followed { get; set; }
 
+		public Action? Watched { get; set; }
+
 		// The last run of the keepsake that runs on.
 		public AbilityBehaviorContext? Held { get; set; }
 
@@ -3700,6 +3724,15 @@ public class PredictionTests
 
 	private sealed class FollowingComponent(Assets assets) : IEffectComponent
 	{
+		public AttributeCaptureSource WatchedAttributeSource
+		{
+			get
+			{
+				assets.Watched?.Invoke();
+				return AttributeCaptureSource.Target;
+			}
+		}
+
 		public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
 		{
 			assets.Followed?.Invoke(activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership.Source);

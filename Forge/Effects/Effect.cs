@@ -480,7 +480,8 @@ public class Effect
 		EffectOwnership previous = Ownership;
 		Ownership = ownership;
 
-		if (ownership.Owner == previous.Owner && ownership.Source == previous.Source)
+		if (ownership.Owner == previous.Owner && ownership.Source == previous.Source
+			&& ownership.MissingOwner == previous.MissingOwner && ownership.MissingSource == previous.MissingSource)
 		{
 			return null;
 		}
