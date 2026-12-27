@@ -2,6 +2,7 @@
 
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 
 namespace Gamesmiths.Forge.Statescript.Nodes.State;
 
@@ -93,7 +94,7 @@ public class GrantAbilityNode(
 		}
 
 		int level = AbilityNodeUtilities.ResolveLevelOrContext(graphContext, InputProperties[LevelInput].BoundName);
-		IForgeEntity? source = AbilityNodeUtilities.ResolveOptionalEntity(
+		EffectOwnership grantedBy = AbilityNodeUtilities.ResolveGrantSource(
 			graphContext,
 			InputProperties[SourceInput].BoundName);
 
@@ -104,7 +105,7 @@ public class GrantAbilityNode(
 			level,
 			_levelOverridePolicy,
 			grantSource,
-			source);
+			grantedBy);
 
 		// What hears of the grant can end this node or the graph, and the deactivation that takes the grant back has
 		// then already run, before the node held it.

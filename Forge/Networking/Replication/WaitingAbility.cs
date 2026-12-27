@@ -12,6 +12,6 @@ internal readonly record struct WaitingAbility(uint Ability, uint SourceId)
 	{
 		return new WaitingAbility(
 			(uint)Fnv64.Add(Fnv64.Offset, ability.AbilityData.Name),
-			ability.SourceEntity?.NetworkId.Value ?? 0);
+			ability.Ownership.SourceId.Value);
 	}
 }

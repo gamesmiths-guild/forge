@@ -8,6 +8,7 @@ using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Networking.Messages;
 using Gamesmiths.Forge.Shots;
 using Gamesmiths.Forge.Statescript;
@@ -392,7 +393,8 @@ public sealed class ReplicationClient
 			}
 
 			_shownTick = packet.Tick;
-			FollowEffects();
+			ExceptionDispatchInfo? following = FollowEffects();
+			failure ??= following;
 		}
 
 		// The tick asked for, or the last one shown as holding is turned off, which asks for every tick.
@@ -427,17 +429,38 @@ public sealed class ReplicationClient
 		// One the clock already passed by more than the timeline holds starts over.
 		long next = newest + 1 <= tick - _timeline.Capacity ? tick : newest + 1;
 
-		for (long held = next; held < tick; held++)
+		ExceptionDispatchInfo? failure = null;
+
+		// A tick that can't be recorded keeps the ones after it from running, and the next call begins with it.
+		try
 		{
-			_timeline.TickHeld(held, fixedDeltaTime);
+			for (long held = next; held < tick; held++)
+			{
+				ExceptionDispatchInfo? holding = _timeline.TickHeld(held, fixedDeltaTime);
+				failure ??= holding;
+			}
+
+			if (next <= tick)
+			{
+				ExceptionDispatchInfo? ticking = _timeline.Tick(tick, fixedDeltaTime);
+				failure ??= ticking;
+			}
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
-		if (next <= tick)
+		try
 		{
-			_timeline.Tick(tick, fixedDeltaTime);
+			ReleaseUnreachable();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
-		ReleaseUnreachable();
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -593,16 +616,18 @@ public sealed class ReplicationClient
 	{
 		InterpolationDelay.Clear();
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Mirror mirror in new List<Mirror>(_mirrors.Values))
 		{
-			Unbind(mirror, despawn: !mirror.Placed);
+			Attempt(() => Unbind(mirror, despawn: !mirror.Placed), ref failure);
 		}
 
 		// What this client spawned that the server's spawn never bound goes too.
 		foreach (Prediction prediction in _timeline?.Members.ToArray() ?? [])
 		{
-			_timeline!.Shelve(prediction);
-			Release(prediction);
+			Attempt(() => _timeline!.Shelve(prediction), ref failure);
+			Release(prediction, ref failure);
 		}
 
 		_spawnKeys.ForgetAfter(long.MinValue);
@@ -620,6 +645,7 @@ public sealed class ReplicationClient
 		_shownTick = -1;
 		_ackMask = 0;
 		_ackPending = false;
+		failure?.Throw();
 	}
 
 	internal void Receive(BitReader reader, double? serverTickNow = null)
@@ -659,16 +685,31 @@ public sealed class ReplicationClient
 		// The packet is acknowledged, so a correction that throws costs nothing else of it.
 		ExceptionDispatchInfo? failure = null;
 
-		if (_timeline is not null)
+		if (_timeline is PredictionTimeline timeline)
 		{
 			try
 			{
 				ShelveUnconfirmed(tick);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
+			try
+			{
+				// One newer than the timeline simulated, the client's clock being behind, is run up to first.
+				for (long behind = (timeline.NewestTick ?? tick) + 1; behind <= tick; behind++)
+				{
+					ExceptionDispatchInfo? holding = timeline.TickHeld(behind, timeline.FixedDeltaTime);
+					failure ??= holding;
+				}
+
 				Reconcile(tick);
 			}
 			catch (Exception exception)
 			{
-				failure = ExceptionDispatchInfo.Capture(exception);
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
 
@@ -679,10 +720,10 @@ public sealed class ReplicationClient
 		else
 		{
 			_shownTick = tick;
-			FollowEffects();
+			ExceptionDispatchInfo? following = FollowEffects();
 			ExceptionDispatchInfo? expiry = ExpirePredictedCues(tick);
 			ExpireMirroredShots(tick);
-			failure ??= expiry;
+			failure ??= following ?? expiry;
 		}
 
 		failure?.Throw();
@@ -801,6 +842,20 @@ public sealed class ReplicationClient
 		}
 
 		return floor;
+	}
+
+	// Takes a step of a correction, which goes on with the next even if a handler of the user's throws in it. The first
+	// exception is kept.
+	private static void Attempt(Action step, ref ExceptionDispatchInfo? failure)
+	{
+		try
+		{
+			step();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
 	}
 
 	private static void SettleTriggers(List<Prediction> members, long tick)
@@ -1498,11 +1553,12 @@ public sealed class ReplicationClient
 		}
 
 		effect.State = changed;
-		effect.Active.Effect.Ownership = Ownership(changed);
+		ExceptionDispatchInfo? failure = effect.Active.Effect.ChangeOwnership(Ownership(changed));
 		effect.Active.Effect.RestoreSnapshot(changed.Level, [.. _setByCallers]);
 		effect.Active.SetMirrored(changed.Level, changed.StackCount, changed.Duration, changed.IsInhibited);
 		effect.Active.RemainingDuration = RemainingDuration(changed, tick);
 		mirror.Entity.EffectsManager.RaiseMirrorEffect(effect.Active, added: false);
+		failure?.Throw();
 	}
 
 	private bool SameSetByCallers(Effect effect)
@@ -1528,14 +1584,29 @@ public sealed class ReplicationClient
 
 	private EffectOwnership Ownership(EffectState state)
 	{
-		return new EffectOwnership(
-			_resolve(new NetworkEntityId(state.OwnerId)),
-			_resolve(new NetworkEntityId(state.SourceId)));
+		return Ownership(state.OwnerId, state.SourceId);
 	}
 
 	private EffectOwnership Ownership(uint ownerId, uint sourceId)
 	{
-		return new EffectOwnership(_resolve(new NetworkEntityId(ownerId)), _resolve(new NetworkEntityId(sourceId)));
+		return WithEntitiesHere(new EffectOwnership(null, null)
+		{
+			MissingOwner = new NetworkEntityId(ownerId),
+			MissingSource = new NetworkEntityId(sourceId),
+		});
+	}
+
+	// The same owner and source, as whatever this client has of them now. One that isn't networked stays as it is.
+	private EffectOwnership WithEntitiesHere(EffectOwnership ownership)
+	{
+		IForgeEntity? owner = ownership.OwnerId.IsValid ? _resolve(ownership.OwnerId) : ownership.Owner;
+		IForgeEntity? source = ownership.SourceId.IsValid ? _resolve(ownership.SourceId) : ownership.Source;
+
+		return new EffectOwnership(owner, source)
+		{
+			MissingOwner = owner is null ? ownership.OwnerId : NetworkEntityId.None,
+			MissingSource = source is null ? ownership.SourceId : NetworkEntityId.None,
+		};
 	}
 
 	private double RemainingDuration(EffectState state, long tick)
@@ -1736,11 +1807,10 @@ public sealed class ReplicationClient
 		}
 
 		// Found as they're read, so one that arrives after the run started still is.
-		var source = new NetworkEntityId(creation.Source);
 		var target = new NetworkEntityId(creation.Target);
 		var context = new AbilityBehaviorContext(
 			mirror.Entity,
-			() => _resolve(source),
+			() => Ownership(0, creation.Source) with { Owner = mirror.Entity },
 			() => _resolve(target),
 			creation.Level,
 			creation.Magnitude);
@@ -1935,16 +2005,10 @@ public sealed class ReplicationClient
 	// bound joins the timeline, and one the server has that the timeline no longer makes comes back at the tick it was
 	// made in. Each entity the packet checks is checked against what this client simulated for that tick, and the whole
 	// timeline is put right when one differs or has to change before then. A tick older than the timeline holds can't
-	// be checked, and one newer than it simulated, with the client's clock behind the server's, is run up to first.
+	// be checked, and one newer than it simulated was run up to first.
 	private void Reconcile(long tick)
 	{
 		PredictionTimeline timeline = Timeline;
-
-		for (long behind = (timeline.NewestTick ?? tick) + 1; behind <= tick; behind++)
-		{
-			timeline.TickHeld(behind, timeline.FixedDeltaTime);
-		}
-
 		long from = tick;
 		bool correct = false;
 
@@ -2035,6 +2099,12 @@ public sealed class ReplicationClient
 
 		foreach (Prediction prediction in checks)
 		{
+			if (prediction.LostEffectAfter is long lost)
+			{
+				from = Math.Min(from, lost);
+				correct = true;
+			}
+
 			foreach (KeyValuePair<uint, ServerEffect> effect in prediction.Effects)
 			{
 				if (effect.Value.FromOutside && !prediction.Taken.ContainsKey(effect.Key))
@@ -2135,6 +2205,7 @@ public sealed class ReplicationClient
 		foreach (Prediction prediction in checks)
 		{
 			prediction.ChangesCheckFrom = long.MaxValue;
+			prediction.LostEffectAfter = null;
 		}
 
 		ReleaseUnreachable();
@@ -2197,11 +2268,12 @@ public sealed class ReplicationClient
 	// Rolls the timeline back to the earliest tick it has to change after, takes in at the tick each came after the
 	// effects and runs that came from outside and that an entity lacks, runs the ticks to the packet's and makes each
 	// entity the packet checked what the server says there, then runs the ticks since again. What the entities show
-	// changes only by the net change.
+	// changes only by the net change. All of it happens even if a handler throws, and the first exception comes out.
 	private void Correct(long from, long tick, long newest, List<Prediction> checks)
 	{
 		PredictionTimeline timeline = Timeline;
 		ExceptionDispatchInfo? failure = null;
+		bool completes = false;
 
 		// A frame submitted for a tick not simulated yet, as in a step the clock waited through, isn't in the history.
 		List<WaitingFrame> waiting = WaitingFrame.Of(timeline.Members.Select(x => x.Entity));
@@ -2213,7 +2285,22 @@ public sealed class ReplicationClient
 
 		try
 		{
-			timeline.Rollback(from);
+			failure = timeline.Rollback(from);
+
+			// The rollback brought back the sources the tick had, which can have left, come or changed since. Copied,
+			// since a handler can let go of an entity.
+			foreach (Prediction prediction in timeline.Members.ToArray())
+			{
+				ExceptionDispatchInfo? following = FollowOwners(prediction.Entity);
+				failure ??= following;
+
+				foreach (ActiveEffect active in prediction.Entity.EffectsManager.ActiveEffects.ToArray())
+				{
+					ExceptionDispatchInfo? reading = active.ReadOthersAgain();
+					failure ??= reading;
+				}
+			}
+
 			_spawnKeys.ForgetAfter(from);
 			long at = from;
 
@@ -2267,7 +2354,8 @@ public sealed class ReplicationClient
 				if (arrival.After > at)
 				{
 					SettleTriggers(members, at);
-					timeline.Replay(arrival.After);
+					ExceptionDispatchInfo? replaying = timeline.Replay(arrival.After);
+					failure ??= replaying;
 					at = arrival.After;
 				}
 
@@ -2280,10 +2368,12 @@ public sealed class ReplicationClient
 
 				if (arrival.Kind is ArrivalKind.Unblock or ArrivalKind.Block)
 				{
-					SettleTags(
-						prediction.Entity.Abilities.BlockedAbilityTags,
-						prediction.BlockedChanges[(int)arrival.Key].Values,
-						adding: arrival.Kind == ArrivalKind.Block);
+					Attempt(
+						() => SettleTags(
+							prediction.Entity.Abilities.BlockedAbilityTags,
+							prediction.BlockedChanges[(int)arrival.Key].Values,
+							adding: arrival.Kind == ArrivalKind.Block),
+						ref failure);
 					continue;
 				}
 
@@ -2291,7 +2381,7 @@ public sealed class ReplicationClient
 				{
 					prediction.TakenRuns.Remove(arrival.Key);
 
-					if (TakeIn(prediction.Entity, prediction.Runs[arrival.Key]) is AbilityInstance run)
+					if (TakeIn(prediction.Entity, prediction.Runs[arrival.Key], ref failure) is AbilityInstance run)
 					{
 						prediction.TakenRuns[arrival.Key] = run;
 					}
@@ -2301,8 +2391,12 @@ public sealed class ReplicationClient
 
 				prediction.Taken.Remove(arrival.Key);
 
-				if (TakeIn(prediction.Entity, prediction.Effects[arrival.Key], arrival.After, fromOutside: true)
-					is ActiveEffect taken)
+				if (TakeIn(
+					prediction.Entity,
+					prediction.Effects[arrival.Key],
+					arrival.After,
+					fromOutside: true,
+					ref failure) is ActiveEffect taken)
 				{
 					prediction.Taken[arrival.Key] = taken;
 				}
@@ -2312,7 +2406,8 @@ public sealed class ReplicationClient
 
 			if (tick > at)
 			{
-				timeline.Replay(tick);
+				ExceptionDispatchInfo? replaying = timeline.Replay(tick);
+				failure ??= replaying;
 			}
 
 			foreach (Prediction prediction in checks)
@@ -2320,13 +2415,14 @@ public sealed class ReplicationClient
 				if (prediction.State == PredictionState.InWorld
 					&& _byEntity.TryGetValue(prediction.Entity, out Mirror? mirror))
 				{
-					Settle(mirror, tick);
+					Settle(mirror, tick, ref failure);
 				}
 			}
 
 			if (newest > tick)
 			{
-				timeline.Replay(newest);
+				ExceptionDispatchInfo? replaying = timeline.Replay(newest);
+				failure ??= replaying;
 			}
 			else
 			{
@@ -2334,10 +2430,11 @@ public sealed class ReplicationClient
 			}
 
 			timeline.ForgetUnmade(from);
+			completes = true;
 		}
 		catch (Exception exception)
 		{
-			failure = ExceptionDispatchInfo.Capture(exception);
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 		finally
 		{
@@ -2357,7 +2454,11 @@ public sealed class ReplicationClient
 		}
 
 		// One that failed part way put nothing right to count or announce.
-		failure?.Throw();
+		if (!completes)
+		{
+			failure?.Throw();
+		}
+
 		Corrections++;
 		LastCorrectionTicks = (int)(newest - from);
 
@@ -2366,12 +2467,14 @@ public sealed class ReplicationClient
 			prediction.ConfirmedTick = tick;
 		}
 
-		Replayed?.Invoke(from);
+		Attempt(() => Replayed?.Invoke(from), ref failure);
 
 		foreach (IForgeEntity entity in timeline.Live.ToArray())
 		{
-			Corrected?.Invoke(entity);
+			Attempt(() => Corrected?.Invoke(entity), ref failure);
 		}
+
+		failure?.Throw();
 	}
 
 	// An entity a correction runs ticks of again: what it shows changes only by the net change, and it shows nothing as
@@ -2404,10 +2507,21 @@ public sealed class ReplicationClient
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Prediction prediction in shelved)
 		{
-			_timeline.Shelve(prediction);
+			try
+			{
+				_timeline.Shelve(prediction);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	// Lets go for good of what no correction can reach anymore: a spawn this client made that the server didn't, once
@@ -2431,11 +2545,13 @@ public sealed class ReplicationClient
 			}
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		if (unreachable is not null)
 		{
 			foreach (Prediction prediction in unreachable)
 			{
-				Release(prediction);
+				Release(prediction, ref failure);
 			}
 		}
 
@@ -2446,6 +2562,8 @@ public sealed class ReplicationClient
 		{
 			prediction.Entity.Shots?.ForgetConfirmedBefore(oldest);
 		}
+
+		failure?.Throw();
 	}
 
 	// Forgets the keys of despawned spawns made before the tick. Apart from the method that calls it, so the lambda's
@@ -2468,49 +2586,76 @@ public sealed class ReplicationClient
 	}
 
 	// Hands an entity the timeline lets go of to the host to take away.
-	private void Release(Prediction prediction)
+	private void Release(Prediction prediction, ref ExceptionDispatchInfo? failure)
 	{
 		_timeline!.Remove(prediction);
-		Despawned?.Invoke(prediction.Entity);
-		Host?.Despawn(prediction.Entity);
+		HandOver(prediction.Entity, ref failure);
+	}
+
+	// The host takes the entity away even if a listener throws, since nothing here names it anymore.
+	private void HandOver(IForgeEntity entity, ref ExceptionDispatchInfo? failure)
+	{
+		Attempt(() => Despawned?.Invoke(entity), ref failure);
+		Attempt(() => Host?.Despawn(entity), ref failure);
 	}
 
 	// An effect the server says is on the entity, taken in here after a tick, as the server had it then.
-	private ActiveEffect? TakeIn(IForgeEntity entity, ServerEffect server, long after, bool fromOutside)
+	private ActiveEffect? TakeIn(
+		IForgeEntity entity,
+		ServerEffect server,
+		long after,
+		bool fromOutside,
+		ref ExceptionDispatchInfo? failure)
 	{
 		var effect = new Effect(server.Data, Ownership(server.OwnerId, server.SourceId), server.Level);
 		effect.RestoreSnapshot(server.Level, server.SetByCallers);
-		ActiveEffect? taken = entity.EffectsManager.ApplyServerEffect(effect, server.Context, fromOutside);
+		Attempt(() => entity.EffectsManager.ApplyServerEffect(effect, server.Context, fromOutside), ref failure);
 
-		taken?.TakeServerState(
+		// Found rather than returned, since one a handler threw for as it landed is on the entity all the same.
+		ActiveEffect? taken = entity.EffectsManager.ActiveEffects.FirstOrDefault(x => x.Effect == effect);
+
+		ExceptionDispatchInfo? settling = taken?.TakeServerState(
 			server.Level,
 			server.SetByCallers,
 			server.StackCount,
 			server.IsInhibited,
 			server.IsTimed ? Math.Max(server.EndTick - after, 0) * _session.Clock.FixedDeltaTime : null,
 			taken.ExecutionCount);
+		failure ??= settling;
 
 		return taken;
 	}
 
 	// A run the server started from outside the entity's ticks, started here as the server did.
-	private AbilityInstance? TakeIn(IForgeEntity entity, Prediction.ServerRun server)
+	private AbilityInstance? TakeIn(
+		IForgeEntity entity,
+		Prediction.ServerRun server,
+		ref ExceptionDispatchInfo? failure)
 	{
-		if (!entity.Abilities.TryGetAbility(
-			server.Data,
-			out AbilityHandle? handle,
-			_resolve(new NetworkEntityId(server.SourceId))))
+		EffectOwnership grantedBy = Ownership(0, server.SourceId);
+		Ability? ability = entity.Abilities.FindGrant(server.Data, grantedBy);
+
+		// One whose source has no id here, as one that isn't networked or a spawn the server has yet to confirm.
+		if (ability is null && grantedBy.Source is null)
 		{
-			return null;
+			ability = entity.Abilities.GrantOrder
+				.Find(x => x.Ability!.AbilityData == server.Data
+					&& x.Ability.SourceEntity is not null
+					&& !x.Ability.Ownership.SourceId.IsValid)?.Ability;
 		}
 
-		return handle.Ability?.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude);
+		AbilityInstance? run = null;
+		Attempt(
+			() => run = ability?.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude),
+			ref failure);
+		return run;
 	}
 
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its
 	// base values and ranges, and the effects that came from outside, the ones gone going, as the runs it took in that
-	// the server ended do.
-	private void Settle(Mirror mirror, long tick)
+	// the server ended do. A handler that throws doesn't keep the rest from being settled, and the first exception is
+	// kept.
+	private void Settle(Mirror mirror, long tick, ref ExceptionDispatchInfo? failure)
 	{
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
@@ -2521,7 +2666,7 @@ public sealed class ReplicationClient
 				body,
 				_session.BodyPrecision))
 		{
-			mover.RestoreState(BodyCodec.Dequantize(body, _session.BodyPrecision));
+			Attempt(() => mover.RestoreState(BodyCodec.Dequantize(body, _session.BodyPrecision)), ref failure);
 		}
 
 		for (int i = 0; i < mirror.Attributes.Length; i++)
@@ -2532,11 +2677,11 @@ public sealed class ReplicationClient
 				&& (attribute.BaseValue != server.BaseValue || attribute.Min != server.Min
 					|| attribute.Max != server.Max))
 			{
-				attribute.TakeServerValues(server.BaseValue, server.Min, server.Max);
+				Attempt(() => attribute.TakeServerValues(server.BaseValue, server.Min, server.Max), ref failure);
 			}
 		}
 
-		SettleOwnEffects(mirror, tick);
+		SettleOwnEffects(mirror, tick, ref failure);
 
 		foreach (KeyValuePair<uint, ActiveEffect> taken in prediction.Taken.ToArray())
 		{
@@ -2546,25 +2691,39 @@ public sealed class ReplicationClient
 
 				if (taken.Value.Handle.IsValid)
 				{
-					entity.EffectsManager.RemoveEffect(taken.Value.Handle, forceRemoval: true);
+					Attempt(
+						() => entity.EffectsManager.RemoveEffect(taken.Value.Handle, forceRemoval: true),
+						ref failure);
 				}
 
 				continue;
 			}
 
+			ExceptionDispatchInfo? following =
+				taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+			failure ??= following;
+
+			// Handing it over can end it here, as a requirement its new source meets, though the server still has it.
 			if (!taken.Value.Handle.IsValid)
 			{
+				prediction.Taken.Remove(taken.Key);
+
+				if (TakeIn(entity, server, tick, fromOutside: true, ref failure) is ActiveEffect again)
+				{
+					prediction.Taken[taken.Key] = again;
+				}
+
 				continue;
 			}
 
-			taken.Value.Effect.Ownership = Ownership(server.OwnerId, server.SourceId);
-			taken.Value.TakeServerState(
+			ExceptionDispatchInfo? settling = taken.Value.TakeServerState(
 				server.Level,
 				server.SetByCallers,
 				server.StackCount,
 				server.IsInhibited,
 				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
 				server.ExecutionCount);
+			failure ??= settling;
 		}
 
 		foreach (KeyValuePair<uint, AbilityInstance> taken in prediction.TakenRuns.ToArray())
@@ -2572,12 +2731,14 @@ public sealed class ReplicationClient
 			if (!prediction.Runs.ContainsKey(taken.Key))
 			{
 				prediction.TakenRuns.Remove(taken.Key);
-				taken.Value.Cancel();
+				Attempt(taken.Value.Cancel, ref failure);
 			}
 		}
 
-		SettleTags(entity.Tags, prediction.Tags);
-		SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
+		Attempt(() => SettleTags(entity.Tags, prediction.Tags), ref failure);
+		Attempt(
+			() => SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags),
+			ref failure);
 		prediction.SettleTriggers(tick);
 	}
 
@@ -2611,74 +2772,156 @@ public sealed class ReplicationClient
 	}
 
 	// The effects the entity's own ticks applied that this client hears of, matched in the order they were applied with
-	// the server's, and put as the server has them: one the server has and this client lacks is taken in, one this
-	// client predicted that the server never applied goes, and the rest take the server's state.
-	private void SettleOwnEffects(Mirror mirror, long tick)
+	// the server's by what they are and whose, and put as the server has them: one the server has and this client lacks
+	// is taken in, one this client predicted that the server never applied goes, and the rest take the server's state.
+	private void SettleOwnEffects(Mirror mirror, long tick, ref ExceptionDispatchInfo? failure)
 	{
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
 		var own = entity.EffectsManager.ActiveEffects
 			.Where(x => !x.IsFromOutside && PredictionScope.HeardByOwner(x))
 			.ToList();
-		var matched = new HashSet<ActiveEffect>();
+		ServerEffect[] there =
+			[.. prediction.Effects.OrderBy(x => x.Key).Select(x => x.Value).Where(x => !x.FromOutside)];
+		var matches = new ActiveEffect?[there.Length];
+		Match(IsFrom);
+		Match(CanBeFrom);
 
-		foreach (ServerEffect server in prediction.Effects.OrderBy(x => x.Key).Select(x => x.Value))
+		for (int i = 0; i < there.Length; i++)
 		{
-			if (server.FromOutside)
+			ServerEffect server = there[i];
+
+			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
 			{
+				ExceptionDispatchInfo? following =
+					handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+				failure ??= following;
+			}
+
+			// Taking one in can end another here that the server applied after it, and so can handing it over.
+			if (matches[i] is not { Handle.IsValid: true } match)
+			{
+				matches[i] = TakeIn(entity, server, tick, fromOutside: false, ref failure);
 				continue;
 			}
 
-			ActiveEffect? match = own.Find(x => !matched.Contains(x) && x.EffectData.Equals(server.Data));
-
-			if (match is null)
-			{
-				if (TakeIn(entity, server, tick, fromOutside: false) is ActiveEffect made)
-				{
-					matched.Add(made);
-				}
-
-				continue;
-			}
-
-			matched.Add(match);
-			match.Effect.Ownership = Ownership(server.OwnerId, server.SourceId);
-			match.TakeServerState(
+			ExceptionDispatchInfo? settling = match.TakeServerState(
 				server.Level,
 				server.SetByCallers,
 				server.StackCount,
 				server.IsInhibited,
 				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
 				server.ExecutionCount);
+			failure ??= settling;
 		}
 
 		foreach (ActiveEffect effect in own)
 		{
-			if (!matched.Contains(effect) && effect.Handle.IsValid)
+			if (!matches.Contains(effect) && effect.Handle.IsValid)
 			{
-				entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true);
+				Attempt(() => entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true), ref failure);
+			}
+		}
+
+		static bool IsFrom(ActiveEffect effect, ServerEffect server)
+		{
+			EffectOwnership ownership = effect.Effect.Ownership;
+			return ownership.OwnerId.Value == server.OwnerId && ownership.SourceId.Value == server.SourceId;
+		}
+
+		void Match(Func<ActiveEffect, ServerEffect, bool> isSame)
+		{
+			for (int i = 0; i < there.Length; i++)
+			{
+				ServerEffect server = there[i];
+
+				if (matches[i] is null
+					&& own.Find(x => x.EffectData.Equals(server.Data) && !matches.Contains(x) && isSame(x, server))
+						is ActiveEffect match)
+				{
+					matches[i] = match;
+				}
 			}
 		}
 	}
 
+	// Whether an effect here can be the server's though its owner or source has another id: a stack can hand it to
+	// another owner, and a spawn this client made has no id until the server confirms it.
+	private bool CanBeFrom(ActiveEffect effect, ServerEffect server)
+	{
+		EffectOwnership ownership = effect.Effect.Ownership;
+
+		return server.Data.StackingData?.OwnerOverridePolicy == StackOwnerOverridePolicy.Override
+			|| (CanBe(ownership.Owner, ownership.OwnerId, server.OwnerId)
+				&& CanBe(ownership.Source, ownership.SourceId, server.SourceId));
+
+		bool CanBe(IForgeEntity? entity, NetworkEntityId id, uint serverId)
+		{
+			return id.Value == serverId
+				|| (entity is not null && !id.IsValid && _resolve(new NetworkEntityId(serverId)) is null);
+		}
+	}
+
 	// After every packet: what's left of each effect follows the newest state, so it hears nothing to count down, and
-	// an effect's owner and source are whatever this client has of them now.
-	private void FollowEffects()
+	// the owner and source of an effect, and the source of an ability, are whatever this client has of them now.
+	// Each one follows even if one before it throws, and the first exception is handed back.
+	private ExceptionDispatchInfo? FollowEffects()
 	{
 		foreach (Mirror mirror in _mirrors.Values)
 		{
 			foreach (MirroredEffect effect in mirror.Effects.Values)
 			{
 				effect.Active.RemainingDuration = RemainingDuration(effect.State, _shownTick);
-
-				if (_effectOwnersStale)
-				{
-					effect.Active.Effect.Ownership = Ownership(effect.State);
-				}
 			}
 		}
 
+		if (!_effectOwnersStale)
+		{
+			return null;
+		}
+
 		_effectOwnersStale = false;
+		ExceptionDispatchInfo? failure = null;
+
+		// Copied, since a handler can bind or forget an entity, which the next packet follows.
+		foreach (Mirror mirror in _mirrors.Values.ToArray())
+		{
+			ActiveEffect[] taken = [.. mirror.Prediction?.Taken.Values.Where(x => x.Handle.IsValid) ?? []];
+			ExceptionDispatchInfo? following = FollowOwners(mirror.Entity);
+			failure ??= following;
+
+			// One that ends here as its source comes or goes is still the server's: the next packet takes it in again.
+			if (taken.Any(x => !x.Handle.IsValid))
+			{
+				mirror.Prediction!.LostEffectAfter ??= _timeline?.NewestTick;
+			}
+		}
+
+		return failure;
+	}
+
+	private ExceptionDispatchInfo? FollowOwners(IForgeEntity entity)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		// Copied, as the effects are, since a cooldown that follows its source can end effects and take grants away.
+		foreach (AbilityHandle handle in entity.Abilities.GrantOrder.ToArray())
+		{
+			if (handle.Ability is Ability ability)
+			{
+				ExceptionDispatchInfo? following = ability.ChangeOwnership(WithEntitiesHere(ability.Ownership));
+				failure ??= following;
+			}
+		}
+
+		foreach (ActiveEffect active in entity.EffectsManager.ActiveEffects.ToArray())
+		{
+			ExceptionDispatchInfo? following =
+				active.Effect.ChangeOwnership(WithEntitiesHere(active.Effect.Ownership));
+			failure ??= following;
+		}
+
+		return failure;
 	}
 
 	private Tag TagAt(ushort index)
@@ -2786,8 +3029,7 @@ public sealed class ReplicationClient
 
 		if (despawn)
 		{
-			Despawned?.Invoke(mirror.Entity);
-			Host?.Despawn(mirror.Entity);
+			HandOver(mirror.Entity, ref failure);
 		}
 
 		failure?.Throw();

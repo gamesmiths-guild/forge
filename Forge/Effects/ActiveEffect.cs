@@ -25,6 +25,9 @@ internal sealed class ActiveEffect
 
 	private readonly List<EntityAttributes> _attributeDependencies = [];
 
+	// Whose attributes the effect reads live, which its data and components say once.
+	private readonly HashSet<AttributeCaptureSource> _watchedSources;
+
 	private double _internalTime;
 
 	internal ActiveEffectHandle Handle { get; }
@@ -108,6 +111,7 @@ internal sealed class ActiveEffect
 		ComponentInstances = [];
 		ComponentHoldOrders = [];
 		_nonSnapshotSetByCallerTags = [];
+		_watchedSources = [];
 		StackCount = stackCount;
 		IsInhibited = isInhibited;
 		EffectEvaluatedData = new EffectEvaluatedData(effect, target, stackCount, level, duration, applicationContext);
@@ -141,6 +145,13 @@ internal sealed class ActiveEffect
 			target,
 			StackCount,
 			applicationContext: applicationContext);
+
+		_watchedSources = EffectEvaluatedData.CollectLiveCaptureSources();
+
+		foreach (IEffectComponent component in ComponentInstances)
+		{
+			_watchedSources.Add(component.WatchedAttributeSource);
+		}
 
 		_nonSnapshotSetByCallerTags = [];
 
@@ -296,13 +307,13 @@ internal sealed class ActiveEffect
 		if (stackingData.OwnerDenialPolicy.HasValue)
 		{
 			if (stackingData.OwnerDenialPolicy.Value == StackOwnerDenialPolicy.DenyIfDifferent &&
-				Effect.Ownership.Owner != effect.Ownership.Owner)
+				!Effect.Ownership.HasSameOwner(effect.Ownership))
 			{
 				return false;
 			}
 
 			if (stackingData.OwnerOverridePolicy == StackOwnerOverridePolicy.Override &&
-				Effect.Ownership.Owner != effect.Ownership.Owner)
+				!Effect.Ownership.HasSameOwner(effect.Ownership))
 			{
 				evaluatedEffect = effect;
 				hasChanges = true;
@@ -341,14 +352,32 @@ internal sealed class ActiveEffect
 			hasChanges = true;
 		}
 
-		if (hasChanges)
+		// The stack has landed by now, so a handler that throws doesn't keep the rest of it from following, and the
+		// first exception comes out.
+		ExceptionDispatchInfo? failure = null;
+		bool changesOwner = evaluatedEffect != Effect;
+
+		try
 		{
-			ReapplyEffect(evaluatedEffect, evaluatedLevel, true);
+			if (hasChanges)
+			{
+				ReapplyEffect(evaluatedEffect, evaluatedLevel, true);
+			}
+			else
+			{
+				// Nothing was re-applied, so there are no attribute changes for the update cues to report.
+				EffectEvaluatedData.Target.EffectsManager.TriggerCuesUpdate_InternalCall(this, changes: null);
+			}
 		}
-		else
+		catch (Exception exception)
 		{
-			// Nothing was re-applied, so there are no attribute changes for the update cues to report.
-			EffectEvaluatedData.Target.EffectsManager.TriggerCuesUpdate_InternalCall(this, changes: null);
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
+
+		if (changesOwner)
+		{
+			ExceptionDispatchInfo? notifying = NotifyOwnershipChanged();
+			failure ??= notifying;
 		}
 
 		if (stackingData.ApplicationRefreshPolicy == StackApplicationRefreshPolicy.RefreshOnSuccessfulApplication)
@@ -362,11 +391,20 @@ internal sealed class ActiveEffect
 			NextPeriodicTick = EffectEvaluatedData.Period;
 		}
 
-		if (stackingData.ExecuteOnSuccessfulApplication == true && !IsInhibited)
+		// A handler of the change can have ended the effect.
+		if (stackingData.ExecuteOnSuccessfulApplication == true && Handle.IsValid && !IsInhibited)
 		{
-			Execute();
+			try
+			{
+				Execute();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
+		failure?.Throw();
 		return true;
 	}
 
@@ -445,8 +483,9 @@ internal sealed class ActiveEffect
 	}
 
 	// Puts the effect as the server says it is, on the client predicting its target. A level, set by caller values or
-	// a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed applies.
-	internal void TakeServerState(
+	// a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed applies. It
+	// takes all of it even if a handler throws, and the first exception is handed back.
+	internal ExceptionDispatchInfo? TakeServerState(
 		int level,
 		KeyValuePair<Tag, float>[] setByCallers,
 		int stackCount,
@@ -454,16 +493,38 @@ internal sealed class ActiveEffect
 		double? remainingDuration,
 		int executionCount)
 	{
+		ExceptionDispatchInfo? failure = null;
 		bool reevaluate = StackCount != stackCount || Effect.Level != level || !SameDataTags(setByCallers);
 
 		if (reevaluate)
 		{
 			Effect.RestoreSnapshot(level, setByCallers);
 			StackCount = stackCount;
-			ReapplyEffect(Effect);
+
+			try
+			{
+				ReapplyEffect(Effect);
+			}
+			catch (Exception exception)
+			{
+				failure = ExceptionDispatchInfo.Capture(exception);
+			}
+
+			// A handler of the change can end it, and the server's effect is taken in again.
+			if (!Handle.IsValid)
+			{
+				return failure;
+			}
 		}
 
-		SetInhibit(isInhibited);
+		try
+		{
+			SetInhibit(isInhibited);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
 
 		if (remainingDuration is double remaining)
 		{
@@ -471,6 +532,62 @@ internal sealed class ActiveEffect
 		}
 
 		ExecutionCount = executionCount;
+		return failure;
+	}
+
+	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
+	// duration stays: this happens on a client, which has it from the server. The components hear of it even if a
+	// handler of the re-application throws, and the first exception is handed back.
+	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		try
+		{
+			RebindAttributes();
+
+			if (reevaluates)
+			{
+				ReapplyEffect(Effect);
+			}
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
+
+		ExceptionDispatchInfo? notifying = NotifyOwnershipChanged();
+		return failure ?? notifying;
+	}
+
+	// Reads the other entities its magnitudes follow again after a restore, which brought back what they were read as
+	// then, and not those entities. One this client doesn't have is as it was last read, which can be since. An
+	// exception from a handler of the change is handed back.
+	internal ExceptionDispatchInfo? ReadOthersAgain()
+	{
+		if (_watchedSources.All(
+			x => x.Resolve(EffectEvaluatedData.Target, Effect.Ownership) == EffectEvaluatedData.Target))
+		{
+			return null;
+		}
+
+		try
+		{
+			EffectEvaluatedData now = EffectEvaluatedData.Copy();
+			now.ReEvaluate(Effect, StackCount);
+
+			if (Math.Abs(now.Duration - EffectEvaluatedData.Duration) > Epsilon
+				|| ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
+			{
+				UpdateEffectEvaluation();
+			}
+
+			return null;
+		}
+		catch (Exception exception)
+		{
+			return ExceptionDispatchInfo.Capture(exception);
+		}
 	}
 
 	internal void DetachAttributeBindings()
@@ -498,6 +615,7 @@ internal sealed class ActiveEffect
 			StackCount,
 			IsInhibited,
 			EffectEvaluatedData.Copy(),
+			Effect.Ownership,
 			Effect.Level,
 			[.. Effect.DataTag],
 			components,
@@ -518,6 +636,7 @@ internal sealed class ActiveEffect
 		IsInhibited = snapshot.IsInhibited;
 		AppliedCues = snapshot.AppliedCues;
 		EffectEvaluatedData.RestoreSnapshot(snapshot.EffectEvaluatedData);
+		Effect.RestoreOwnership(snapshot.EffectOwnership);
 		Effect.RestoreSnapshot(snapshot.EffectLevel, snapshot.EffectDataTags);
 
 		ExceptionDispatchInfo? failure = null;
@@ -738,6 +857,7 @@ internal sealed class ActiveEffect
 			return;
 		}
 
+		EffectEvaluatedData.FollowLevel(Effect.Level);
 		UpdateEffectEvaluation();
 	}
 
@@ -792,14 +912,7 @@ internal sealed class ActiveEffect
 	{
 		UnregisterAttributeDependencies();
 
-		HashSet<AttributeCaptureSource> captureSources = EffectEvaluatedData.CollectLiveCaptureSources();
-
-		foreach (IEffectComponent component in ComponentInstances)
-		{
-			captureSources.Add(component.WatchedAttributeSource);
-		}
-
-		foreach (AttributeCaptureSource captureSource in captureSources)
+		foreach (AttributeCaptureSource captureSource in _watchedSources)
 		{
 			IForgeEntity? entity = captureSource.Resolve(EffectEvaluatedData.Target, Effect.Ownership);
 
@@ -825,6 +938,52 @@ internal sealed class ActiveEffect
 		_attributeDependencies.Clear();
 	}
 
+	private void RebindAttributes()
+	{
+		DetachAttributeBindings();
+		EffectEvaluatedData.RefreshAttributesToCapture();
+
+		foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
+		{
+			attribute.OnValueChanged += Attribute_OnValueChanged;
+		}
+
+		RegisterAttributeDependencies();
+	}
+
+	// A component that throws doesn't keep the others from hearing of it, since it isn't told again.
+	private ExceptionDispatchInfo? NotifyOwnershipChanged()
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (IEffectComponent component in ComponentInstances)
+		{
+			// One before it can end the effect, as a requirement the new source meets.
+			if (!Handle.IsValid)
+			{
+				break;
+			}
+
+			try
+			{
+				component.OnOwnershipChanged(
+					EffectEvaluatedData.Target,
+					new ActiveEffectEvaluatedData(
+						Handle,
+						EffectEvaluatedData,
+						RemainingDuration,
+						NextPeriodicTick,
+						ExecutionCount));
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		return failure;
+	}
+
 	private void ReapplyEffect(Effect effect, int? level = null, bool isStackingCall = false)
 	{
 		// Tallied across the unapply and the re-application, and closed before any hook runs, so the update cues report
@@ -842,15 +1001,7 @@ internal sealed class ActiveEffect
 		if (Effect != previousEffect)
 		{
 			previousEffect.DetachApplication(this);
-			DetachAttributeBindings();
-			EffectEvaluatedData.RefreshAttributesToCapture();
-
-			foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
-			{
-				attribute.OnValueChanged += Attribute_OnValueChanged;
-			}
-
-			RegisterAttributeDependencies();
+			RebindAttributes();
 			Effect.AttachApplication(this);
 		}
 

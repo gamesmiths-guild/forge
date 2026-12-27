@@ -391,8 +391,8 @@ public sealed class EntitySnapshot
 			writer.Write("Remaining ticks", scope.Ticks(effect.RemainingDuration));
 			writer.Write("Executions", effect.ExecutionCount);
 			writer.Write("Inhibited", effect.IsInhibited ? 1 : 0);
-			writer.WriteEntity("Owner", ownership.Owner);
-			writer.WriteEntity("Source", ownership.Source);
+			writer.Write("Owner", ownership.OwnerId.Value);
+			writer.Write("Source", ownership.SourceId.Value);
 
 			// One the client made from the server's word starts its periods where it was made.
 			if (!entry.Key.IsFromOutside)

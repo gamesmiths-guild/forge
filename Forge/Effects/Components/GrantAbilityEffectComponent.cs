@@ -130,11 +130,11 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 		{
 			GrantAbilityConfig config = _grantAbilityConfigs[i];
 
-			_grantedAbilities[i] = target.Abilities.GrantAbilityPermanently(
+			_grantedAbilities[i] = target.Abilities.GrantPermanently(
 				config.AbilityData,
 				config.ScalableLevel.GetValue(effectEvaluatedData.Level),
 				config.LevelOverridePolicy,
-				effectEvaluatedData.Effect.Ownership.Source);
+				effectEvaluatedData.Effect.Ownership);
 		}
 
 		_hasGrantedAbilities = true;
@@ -166,7 +166,7 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 				config.ScalableLevel.GetValue(activeEffectEvaluatedData.EffectEvaluatedData.Level),
 				config.LevelOverridePolicy,
 				grantSource,
-				activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership.Source);
+				activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership);
 		}
 
 		_hasGrantedAbilities = true;

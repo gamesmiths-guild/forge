@@ -2,6 +2,7 @@
 
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 
 namespace Gamesmiths.Forge.Statescript.Nodes.Action;
 
@@ -84,16 +85,16 @@ public class GrantAbilityPermanentlyNode(LevelComparison levelOverridePolicy = L
 		}
 
 		int level = AbilityNodeUtilities.ResolveLevelOrContext(graphContext, InputProperties[LevelInput].BoundName);
-		IForgeEntity? source = AbilityNodeUtilities.ResolveOptionalEntity(
+		EffectOwnership grantedBy = AbilityNodeUtilities.ResolveGrantSource(
 			graphContext,
 			InputProperties[SourceInput].BoundName);
 
 		ulong run = graphContext.RunStamp;
-		AbilityHandle handle = entity.Abilities.GrantAbilityPermanently(
+		AbilityHandle handle = entity.Abilities.GrantPermanently(
 			abilityData,
 			level,
 			_levelOverridePolicy,
-			source);
+			grantedBy);
 
 		// What hears of the grant can end the graph, and one started over from there has outputs of its own.
 		if (graphContext.RunStamp == run)

@@ -136,6 +136,192 @@ public class SpawnPredictionTests
 		rig.Mirror.Predicted.Should().Contain(bolt);
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_correction_goes_on_when_a_listener_throws_as_a_shot_goes_to_limbo_or_comes_back(bool entering)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+		rig.SlowServerPlayer();
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		bool throws = true;
+
+		if (entering)
+		{
+			rig.Mirror.EnteredLimbo += Fail;
+		}
+		else
+		{
+			rig.Mirror.LeftLimbo += Fail;
+		}
+
+		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the correction was made whole");
+		rig.Mirror.Predicted.Should().Contain(bolt);
+		rig.Idle(30);
+
+		bolt.NetworkId.Should().Be(rig.ServerBolts.Single().NetworkId);
+		rig.ClientBolts.Should().ContainSingle();
+
+		void Fail(IForgeEntity entity)
+		{
+			entity.Should().Be(bolt);
+
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("listener");
+			}
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_throws_first_in_a_tick_comes_out_though_it_is_a_listener()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.SlowServerPlayer();
+		rig.Press("fire");
+		bool hasReturned = false;
+		rig.Mirror.LeftLimbo += _ =>
+		{
+			hasReturned = true;
+			throw new InvalidOperationException("listener");
+		};
+		rig.ClientPlayer!.Mover.Moving = () =>
+		{
+			if (hasReturned)
+			{
+				hasReturned = false;
+				throw new InvalidOperationException("mover");
+			}
+		};
+
+		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+
+		hasReturned.Should().BeFalse("the player moved after its shot came back");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_a_skipped_tick_throws_comes_out_though_a_later_one_cannot_be_recorded()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player player = rig.ClientPlayer!;
+		long skipped = rig.Client.Clock.Tick + 1;
+		var thrown = new List<string>();
+		player.Mover.Moving = () => ThrowAt(skipped, "mover");
+		player.Mover.Capturing = () => ThrowAt(skipped + 1, "capture");
+		rig.Client.Clock.Set(skipped + 1);
+
+		rig.Invoking(x => x.Mirror.Predict(skipped + 1, rig.Client.Clock.FixedDeltaTime))
+			.Should().Throw<InvalidOperationException>().WithMessage("mover");
+
+		thrown.Should().Equal("mover", "capture");
+
+		void ThrowAt(long tick, string message)
+		{
+			if (EntitySimulation.TickOf(player) == tick)
+			{
+				thrown.Add(message);
+				throw new InvalidOperationException(message);
+			}
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false, 1)]
+	[InlineData(true, 2)]
+	public void A_tick_that_could_not_be_recorded_runs_again_only_after_a_correction(bool isCorrected, int runs)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player player = rig.ClientPlayer!;
+		WalkingMover pushed = rig.ServerPlayer.Mover;
+		Vector3 push = isCorrected ? Vector3.One : Vector3.Zero;
+		pushed.Moving = () => pushed.RestoreState(pushed.Body with { Position = pushed.Body.Position + push });
+
+		// The packet after the failed tick arrives before the next one.
+		rig.Idle(31);
+		long corrections = rig.Mirror.Corrections;
+		long unrecorded = rig.Client.Clock.Tick + 1;
+		int ran = 0;
+		player.Mover.Moving = () => ran += EntitySimulation.TickOf(player) == unrecorded ? 1 : 0;
+		player.Mover.Capturing = () =>
+		{
+			if (EntitySimulation.TickOf(player) == unrecorded)
+			{
+				player.Mover.Capturing = null;
+				throw new InvalidOperationException("capture");
+			}
+		};
+		rig.Invoking(x => x.Idle(10)).Should().Throw<InvalidOperationException>().WithMessage("capture");
+
+		rig.Idle(1);
+
+		ran.Should().Be(runs);
+		(rig.Mirror.Corrections > corrections).Should().Be(isCorrected);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_packet_held_until_it_is_shown_stays_when_the_ticks_up_to_it_cannot_be_recorded()
+	{
+		var rig = new Rig(NetworkConditions.Good) { ShowsBehind = 2 };
+		rig.JoinWithPlayer();
+		Player other = rig.AddServerPlayer();
+		rig.Idle(30);
+		rig.Despawned.Should().BeEmpty();
+		Player player = rig.ClientPlayer!;
+		player.Mover.Capturing = () =>
+		{
+			if (EntitySimulation.TickOf(player) > rig.Client.Clock.Tick)
+			{
+				player.Mover.Capturing = null;
+				throw new InvalidOperationException("capture");
+			}
+		};
+
+		rig.Server.Replication!.Unregister(other);
+		rig.Server.Clock.Set(rig.Server.Clock.Tick + 40);
+
+		// Only the first packet since arrives, before the server hears that it did.
+		rig.Idle(2);
+		rig.ServerLink.Conditions = NetworkConditions.Good with { LossRate = 1 };
+		rig.Invoking(x => x.Idle(20)).Should().Throw<InvalidOperationException>().WithMessage("capture");
+		rig.Idle(20);
+		rig.ServerLink.Conditions = NetworkConditions.Good;
+		rig.Idle(60);
+		rig.Despawned.Should().ContainSingle("the packet that said so was acknowledged");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void The_host_takes_a_shot_away_though_a_listener_throws(bool fired)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.ServerRefuses = !fired;
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		rig.Idle(30);
+		rig.Mirror.Despawned += _ => throw new InvalidOperationException("listener");
+
+		Action leave = fired ? rig.Mirror.Clear : () => rig.Idle(120);
+
+		leave.Should().Throw<InvalidOperationException>().WithMessage("listener");
+		rig.Despawned.Should().Contain(bolt);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_bolt_freed_on_its_owner_waits_in_limbo_for_the_server_s_despawn()
@@ -530,8 +716,13 @@ public class SpawnPredictionTests
 		public BodyState Body { get; private set; } =
 			new(Vector3.Zero, Quaternion.Identity, Vector3.Zero, Grounded: true);
 
+		public Action? Moving { get; set; }
+
+		public Action? Capturing { get; set; }
+
 		public void Move(double fixedDeltaTime)
 		{
+			Moving?.Invoke();
 			float speed = player.Input!.IsHeld("right") ? player.Attributes[SpeedAttribute].CurrentValue / 100f : 0f;
 			var velocity = new Vector3(speed, 0, 0);
 			Body = Body with { Position = Body.Position + (velocity * (float)fixedDeltaTime), Velocity = velocity };
@@ -539,6 +730,7 @@ public class SpawnPredictionTests
 
 		public BodyState CaptureState()
 		{
+			Capturing?.Invoke();
 			return Body;
 		}
 
@@ -814,6 +1006,14 @@ public class SpawnPredictionTests
 				.TryActivate(out _).Should().BeTrue();
 		}
 
+		// Registers a player of the server's own.
+		public Player AddServerPlayer()
+		{
+			var player = new Player(ServerAssets, ServerCues) { NetworkId = Server.Replication!.AllocateId() };
+			Server.Replication.Register(player, 0, PeerId.None);
+			return player;
+		}
+
 		// Slows the server's player from outside its ticks, as the world would.
 		public void SlowServerPlayer()
 		{
@@ -932,7 +1132,12 @@ public class SpawnPredictionTests
 			}
 
 			var player = new Player(Assets, ClientCues) { NetworkId = id, Random = new DeterministicRandom(id.Value) };
-			ClientPlayer = player;
+
+			if (owner == Client.LocalPeer)
+			{
+				ClientPlayer = player;
+			}
+
 			return player;
 		}
 

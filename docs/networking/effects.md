@@ -61,8 +61,8 @@ An effect travels as its index in the [asset registry](README.md#identity), so o
 
 Everyone's mirror has an attribute's current value as its base value, with no modifier, since that's all anyone needs to show it. The client that owns the entity [predicts](prediction.md) it instead of mirroring it: its effects are live, so `BaseValue`, `CurrentValue`, `Modifier` and `Overflow` read as they do on the server, and a health bar can show what a buff adds.
 
-- **Effects its own tick applies**, a cooldown or a dash's speed, it applies itself as it predicts the tick, executions included.
-- **Effects from elsewhere**, another entity's or an area's, it takes from the server, at the tick each landed after. Their duration, modifiers, tags, components and cues run on its entity; their executions don't, and what they do arrives as base values, which the owner is sent with the current ones.
+- **Effects its own tick applies**, a cooldown or a dash's speed, it applies itself as it predicts the tick, executions included. One it didn't apply and the server did comes with the correction, as those from elsewhere do.
+- **Effects from elsewhere**, another entity's or an area's, it takes from the server, at the tick each landed after. Their duration, modifiers, tags, components and cues run on its entity; their executions don't, and what they do arrives as base values, which the owner is sent with the current ones. Whether one lands is the server's word: no component or [application blocker](../effects/README.md#blocking-effect-application) here is asked again, so register a blocker on the server too.
 - **An effect it doesn't hear of** stays the server's, as on a mirror.
 
 ## Custom data
@@ -97,7 +97,13 @@ The data goes once, as the effect first reaches a client. It never changes on th
 
 ## Who did it
 
-An effect's owner and source are sent as their `NetworkId`s, and `Effect.Ownership` holds whatever mirrors the client has of them. A client that doesn't have the entity, because it isn't relevant to that client or isn't networked at all, sees `null`, and sees the entity as soon as it has it, such as when the source comes into range. A source that leaves goes back to `null`, so nothing holds on to an entity that's gone.
+An effect's owner and source are sent as their `NetworkId`s, and `Effect.Ownership` holds whatever mirrors the client has of them. A client that doesn't have the entity, because it isn't relevant to that client or isn't networked at all, sees `null`, and sees the entity as soon as it has it, such as when the source comes into range. A source that leaves goes back to `null`, so nothing holds on to an entity that's gone. The [prediction checksum](prediction.md#checking-a-tick) compares the ids, so a client without the entity still agrees with the server.
+
+An effect whose magnitudes or requirements read its owner or source goes on with the entity the client has: it follows that entity's attributes and tags as they change, and those of the one that comes back after it left. While the client doesn't have the entity, the effect keeps what it last read, also when it's evaluated again for a new level, stack or owner.
+
+The abilities an effect grants come from the same source, and so do their costs and cooldowns. Abilities granted by two entities the client doesn't have stay two abilities there, as on the server, and each run the server starts goes to the right one.
+
+A run's graph passes the source on the same way. What it applies, grants or looks up through the ability's source, or through an active effect's owner or source, keeps the id on a client without the entity. A behavior in code keeps it by giving its effects `context.Ownership`, not an ownership made from `context.Source`. A variable holds only the entity too, so read the source where it's used instead of storing it.
 
 ## Time
 

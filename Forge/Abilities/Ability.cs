@@ -108,9 +108,12 @@ internal sealed class Ability
 
 	internal AbilityData AbilityData { get; }
 
-	internal int Level { get; set; }
+	internal int Level { get; private set; }
 
-	internal IForgeEntity? SourceEntity { get; }
+	// The ability's owner, and what granted it, which its costs and cooldowns come from too.
+	internal EffectOwnership Ownership { get; private set; }
+
+	internal IForgeEntity? SourceEntity => Ownership.Source;
 
 	internal AbilityHandle Handle { get; }
 
@@ -160,17 +163,17 @@ internal sealed class Ability
 	/// <param name="owner">The entity that owns this ability.</param>
 	/// <param name="abilityData">The data defining this ability.</param>
 	/// <param name="level">The level of the ability.</param>
-	/// <param name="sourceEntity">The entity that granted us this ability.</param>
+	/// <param name="grantedBy">The ownership whose source granted us this ability.</param>
 	internal Ability(
 		IForgeEntity owner,
 		AbilityData abilityData,
 		int level,
-		IForgeEntity? sourceEntity = null)
+		EffectOwnership grantedBy)
 	{
 		Owner = owner;
 		AbilityData = abilityData;
 		Level = level;
-		SourceEntity = sourceEntity;
+		Ownership = grantedBy with { Owner = owner, MissingOwner = NetworkEntityId.None };
 		IsInhibited = false;
 
 		if (abilityData.CooldownEffects is not null)
@@ -182,7 +185,7 @@ internal sealed class Ability
 			{
 				_cooldownEffects[i] = new Effect(
 					abilityData.CooldownEffects[i],
-					new EffectOwnership(owner, sourceEntity),
+					Ownership,
 					level);
 			}
 		}
@@ -191,7 +194,7 @@ internal sealed class Ability
 		{
 			_costEffect = new Effect(
 				abilityData.CostEffect.Value,
-				new EffectOwnership(owner, sourceEntity),
+				Ownership,
 				level);
 		}
 
@@ -218,6 +221,58 @@ internal sealed class Ability
 		}
 
 		Handle = new AbilityHandle(this);
+	}
+
+	// Goes on at another level, and so do its costs and cooldowns, each even if one before it throws: the first
+	// exception is handed back.
+	internal ExceptionDispatchInfo? SetLevel(int level)
+	{
+		if (level == Level)
+		{
+			return null;
+		}
+
+		Level = level;
+		ExceptionDispatchInfo? failure = null;
+		Effect[] cooldowns = _cooldownEffects ?? [];
+
+		foreach (Effect effect in _costEffect is null ? cooldowns : [.. cooldowns, _costEffect])
+		{
+			try
+			{
+				// A handler of one before it can have taken the ability to yet another level.
+				effect.SetLevel(Level);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		return failure;
+	}
+
+	// Goes on with another entity as what granted it, and so do its costs and cooldowns, each even if one before it
+	// throws: the first exception is handed back.
+	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership)
+	{
+		Ownership = ownership;
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (Effect cooldown in _cooldownEffects ?? [])
+		{
+			ExceptionDispatchInfo? following = cooldown.ChangeOwnership(ownership);
+			failure ??= following;
+		}
+
+		ExceptionDispatchInfo? followingCost = _costEffect?.ChangeOwnership(ownership);
+		return failure ?? followingCost;
+	}
+
+	// Whether the ownership's source granted the ability, by the id every machine knows it by if it has one.
+	internal bool IsGrantedBy(EffectOwnership ownership)
+	{
+		return Ownership.HasSameSource(ownership);
 	}
 
 	internal bool TryActivateAbility(
@@ -411,6 +466,13 @@ internal sealed class Ability
 		}
 
 		Level = snapshot.Level;
+		_costEffect?.RestoreLevel(Level);
+
+		foreach (Effect cooldown in _cooldownEffects ?? [])
+		{
+			cooldown.RestoreLevel(Level);
+		}
+
 		IsInhibited = snapshot.IsInhibited;
 		_activeInstances.Clear();
 		_behaviors.Clear();
@@ -682,6 +744,8 @@ internal sealed class Ability
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			for (int i = 0; i < _behaviorBuffer.Count; i++)
@@ -696,6 +760,10 @@ internal sealed class Ability
 					{
 						binding.Behavior.OnFixedUpdate(deltaTime);
 					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 					finally
 					{
 						ExitUnpredicted(unpredicted);
@@ -707,6 +775,8 @@ internal sealed class Ability
 		{
 			_updating = false;
 		}
+
+		failure?.Throw();
 	}
 
 	// A behavior that throws does not keep the other instances from being presented, and the first exception is

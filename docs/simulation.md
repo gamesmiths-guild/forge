@@ -23,6 +23,8 @@ Each tick runs, in order:
 5. **Abilities advance their fixed rail.** Graphs react to the effects as they stand after this tick's expirations. See [Two update rails](statescript/nodes/state/README.md#two-update-rails).
 6. **Projectiles fly.** If the entity has `Shots`, each lightweight projectile it launched before this tick flies its stretch of path. See [Shots](networking/shots.md).
 
+Every stage runs for every entity even if something in one throws, such as an event listener or an ability, so the tick is over for all of them. The first exception comes out of the call after that.
+
 ### Entities that affect each other
 
 When one entity's tick can reach another, for example by applying an effect with a `ChanceToApplyEffectComponent` or by a graph reading the other's input, every entity must begin the tick before any of them advances. Otherwise the roll draws from the target's previous tick, and the graph sees the other entity's previous input frame. Pass them all in one call:

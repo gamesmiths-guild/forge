@@ -8,6 +8,7 @@ using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Tags;
 using Gamesmiths.Forge.Tests.Helpers;
 
@@ -172,6 +173,64 @@ public class SourceAttributeRequirementsComponentTests(TagsAndCuesFixture tagsAn
 		target.EffectsManager
 			.ApplyEffect(CreateEffect(new EffectOwnership(null, null)))
 			.Should().NotBeNull();
+	}
+
+	[Fact]
+	[Trait("Reactive", null)]
+	public void An_effect_another_one_ends_on_the_same_change_stays_gone()
+	{
+		var target = new VitalTestEntity(_tagsManager, _cuesManager);
+		var source = new VitalTestEntity(_tagsManager, _cuesManager);
+		ActiveEffectHandle? second = null;
+		source.Attributes[HealthAttribute].OnValueChanged += (_, _) => target.EffectsManager.RemoveEffect(second!);
+		second = target.EffectsManager.ApplyEffect(CreateSourceGatedEffect(
+			source,
+			ongoingRequirements: [new AttributeRequirement(HealthAttribute, MinValue: 50)]));
+
+		ChangeHealth(source, -60);
+
+		second!.IsValid.Should().BeFalse();
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Reactive", null)]
+	public void Requirements_follow_the_owner_a_stack_hands_the_effect_to()
+	{
+		var target = new VitalTestEntity(_tagsManager, _cuesManager);
+		var first = new VitalTestEntity(_tagsManager, _cuesManager);
+		var second = new VitalTestEntity(_tagsManager, _cuesManager);
+		var effectData = new EffectData(
+			"Handed over",
+			new DurationData(DurationType.Infinite),
+			stackingData: new StackingData(
+				new ScalableInt(3),
+				new ScalableInt(1),
+				StackPolicy.AggregateByTarget,
+				StackLevelPolicy.SegregateLevels,
+				StackMagnitudePolicy.DontStack,
+				StackOverflowPolicy.DenyApplication,
+				StackExpirationPolicy.ClearEntireStack,
+				StackOwnerDenialPolicy.AlwaysAllow,
+				StackOwnerOverridePolicy.Override,
+				StackOwnerOverrideStackCountPolicy.IncreaseStacks),
+			effectComponents:
+			[
+				new SourceAttributeRequirementsEffectComponent(
+					ongoingRequirements: [new AttributeRequirement(HealthAttribute, MinValue: 50)]),
+			]);
+		ActiveEffectHandle handle =
+			target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(first, first)))!;
+		ChangeHealth(second, -60);
+
+		target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(second, second)));
+		handle.IsInhibited.Should().BeTrue("the new owner is wounded");
+
+		ChangeHealth(second, 60);
+		handle.IsInhibited.Should().BeFalse();
+
+		ChangeHealth(first, -60);
+		handle.IsInhibited.Should().BeFalse("the first owner is no longer watched");
 	}
 
 	private static void ChangeHealth(VitalTestEntity entity, int amount)

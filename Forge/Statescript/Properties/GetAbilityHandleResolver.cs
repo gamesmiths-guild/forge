@@ -49,10 +49,9 @@ public class GetAbilityHandleResolver(
 			return null;
 		}
 
-		IForgeEntity? source = _sourceResolver?.Resolve(graphContext);
-
-		entity.Abilities.TryGetAbility(_abilityData, out AbilityHandle? handle, source, _exactSourceMatch);
-
-		return handle;
+		return entity.Abilities.FindGrant(
+			_abilityData,
+			EffectResolverUtilities.ResolveSource(graphContext, _sourceResolver),
+			_exactSourceMatch)?.Handle;
 	}
 }

@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Events;
 using Gamesmiths.Forge.Tags;
 
@@ -237,6 +238,8 @@ public sealed class EntityInput(InputActionSet actions)
 	// Raises the current frame's input events on the entity this input belongs to, skipping an empty tag.
 	internal void RaiseEvents(IForgeEntity entity)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Tag eventTag in Current.Events)
 		{
 			if (eventTag.GetSingleTagContainer() is not TagContainer eventTags)
@@ -244,13 +247,22 @@ public sealed class EntityInput(InputActionSet actions)
 				continue;
 			}
 
-			entity.Events.Raise(new EventData
+			try
 			{
-				EventTags = eventTags,
-				Source = entity,
-				Target = entity,
-			});
+				entity.Events.Raise(new EventData
+				{
+					EventTags = eventTags,
+					Source = entity,
+					Target = entity,
+				});
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	// Lets go of every action, for an entity torn down, so another entity reading this input sees nothing held.

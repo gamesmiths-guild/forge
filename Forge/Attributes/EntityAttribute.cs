@@ -110,6 +110,8 @@ public sealed class EntityAttribute
 
 	internal int PendingValueChange { get; private set; }
 
+	internal int ChannelCount => _channels.Length;
+
 	/// <summary>
 	/// Gets or sets the entity's attribute container this attribute is attached to, which tallies its changes per
 	/// operation; <see langword="null"/> while it belongs to no entity.

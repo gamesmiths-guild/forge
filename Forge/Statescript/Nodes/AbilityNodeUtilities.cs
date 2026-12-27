@@ -2,6 +2,7 @@
 
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Statescript.Properties;
 using Gamesmiths.Forge.Tags;
 
@@ -44,6 +45,24 @@ internal static class AbilityNodeUtilities
 		}
 
 		return null;
+	}
+
+	/// <summary>
+	/// Resolves the optional source input of a node that grants an ability.
+	/// </summary>
+	/// <param name="graphContext">The graph execution context.</param>
+	/// <param name="sourceInputName">The bound name of the source input property.</param>
+	/// <returns>An ownership with that source, even one this client doesn't have.</returns>
+	public static EffectOwnership ResolveGrantSource(GraphContext graphContext, StringKey sourceInputName)
+	{
+		return !graphContext.GraphVariables.TryGetObject(sourceInputName, typeof(IForgeEntity), out _)
+			&& graphContext.Processor is GraphProcessor processor
+			&& processor.Graph.VariableDefinitions.ObjectPropertiesByName.TryGetValue(
+				sourceInputName,
+				out ObjectPropertyDefinition definition)
+			&& definition.Resolver is IEntityResolver resolver
+				? EffectResolverUtilities.ResolveSource(graphContext, resolver)
+				: new EffectOwnership(null, ResolveOptionalEntity(graphContext, sourceInputName));
 	}
 
 	/// <summary>

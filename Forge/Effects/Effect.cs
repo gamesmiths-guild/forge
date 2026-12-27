@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects.Calculator;
@@ -18,6 +19,9 @@ public class Effect
 {
 	private TagContainer? _owningTags;
 	private bool _owningTagsResolved;
+
+	// What its magnitudes last read of its networked owner and source, for when a client no longer has the entity.
+	private Dictionary<LastReadKey, int[]>? _lastReads;
 
 	// The live applications of this effect, as an intrusive list threaded through the ActiveEffects themselves, in
 	// application order. They used to subscribe to the events below, but a multicast delegate copies its whole
@@ -52,7 +56,7 @@ public class Effect
 	/// <summary>
 	/// Gets information about the ownership and source of this effect.
 	/// </summary>
-	public EffectOwnership Ownership { get; internal set; }
+	public EffectOwnership Ownership { get; private set; }
 
 	/// <summary>
 	/// Gets the current level o this effect.
@@ -424,10 +428,99 @@ public class Effect
 		return tagsManager is null ? null : new TagContainer(tagsManager);
 	}
 
+	// Reads an attribute for a magnitude. A snapshot stays as it was first read, and an entity this client doesn't have
+	// as it was last read.
+	internal int ReadAttribute(
+		AttributeCaptureDefinition capture,
+		AttributeCalculationType calculationType,
+		int finalChannel,
+		IForgeEntity? target,
+		EffectEvaluatedData? effectEvaluatedData)
+	{
+		Dictionary<AttributeSnapshotKey, int>? snapshots =
+			capture.Snapshot ? effectEvaluatedData?.SnapshotAttributes : null;
+		var snapshotKey = new AttributeSnapshotKey(capture.Attribute, capture.Source, calculationType, finalChannel);
+
+		if (snapshots?.TryGetValue(snapshotKey, out int snapshot) == true)
+		{
+			return snapshot;
+		}
+
+		IForgeEntity? entity = capture.Source.Resolve(target, Ownership);
+
+		if (!capture.TryGetAttribute(entity, out EntityAttribute? attribute))
+		{
+			return LastRead(capture)?[calculationType.IndexInAll(finalChannel)] ?? 0;
+		}
+
+		int value = calculationType.ResolveValue(attribute, finalChannel);
+		snapshots?[snapshotKey] = value;
+
+		if (capture.Source != AttributeCaptureSource.Target && entity!.NetworkId.IsValid)
+		{
+			// All of the attribute, since what reads it next can want another calculation of it.
+			_lastReads ??= [];
+			var key = new LastReadKey(entity.NetworkId, capture.Attribute);
+			_lastReads[key] = AttributeCalculationTypeExtensions.ReadAll(attribute, _lastReads.GetValueOrDefault(key));
+		}
+
+		return value;
+	}
+
+	// Whether the attribute is one of an entity this client doesn't have, and was read while it did.
+	internal bool HasLastRead(AttributeCaptureDefinition capture)
+	{
+		return LastRead(capture) is not null;
+	}
+
+	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with. Each one
+	// follows even if one before it throws, and the first exception is handed back.
+	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership)
+	{
+		EffectOwnership previous = Ownership;
+		Ownership = ownership;
+
+		if (ownership.Owner == previous.Owner && ownership.Source == previous.Source
+			&& ownership.MissingOwner == previous.MissingOwner && ownership.MissingSource == previous.MissingSource)
+		{
+			return null;
+		}
+
+		// What a magnitude last read from an entity this client no longer has is closer than reading nothing.
+		bool reevaluates = (ownership.Owner != previous.Owner && !ownership.IsOwnerMissing)
+			|| (ownership.Source != previous.Source && !ownership.IsSourceMissing);
+		ExceptionDispatchInfo? failure = null;
+		int count = CopyApplications(out ActiveEffect[] applications);
+
+		for (int i = 0; i < count; i++)
+		{
+			if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
+			{
+				ExceptionDispatchInfo? following = applications[i].FollowOwnership(reevaluates);
+				failure ??= following;
+			}
+		}
+
+		ReleaseApplications(applications, count);
+		return failure;
+	}
+
+	// Puts back whose effect it was, before its applications take hold of that owner and source again.
+	internal void RestoreOwnership(EffectOwnership ownership)
+	{
+		Ownership = ownership;
+	}
+
+	// Puts the level back without raising OnLevelChanged.
+	internal void RestoreLevel(int level)
+	{
+		Level = level;
+	}
+
 	// Puts the level and set by caller values back without raising OnLevelChanged or OnSetByCallerFloatChanged.
 	internal void RestoreSnapshot(int level, KeyValuePair<Tag, float>[] dataTags)
 	{
-		Level = level;
+		RestoreLevel(level);
 		DataTag.Clear();
 
 		foreach (KeyValuePair<Tag, float> dataTag in dataTags)
@@ -512,10 +605,18 @@ public class Effect
 		return count;
 	}
 
+	private int[]? LastRead(AttributeCaptureDefinition capture)
+	{
+		return _lastReads?.GetValueOrDefault(
+			new LastReadKey(Ownership.MissingId(capture.Source), capture.Attribute));
+	}
+
 	private void ReleaseApplications(ActiveEffect[] applications, int count)
 	{
 		// Cleared so the buffer doesn't keep ended applications, and their targets, reachable.
 		Array.Clear(applications, 0, count);
 		_notifyDepth--;
 	}
+
+	private readonly record struct LastReadKey(NetworkEntityId Entity, StringKey Attribute);
 }
