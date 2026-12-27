@@ -89,7 +89,7 @@ public sealed class EffectEvaluatedData
 
 	internal EffectApplicationContext? ApplicationContext { get; }
 
-	internal Dictionary<AttributeSnapshotKey, float> SnapshotAttributes { get; private set; } = [];
+	internal Dictionary<AttributeSnapshotKey, int> SnapshotAttributes { get; private set; } = [];
 
 	internal Dictionary<Tag, float> SnapshotSetByCallers { get; private set; } = [];
 
@@ -210,7 +210,7 @@ public sealed class EffectEvaluatedData
 	internal EffectEvaluatedData Copy()
 	{
 		var copy = (EffectEvaluatedData)MemberwiseClone();
-		copy.SnapshotAttributes = new Dictionary<AttributeSnapshotKey, float>(SnapshotAttributes);
+		copy.SnapshotAttributes = new Dictionary<AttributeSnapshotKey, int>(SnapshotAttributes);
 		copy.SnapshotSetByCallers = new Dictionary<Tag, float>(SnapshotSetByCallers);
 		return copy;
 	}
@@ -228,7 +228,7 @@ public sealed class EffectEvaluatedData
 		AttributesToCapture = snapshot.AttributesToCapture;
 		CustomCueParameters = snapshot.CustomCueParameters;
 		ModifierCount = snapshot.ModifierCount;
-		SnapshotAttributes = new Dictionary<AttributeSnapshotKey, float>(snapshot.SnapshotAttributes);
+		SnapshotAttributes = new Dictionary<AttributeSnapshotKey, int>(snapshot.SnapshotAttributes);
 		SnapshotSetByCallers = new Dictionary<Tag, float>(snapshot.SnapshotSetByCallers);
 	}
 

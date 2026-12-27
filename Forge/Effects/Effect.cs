@@ -19,6 +19,9 @@ public class Effect
 	private TagContainer? _owningTags;
 	private bool _owningTagsResolved;
 
+	// What its magnitudes last read of its networked owner and source, for when a client no longer has the entity.
+	private Dictionary<LastReadKey, int>? _lastReads;
+
 	// The live applications of this effect, as an intrusive list threaded through the ActiveEffects themselves, in
 	// application order. They used to subscribe to the events below, but a multicast delegate copies its whole
 	// invocation list on every unsubscribe, which made a crowd of applications ending together quadratic in time
@@ -424,6 +427,57 @@ public class Effect
 		return tagsManager is null ? null : new TagContainer(tagsManager);
 	}
 
+	// Reads an attribute for a magnitude. A snapshot stays as it was first read, and an entity this client doesn't have
+	// as it was last read.
+	internal int ReadAttribute(
+		AttributeCaptureDefinition capture,
+		AttributeCalculationType calculationType,
+		int finalChannel,
+		IForgeEntity? target,
+		EffectEvaluatedData? effectEvaluatedData)
+	{
+		Dictionary<AttributeSnapshotKey, int>? snapshots =
+			capture.Snapshot ? effectEvaluatedData?.SnapshotAttributes : null;
+		var snapshotKey = new AttributeSnapshotKey(capture.Attribute, capture.Source, calculationType, finalChannel);
+
+		if (snapshots?.TryGetValue(snapshotKey, out int snapshot) == true)
+		{
+			return snapshot;
+		}
+
+		IForgeEntity? entity = capture.Source.Resolve(target, Ownership);
+
+		if (!capture.TryGetAttribute(entity, out EntityAttribute? attribute))
+		{
+			return _lastReads?.GetValueOrDefault(
+				new LastReadKey(
+					Ownership.MissingId(capture.Source),
+					capture.Attribute,
+					calculationType,
+					finalChannel)) ?? 0;
+		}
+
+		int value = calculationType.ResolveValue(attribute, finalChannel);
+		snapshots?[snapshotKey] = value;
+
+		if (capture.Source != AttributeCaptureSource.Target && entity!.NetworkId.IsValid)
+		{
+			_lastReads ??= [];
+			_lastReads[new LastReadKey(entity.NetworkId, capture.Attribute, calculationType, finalChannel)] = value;
+		}
+
+		return value;
+	}
+
+	// Whether the attribute is one of an entity this client doesn't have, and was read while it did.
+	internal bool HasLastRead(AttributeCaptureDefinition capture)
+	{
+		NetworkEntityId missing = Ownership.MissingId(capture.Source);
+
+		return missing.IsValid
+			&& _lastReads?.Keys.Any(x => x.Entity == missing && x.Attribute == capture.Attribute) == true;
+	}
+
 	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with.
 	internal void ChangeOwnership(EffectOwnership ownership)
 	{
@@ -556,4 +610,10 @@ public class Effect
 		Array.Clear(applications, 0, count);
 		_notifyDepth--;
 	}
+
+	private readonly record struct LastReadKey(
+		NetworkEntityId Entity,
+		StringKey Attribute,
+		AttributeCalculationType CalculationType,
+		int FinalChannel);
 }

@@ -2,6 +2,7 @@
 
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects.Components;
+using Gamesmiths.Forge.Effects.Magnitudes;
 
 namespace Gamesmiths.Forge.Effects;
 
@@ -26,6 +27,16 @@ public readonly record struct EffectOwnership(IForgeEntity? Owner, IForgeEntity?
 	internal bool IsOwnerMissing => Owner is null && MissingOwner.IsValid;
 
 	internal bool IsSourceMissing => Source is null && MissingSource.IsValid;
+
+	internal NetworkEntityId MissingId(AttributeCaptureSource source)
+	{
+		return source switch
+		{
+			AttributeCaptureSource.Source when Source is null => MissingSource,
+			AttributeCaptureSource.Owner when Owner is null => MissingOwner,
+			_ => default,
+		};
+	}
 
 	internal bool IsMissing(OwnershipEntity entity)
 	{

@@ -31,7 +31,8 @@ public abstract class CustomExecution : CustomCalculator
 			// will read from.
 			IForgeEntity? captureTarget = capturedAttribute.Source.Resolve(target, effect.Ownership);
 
-			if (captureTarget?.Attributes.ContainsAttribute(capturedAttribute.Attribute) != true)
+			if (captureTarget?.Attributes.ContainsAttribute(capturedAttribute.Attribute) != true
+				&& !effect.HasLastRead(capturedAttribute))
 			{
 				return true;
 			}

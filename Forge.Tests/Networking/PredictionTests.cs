@@ -6,6 +6,7 @@ using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Effects.Calculator;
 using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Magnitudes;
@@ -1647,6 +1648,40 @@ public class PredictionTests
 		}
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData("attribute")]
+	[InlineData("snapshot")]
+	[InlineData("calculator")]
+	[InlineData("execution")]
+	public void An_effect_evaluated_again_keeps_what_it_read_of_a_source_that_left(string reads)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		rig.Idle(8);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		EffectData cheer = Cheer(reads);
+		var here = new Effect(cheer, new EffectOwnership(mirrored, mirrored));
+		var there = new Effect(cheer, new EffectOwnership(source, source));
+		EchoOnBoth(rig, player, x => x.EffectsManager.ApplyEffect(here), x => x.EffectsManager.ApplyEffect(there));
+		player.Attributes[Morale].CurrentValue.Should().Be(90);
+		relevancy.Hidden = source;
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Assets.OnEcho = _ => here.LevelUp();
+		rig.ServerAssets.OnEcho = _ => there.LevelUp();
+		rig.Press("right");
+		rig.Idle(24);
+
+		rig.ServerPlayer.Attributes[Morale].CurrentValue.Should().Be(90);
+		player.Attributes[Morale].CurrentValue.Should().Be(90);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void An_effect_that_ends_as_it_goes_to_the_server_s_source_is_taken_in_again()
@@ -2530,6 +2565,46 @@ public class PredictionTests
 		rig.ServerAssets.OnEcho = there;
 		rig.Press("right");
 		rig.Idle(24);
+	}
+
+	// Adds its source's health to the target's morale, read one way or another.
+	private static EffectData Cheer(string reads)
+	{
+		var health = new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source, reads == "snapshot");
+		var one = new ScalableFloat(1);
+		var zero = new ScalableFloat(0);
+
+		if (reads == "execution")
+		{
+			return new EffectData(
+				"Cheer",
+				new DurationData(DurationType.Infinite),
+				snapshotLevel: false,
+				customExecutions: [new CheerExecution(health)]);
+		}
+
+		ModifierMagnitude magnitude = reads == "calculator"
+			? new ModifierMagnitude(
+				MagnitudeCalculationType.CustomCalculatorClass,
+				customCalculationBasedFloat: new CustomCalculationBasedFloat(
+					new CheerCalculator(health),
+					one,
+					zero,
+					zero))
+			: new ModifierMagnitude(
+				MagnitudeCalculationType.AttributeBased,
+				attributeBasedFloat: new AttributeBasedFloat(
+					health,
+					AttributeCalculationType.CurrentValue,
+					one,
+					zero,
+					zero));
+
+		return new EffectData(
+			"Cheer",
+			new DurationData(DurationType.Infinite),
+			[new Modifier(Morale, ModifierOperation.FlatBonus, magnitude)],
+			snapshotLevel: false);
 	}
 
 	private static void Apply(Rig rig, EffectData effect)
@@ -3424,6 +3499,50 @@ public class PredictionTests
 			{
 				Context.Ability?.InstanceHandle.End();
 			}
+		}
+	}
+
+	private sealed class CheerCalculator : CustomModifierMagnitudeCalculator
+	{
+		private readonly AttributeCaptureDefinition _health;
+
+		public CheerCalculator(AttributeCaptureDefinition health)
+		{
+			_health = health;
+			AttributesToCapture.Add(health);
+		}
+
+		public override float CalculateBaseMagnitude(
+			Effect effect,
+			IForgeEntity target,
+			EffectEvaluatedData? effectEvaluatedData)
+		{
+			return CaptureAttributeMagnitude(_health, effect, target, effectEvaluatedData);
+		}
+	}
+
+	private sealed class CheerExecution : CustomExecution
+	{
+		private readonly AttributeCaptureDefinition _health;
+
+		public CheerExecution(AttributeCaptureDefinition health)
+		{
+			_health = health;
+			AttributesToCapture.Add(health);
+		}
+
+		public override ModifierEvaluatedData[] EvaluateExecution(
+			Effect effect,
+			IForgeEntity target,
+			EffectEvaluatedData? effectEvaluatedData)
+		{
+			return
+			[
+				new ModifierEvaluatedData(
+					target.Attributes[Morale],
+					ModifierOperation.FlatBonus,
+					CaptureAttributeMagnitude(_health, effect, target, effectEvaluatedData)),
+			];
 		}
 	}
 
