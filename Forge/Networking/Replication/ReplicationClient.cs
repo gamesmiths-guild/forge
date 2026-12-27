@@ -931,14 +931,7 @@ public sealed class ReplicationClient
 			return null;
 		}
 
-		ulong ago = reader.ReadVarUInt();
-
-		if (ago > (ulong)tick + 1)
-		{
-			throw new MalformedPacketException($"A grant {ago - 1} ticks before tick {tick} is not a grant's tick.");
-		}
-
-		long granted = ago == 0 ? -1 : tick - (long)ago + 1;
+		long granted = reader.ReadBool() ? -1 : tick - reader.ReadVarInt();
 		return new GrantKey(granted, ReplicationCodec.ReadCount(reader, int.MaxValue));
 	}
 

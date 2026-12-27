@@ -546,6 +546,148 @@ public class PredictionTests
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void An_ability_is_the_server_s_when_only_one_clears_another_before_granting_it(bool serverClearsFirst)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player[] items = [new(rig.Assets, rig.ClientCues), new(rig.Assets, rig.ClientCues)];
+		Player[] serverItems = [new(rig.ServerAssets, rig.ServerCues), new(rig.ServerAssets, rig.ServerCues)];
+		rig.Idle(10);
+		player.Mover.Moving = () => Swap(player, rig.Assets, items, !serverClearsFirst);
+		rig.ServerPlayer.Mover.Moving = () => Swap(rig.ServerPlayer, rig.ServerAssets, serverItems, serverClearsFirst);
+
+		rig.Press("right");
+		AbilityHandle here = Find(player, rig.Assets.Strike)!;
+		rig.Idle(30);
+
+		here.IsValid.Should().BeTrue();
+		player.Abilities.TryGetAbility(rig.Assets.Strike, out _, items[1], exactSourceMatch: true).Should().BeTrue();
+
+		static void Swap(Player player, Assets assets, Player[] items, bool clearsFirst)
+		{
+			if (!player.Input!.WasPressed("right"))
+			{
+				return;
+			}
+
+			AbilityHandle first = Grant(player, assets, items[0]);
+
+			if (clearsFirst)
+			{
+				player.Abilities.ClearAbility(first);
+			}
+
+			Grant(player, assets, items[1]);
+
+			if (!clearsFirst)
+			{
+				player.Abilities.ClearAbility(first);
+			}
+		}
+
+		static AbilityHandle Grant(Player player, Assets assets, Player item)
+		{
+			return player.Abilities.GrantAbilityPermanently(assets.Strike, 1, LevelComparison.None, item);
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_ability_is_the_server_s_when_only_one_had_another_before(bool serverHadIt)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player[] items = [new(rig.Assets, rig.ClientCues), new(rig.Assets, rig.ClientCues)];
+		Player[] serverItems = [new(rig.ServerAssets, rig.ServerCues), new(rig.ServerAssets, rig.ServerCues)];
+		rig.Idle(10);
+		player.Mover.Moving = () => Grant(player, rig.Assets, items, !serverHadIt);
+		rig.ServerPlayer.Mover.Moving = () => Grant(rig.ServerPlayer, rig.ServerAssets, serverItems, serverHadIt);
+
+		rig.Press("right");
+		rig.Press("spark");
+		rig.Idle(30);
+
+		player.Abilities.TryGetAbility(rig.Assets.Strike, out _, items[1], exactSourceMatch: true).Should().BeTrue();
+
+		static void Grant(Player player, Assets assets, Player[] items, bool hadIt)
+		{
+			if (player.Input!.WasPressed("right") && hadIt)
+			{
+				player.Abilities.GrantAbilityPermanently(assets.Strike, 1, LevelComparison.None, items[0]);
+			}
+
+			if (player.Input.WasPressed("spark"))
+			{
+				player.Abilities.GrantAbilityPermanently(assets.Strike, 1, LevelComparison.None, items[0]);
+				player.Abilities.GrantAbilityPermanently(assets.Strike, 1, LevelComparison.None, items[1]);
+			}
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_granted_to_a_reused_player_before_it_joins_is_the_server_s()
+	{
+		var rig = new Rig(NetworkConditions.Good) { OwnerReusesPlayer = true };
+		rig.ServerAssets.SetUp = x => x.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Strike,
+			1,
+			LevelComparison.None,
+			new Player(new Assets(), rig.ServerCues));
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(30);
+		rig.Server.Replication!.Unregister(rig.ServerPlayer);
+		rig.Idle(30);
+		var item = new Player(rig.Assets, rig.ClientCues);
+		player.Abilities.ClearAllAbilities();
+		AbilityHandle here = player.Abilities.GrantAbilityPermanently(
+			rig.Assets.Strike,
+			1,
+			LevelComparison.None,
+			item);
+
+		rig.JoinWithPlayer().Should().Be(player);
+		rig.Idle(15);
+
+		here.IsValid.Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_tick_before_the_session_is_the_server_s()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var item = new Player(rig.Assets, rig.ClientCues);
+		var serverItem = new Player(rig.ServerAssets, rig.ServerCues);
+		AbilityHandle? here = null;
+		rig.Assets.SetUp = x => here = GrantInTick(x, rig.Assets, item);
+		rig.ServerAssets.SetUp = x => GrantInTick(x, rig.ServerAssets, serverItem);
+
+		rig.JoinWithPlayer();
+		rig.Idle(15);
+
+		here!.IsValid.Should().BeTrue();
+
+		static AbilityHandle GrantInTick(Player player, Assets assets, Player item)
+		{
+			AbilityHandle? granted = null;
+			player.Mover.Moving = () => granted = player.Abilities.GrantAbilityPermanently(
+				assets.Strike,
+				1,
+				LevelComparison.None,
+				item);
+			EntitySimulation.Tick(player, 100_000, 1.0 / TickRate);
+			player.Mover.Moving = null;
+			return granted!;
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void An_ability_has_the_source_the_server_names_later(bool isCorrected)
 	{
 		var rig = new Rig(NetworkConditions.Good);

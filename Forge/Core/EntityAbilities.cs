@@ -25,6 +25,9 @@ public class EntityAbilities(IForgeEntity owner)
 	// is what makes the walk non-re-entrant, which BufferGrantedAbilities enforces rather than leaves to trust.
 	private readonly List<AbilityHandle> _updateBuffer = [];
 
+	// What the current tick granted, or the setup, even if the entity had it already or it's gone since.
+	private readonly List<AbilityData> _grantedInTick = [];
+
 	// Behaviors whose instance ended while still showing something, waiting for the presentation pass to end it.
 	private readonly List<IAbilityBehavior> _retiredBehaviors = [];
 
@@ -706,6 +709,11 @@ public class EntityAbilities(IForgeEntity owner)
 		return true;
 	}
 
+	internal void ForgetGrantsInTick()
+	{
+		_grantedInTick.Clear();
+	}
+
 	internal void RetireBehavior(IAbilityBehavior behavior)
 	{
 		_retiredBehaviors.Add(behavior);
@@ -820,6 +828,8 @@ public class EntityAbilities(IForgeEntity owner)
 			return new AbilityHandle(null);
 		}
 
+		GrantKey? grantKey = NextGrantKey(abilityData);
+
 		if (FindGrant(abilityData, grantedBy) is Ability existingAbility)
 		{
 			bool wasInhibited = existingAbility.IsInhibited;
@@ -842,7 +852,7 @@ public class EntityAbilities(IForgeEntity owner)
 			return existingAbility.Handle;
 		}
 
-		return Add(abilityData, abilityLevel, new PermanentGrantSource(), grantedBy).Handle;
+		return Add(abilityData, abilityLevel, new PermanentGrantSource(), grantedBy, grantKey).Handle;
 	}
 
 	internal AbilityHandle GrantAbility(
@@ -856,6 +866,8 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			return new AbilityHandle(null);
 		}
+
+		GrantKey? grantKey = NextGrantKey(abilityData);
 
 		if (FindGrant(abilityData, grantedBy) is Ability existingAbility)
 		{
@@ -880,7 +892,7 @@ public class EntityAbilities(IForgeEntity owner)
 			return existingAbility.Handle;
 		}
 
-		return Add(abilityData, abilityLevel, grantSource, grantedBy).Handle;
+		return Add(abilityData, abilityLevel, grantSource, grantedBy, grantKey).Handle;
 	}
 
 	// Grants an ability the server says the entity has, on the client predicting the entity.
@@ -891,7 +903,7 @@ public class EntityAbilities(IForgeEntity owner)
 		bool isInhibited,
 		EffectOwnership grantedBy)
 	{
-		Add(abilityData, level, new ServerGrantSource(isInhibited), grantedBy, serverNumber);
+		Add(abilityData, level, new ServerGrantSource(isInhibited), grantedBy, grantKey: null, serverNumber);
 	}
 
 	// Makes an ability stand as it does on the server, on the client predicting the entity. A listener that throws as
@@ -1194,25 +1206,17 @@ public class EntityAbilities(IForgeEntity owner)
 
 	private GrantKey? NextGrantKey(AbilityData abilityData)
 	{
-		if (Owner.EffectsManager.FromOutside)
+		bool isFromOutside = Owner.EffectsManager.FromOutside;
+
+		// Until a session holds the entity, it's being set up, also when it's used again after an earlier one.
+		if (isFromOutside && (IsPredicted || OnStateChanged is not null))
 		{
 			return null;
 		}
 
-		long tick = Owner.EffectsManager.Tick;
-		int sequence = 0;
-
-		foreach (AbilityHandle handle in GrantOrder)
-		{
-			if (handle.Ability is { GrantKey: GrantKey other } ability
-				&& other.Tick == tick
-				&& ability.AbilityData == abilityData)
-			{
-				sequence = Math.Max(sequence, other.Sequence + 1);
-			}
-		}
-
-		return new GrantKey(tick, sequence);
+		int sequence = _grantedInTick.Count(x => x == abilityData);
+		_grantedInTick.Add(abilityData);
+		return new GrantKey(isFromOutside ? -1 : Owner.EffectsManager.Tick, sequence);
 	}
 
 	private Ability Add(
@@ -1220,13 +1224,14 @@ public class EntityAbilities(IForgeEntity owner)
 		int level,
 		IAbilityGrantSource grantSource,
 		EffectOwnership grantedBy,
+		GrantKey? grantKey,
 		uint serverNumber = 0)
 	{
 		var ability = new Ability(Owner, abilityData, level, grantedBy)
 		{
 			Number = ++_lastNumber,
 			ServerNumber = serverNumber,
-			GrantKey = NextGrantKey(abilityData),
+			GrantKey = grantKey,
 
 			// Set before announcing the grant, so the handle already reports its settled inhibition state and an
 			// inhibited grant never reads as a change to an ability nobody has been told about yet.

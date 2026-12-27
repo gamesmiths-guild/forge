@@ -1070,7 +1070,14 @@ public sealed class ReplicationServer
 
 		if (grantKey is GrantKey key)
 		{
-			_entry.WriteVarUInt(key.Tick < 0 ? 0 : (ulong)Math.Max(tick - key.Tick, 0) + 1);
+			_entry.WriteBool(key.Tick < 0);
+
+			// An entity can come from an earlier session, whose ticks were further along.
+			if (key.Tick >= 0)
+			{
+				_entry.WriteVarInt(tick - key.Tick);
+			}
+
 			_entry.WriteVarUInt((ulong)key.Sequence);
 		}
 	}

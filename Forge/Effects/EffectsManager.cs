@@ -338,6 +338,12 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			return;
 		}
 
+		// A game that updates the entity by itself has no ticks to forget them at.
+		if (!IsAdvancing)
+		{
+			Owner.Abilities.ForgetGrantsInTick();
+		}
+
 		_updating = true;
 		_changeDepth++;
 
@@ -644,11 +650,13 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	internal void BeginTick(long tick)
 	{
 		Tick = tick;
+		Owner.Abilities.ForgetGrantsInTick();
 	}
 
 	internal void EndAdvance()
 	{
 		AdvancedTick = Tick;
+		Owner.Abilities.ForgetGrantsInTick();
 
 		if (FirstTick < 0)
 		{
