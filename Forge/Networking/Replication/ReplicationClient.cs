@@ -48,6 +48,7 @@ public sealed class ReplicationClient
 		Effect = 1,
 		Run = 2,
 		Block = 3,
+		Wait = 4,
 	}
 
 	private readonly NetworkSession _session;
@@ -81,7 +82,6 @@ public sealed class ReplicationClient
 	private readonly List<PredictedCue> _predictedCues = [];
 	private readonly MirrorPresenter _presenter;
 	private PredictionTimeline? _timeline;
-	private PredictionScope? _predictionScope;
 	private long _shownTick = -1;
 	private uint _ackMask;
 	private bool _ackPending;
@@ -170,17 +170,42 @@ public sealed class ReplicationClient
 
 	/// <summary>
 	/// Gets or sets how many ticks the entities this client predicts keep to roll back to, read as the first one is
-	/// bound: a state packet older than that can't be checked. Zero keeps as many as the input may lead the server by,
-	/// <see cref="NetworkSession.MaxInputLead"/>.
+	/// bound: a state packet older than that can't be checked. Zero keeps the most there can be, as many as the input
+	/// may lead the server by, <see cref="NetworkSession.MaxInputLead"/>: the server says nothing of what came before.
 	/// </summary>
-	public int PredictionHistoryTicks { get; set; }
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when set to more ticks than that.</exception>
+	public int PredictionHistoryTicks
+	{
+		get;
+		set => field = value <= MaxHistoryTicks
+			? value
+			: throw new ArgumentOutOfRangeException(nameof(value), value, $"The most is {MaxHistoryTicks} ticks.");
+	}
 
 	/// <summary>
 	/// Gets or sets what an effect whose <see cref="EffectData.Visibility"/> is <see cref="EffectVisibility.Default"/>
 	/// is, as <see cref="ReplicationServer.DefaultEffectVisibility"/> is on the server: a predicted entity is checked
 	/// on the effects this client hears of.
 	/// </summary>
-	public EffectVisibility DefaultEffectVisibility { get; set; } = EffectVisibility.Public;
+	public EffectVisibility DefaultEffectVisibility
+	{
+		get;
+
+		set
+		{
+			field = value;
+
+			foreach (Mirror mirror in _mirrors.Values)
+			{
+				mirror.Entity.EffectsManager.DefaultVisibility = value;
+			}
+
+			foreach (Prediction prediction in _timeline?.Members ?? [])
+			{
+				prediction.Entity.EffectsManager.DefaultVisibility = value;
+			}
+		}
+	} = EffectVisibility.Public;
 
 	/// <summary>
 	/// Gets or sets a value indicating whether a cue whose <see cref="CueData.PredictOnOthers"/> is
@@ -241,6 +266,12 @@ public sealed class ReplicationClient
 		}
 	}
 
+	private PredictionScope PredictionScope => field ??= new PredictionScope(
+		x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
+		_session.Clock.TickRate);
+
+	private int MaxHistoryTicks => (int)Math.Ceiling(_session.Clock.TicksIn(NetworkSession.MaxInputLead));
+
 	// The entities this client predicts, made as the first one is bound or spawned.
 	private PredictionTimeline Timeline
 	{
@@ -248,9 +279,7 @@ public sealed class ReplicationClient
 		{
 			if (_timeline is null)
 			{
-				int capacity = PredictionHistoryTicks > 0
-					? PredictionHistoryTicks
-					: (int)Math.Ceiling(_session.Clock.TicksIn(NetworkSession.MaxInputLead));
+				int capacity = PredictionHistoryTicks > 0 ? PredictionHistoryTicks : MaxHistoryTicks;
 				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime);
 				_timeline.EnteredLimbo += x => EnteredLimbo?.Invoke(x);
 				_timeline.LeftLimbo += x => LeftLimbo?.Invoke(x);
@@ -713,7 +742,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < count; i++)
 		{
-			int index = ReplicationCodec.ReadCount(reader);
+			int index = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			int value = ReplicationCodec.ReadInt(reader);
 			bool range = reader.ReadBool();
 			int? min = null;
@@ -774,11 +803,31 @@ public sealed class ReplicationClient
 		return floor;
 	}
 
-	private static void MarkPredicted(IForgeEntity entity, bool predicted)
+	private static void SettleTriggers(List<Prediction> members, long tick)
 	{
-		entity.Abilities.IsPredicted = predicted;
-		entity.Abilities.TracksPrediction = predicted;
-		entity.EffectsManager.IsPredicted = predicted;
+		foreach (Prediction prediction in members)
+		{
+			prediction.SettleTriggers(tick);
+		}
+	}
+
+	// The tick to check one of the server's changes at, or null for one checked before, one another took the place of
+	// by the oldest tick to go back to, or one after a tick the entity wasn't in.
+	private static long? CheckedAt<T>(
+		Prediction prediction,
+		ServerChanges<T> changes,
+		int index,
+		long floor,
+		long tick)
+	{
+		long at = Math.Max(Math.Max(changes[index].After, prediction.JoinTick), floor);
+
+		return changes[index].After < prediction.ChangesCheckFrom
+			|| (index + 1 < changes.Count && changes[index + 1].After <= at)
+			|| at > tick
+			|| !prediction.WasIn(at)
+				? null
+				: at;
 	}
 
 	private static SpawnKey ReadSpawnKey(BitReader reader, long tick)
@@ -794,6 +843,15 @@ public sealed class ReplicationClient
 		uint ability = reader.ReadUInt32();
 		int node = ReplicationCodec.ReadCount(reader, int.MaxValue);
 		return new SpawnKey(spawner, tick - (long)ago, ability, node, ReplicationCodec.ReadCount(reader, int.MaxValue));
+	}
+
+	private void MarkPredicted(IForgeEntity entity, bool predicted)
+	{
+		entity.Abilities.IsPredicted = predicted;
+		entity.Abilities.OwnerScope = null;
+		entity.Abilities.TracksPrediction = predicted;
+		entity.EffectsManager.IsPredicted = predicted;
+		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 	}
 
 	private void ReadBody(BitReader reader, Mirror? mirror, RemoteBody? body, long tick, long previousTick)
@@ -982,7 +1040,7 @@ public sealed class ReplicationClient
 		}
 
 		ulong owner = reader.ReadVarUInt();
-		int attributeCount = ReplicationCodec.ReadCount(reader);
+		int attributeCount = ReplicationCodec.ReadCount(reader, int.MaxValue);
 
 		if (owner > int.MaxValue)
 		{
@@ -1125,9 +1183,33 @@ public sealed class ReplicationClient
 
 				if (mirror?.Prediction is Prediction blockedFor)
 				{
-					blockedFor.NoteBlocked(new Prediction.BlockedChange(after, tags));
+					blockedFor.NoteBlocked(new ServerChanges<Tag>.Change(after, tags));
 				}
 			}
+		}
+
+		if (reader.ReadBool())
+		{
+			int changes = ReplicationCodec.ReadCount(reader);
+
+			for (int i = 0; i < changes; i++)
+			{
+				long after = tick - reader.ReadVarInt();
+				int waiting = ReplicationCodec.ReadCount(reader);
+				var abilities = new HashSet<WaitingAbility>();
+
+				for (int j = 0; j < waiting; j++)
+				{
+					abilities.Add(new WaitingAbility(reader.ReadUInt32(), ReplicationCodec.ReadEntityId(reader)));
+				}
+
+				mirror?.Prediction?.NoteWaiting(new ServerChanges<WaitingAbility>.Change(after, abilities));
+			}
+		}
+
+		if (mirror?.Prediction is Prediction told)
+		{
+			told.StateTick = tick;
 		}
 
 		if (reader.ReadBool())
@@ -1165,7 +1247,6 @@ public sealed class ReplicationClient
 		if (mirror?.Prediction is Prediction prediction)
 		{
 			prediction.Checksum = checksum;
-			prediction.ChecksumTick = tick;
 			_toReconcile.Add(prediction);
 
 			// The server has one the timeline no longer makes: it comes back from the tick it was made in.
@@ -1555,7 +1636,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < count; i++)
 		{
-			int state = ReplicationCodec.ReadCount(reader);
+			int state = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			ulong activation = reader.ReadVarUInt();
 			_graphStates.Add(new RunningState(state, activation, ReplicationCodec.ReadCount(reader, int.MaxValue)));
 		}
@@ -1567,7 +1648,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < values; i++)
 		{
-			int index = ReplicationCodec.ReadCount(reader);
+			int index = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			_graphValues.Add(new KeyValuePair<int, Variant128>(index, ReplicationCodec.ReadVariant(reader)));
 		}
 
@@ -1575,7 +1656,7 @@ public sealed class ReplicationClient
 
 		for (int i = 0; i < arrays; i++)
 		{
-			int index = ReplicationCodec.ReadCount(reader);
+			int index = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			var elements = new Variant128[ReplicationCodec.ReadCount(reader)];
 
 			for (int j = 0; j < elements.Length; j++)
@@ -1600,7 +1681,7 @@ public sealed class ReplicationClient
 				throw new MalformedPacketException($"{sequence} is not an event sequence.");
 			}
 
-			int action = ReplicationCodec.ReadCount(reader);
+			int action = ReplicationCodec.ReadCount(reader, int.MaxValue);
 			_graphEvents.Add(new GraphAction((uint)sequence, action, reader.ReadVarUInt()));
 		}
 	}
@@ -1972,29 +2053,30 @@ public sealed class ReplicationClient
 				}
 			}
 
-			// Blocked tags the entity lacks or keeps against the server's word go right from the first tick a change
-			// heard of since the last check left them otherwise here, so the inputs since meet them as the server's
-			// ticks did.
-			List<Prediction.BlockedChange> changes = prediction.BlockedChanges;
-
-			while (changes.Count > 1 && changes[1].After <= floor)
-			{
-				changes.RemoveAt(0);
-			}
+			// Blocked tags the entity lacks or keeps against the server's word, and triggers that wait or not against
+			// it, go right from the first tick a change heard of since the last check left them otherwise here, so the
+			// inputs since meet them as the server's ticks did.
+			ServerChanges<Tag> changes = prediction.BlockedChanges;
+			changes.ForgetBefore(floor);
 
 			for (int i = 0; i < changes.Count; i++)
 			{
-				long at = Math.Max(Math.Max(changes[i].After, prediction.JoinTick), floor);
-
-				if (changes[i].After < prediction.BlockedCheckFrom
-					|| (i + 1 < changes.Count && changes[i + 1].After <= at)
-					|| at > tick
-					|| !prediction.WasIn(at))
+				if (CheckedAt(prediction, changes, i, floor, tick) is long at
+					&& !BlocksAsServer(prediction.History.SnapshotAt(at).BlockedAbilityTags, changes[i].Values))
 				{
-					continue;
+					from = Math.Min(from, at);
+					correct = true;
+					break;
 				}
+			}
 
-				if (!BlocksAsServer(prediction.History.SnapshotAt(at).BlockedAbilityTags, changes[i].Tags))
+			ServerChanges<WaitingAbility> waits = prediction.WaitingChanges;
+			waits.ForgetBefore(floor);
+
+			for (int i = 0; i < waits.Count; i++)
+			{
+				if (CheckedAt(prediction, waits, i, floor, tick) is long at
+					&& !Prediction.WaitsAsServer(prediction.History.SnapshotAt(at), waits[i].Values))
 				{
 					from = Math.Min(from, at);
 					correct = true;
@@ -2052,7 +2134,7 @@ public sealed class ReplicationClient
 		// Only now are the changes checked: a correction that threw leaves them for the next packet.
 		foreach (Prediction prediction in checks)
 		{
-			prediction.BlockedCheckFrom = long.MaxValue;
+			prediction.ChangesCheckFrom = long.MaxValue;
 		}
 
 		ReleaseUnreachable();
@@ -2109,20 +2191,7 @@ public sealed class ReplicationClient
 			return false;
 		}
 
-		_predictionScope ??= new PredictionScope(HeardByOwner, _session.Clock.TickRate);
-		return EntitySimulation.PredictionChecksum(snapshot, _predictionScope) == prediction.Checksum;
-	}
-
-	// Whether the server tells this client of an effect on the client's own entity, as ReplicationServer decides it.
-	private bool HeardByOwner(ActiveEffect activeEffect)
-	{
-		EffectData data = activeEffect.EffectData;
-		EffectVisibility visibility = data.Visibility == EffectVisibility.Default
-			? DefaultEffectVisibility
-			: data.Visibility;
-
-		return visibility != EffectVisibility.ServerOnly
-			&& _session.Registry.IndexOfAsset(AssetKind.Effect, data) >= 0;
+		return EntitySimulation.PredictionChecksum(snapshot, PredictionScope) == prediction.Checksum;
 	}
 
 	// Rolls the timeline back to the earliest tick it has to change after, takes in at the tick each came after the
@@ -2152,7 +2221,9 @@ public sealed class ReplicationClient
 			// every entity the rollback took back, checked by the packet or not: the base blocks the server had lifted
 			// by then first, so a run they'd refuse goes in, then the effects that came after a tick, then the runs,
 			// which they may have started, then the blocks the server had from then on, so a block an effect or run
-			// gives here isn't made a base tag too. An input replayed meets them all, at the next tick.
+			// gives here isn't made a base tag too. Last, once a tick's are all in, each trigger is told whether the
+			// server answered its tag, at each tick where that changed. An input replayed meets them all, at the next
+			// tick.
 			var members = timeline.Members.ToList();
 			var takeIn = members
 				.SelectMany((prediction, index) => prediction.Effects
@@ -2177,7 +2248,14 @@ public sealed class ReplicationClient
 							Math.Max(Math.Max(prediction.BlockedChanges[x].After, prediction.JoinTick), from),
 							kind,
 							index,
-							(uint)x)))))
+							(uint)x))))
+					.Concat(Enumerable.Range(0, prediction.WaitingChanges.Count)
+						.Where(x => prediction.WaitingChanges[x].After > from)
+						.Select(x => new Arrival(
+							Math.Max(prediction.WaitingChanges[x].After, prediction.JoinTick),
+							ArrivalKind.Wait,
+							index,
+							(uint)x))))
 				.OrderBy(x => x.After)
 				.ThenBy(x => x.Kind)
 				.ThenBy(x => x.Member)
@@ -2188,13 +2266,14 @@ public sealed class ReplicationClient
 			{
 				if (arrival.After > at)
 				{
+					SettleTriggers(members, at);
 					timeline.Replay(arrival.After);
 					at = arrival.After;
 				}
 
 				Prediction prediction = members[arrival.Member];
 
-				if (prediction.State != PredictionState.InWorld)
+				if (prediction.State != PredictionState.InWorld || arrival.Kind == ArrivalKind.Wait)
 				{
 					continue;
 				}
@@ -2203,7 +2282,7 @@ public sealed class ReplicationClient
 				{
 					SettleTags(
 						prediction.Entity.Abilities.BlockedAbilityTags,
-						prediction.BlockedChanges[(int)arrival.Key].Tags,
+						prediction.BlockedChanges[(int)arrival.Key].Values,
 						adding: arrival.Kind == ArrivalKind.Block);
 					continue;
 				}
@@ -2228,6 +2307,8 @@ public sealed class ReplicationClient
 					prediction.Taken[arrival.Key] = taken;
 				}
 			}
+
+			SettleTriggers(members, at);
 
 			if (tick > at)
 			{
@@ -2497,6 +2578,7 @@ public sealed class ReplicationClient
 
 		SettleTags(entity.Tags, prediction.Tags);
 		SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
+		prediction.SettleTriggers(tick);
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
@@ -2535,7 +2617,9 @@ public sealed class ReplicationClient
 	{
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
-		var own = entity.EffectsManager.ActiveEffects.Where(x => !x.IsFromOutside && HeardByOwner(x)).ToList();
+		var own = entity.EffectsManager.ActiveEffects
+			.Where(x => !x.IsFromOutside && PredictionScope.HeardByOwner(x))
+			.ToList();
 		var matched = new HashSet<ActiveEffect>();
 
 		foreach (ServerEffect server in prediction.Effects.OrderBy(x => x.Key).Select(x => x.Value))

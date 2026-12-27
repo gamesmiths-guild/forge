@@ -34,7 +34,7 @@ An effect ends on a mirror only when the server says so. One whose time ran out 
 | `Public` | Every client that has the entity. |
 | `OwnerOnly` | Only the client that [owns](replication.md#the-server) the entity. On an entity no client owns, nobody. |
 | `ServerOnly` | No client. |
-| `Default` | Whatever `ReplicationServer.DefaultEffectVisibility` says, `Public` unless the host changes it. It's read as each effect first goes active. |
+| `Default` | Whatever `ReplicationServer.DefaultEffectVisibility` says, `Public` unless the host changes it. It's read as each effect first goes active, or as its entity is registered if that comes later. |
 
 ```csharp
 var cooldown = new EffectData(

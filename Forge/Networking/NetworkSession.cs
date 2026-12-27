@@ -404,7 +404,8 @@ public sealed class NetworkSession
 	}
 
 	/// <summary>
-	/// Leaves the session: a client disconnects from the server, a server disconnects every client.
+	/// Leaves the session: a client disconnects from the server, a server disconnects every client and lets go of the
+	/// entities it replicates.
 	/// </summary>
 	public void Disconnect()
 	{

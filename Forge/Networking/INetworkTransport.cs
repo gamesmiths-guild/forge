@@ -42,7 +42,8 @@ public interface INetworkTransport
 	/// </param>
 	/// <param name="reliable">Whether to make sure it arrives, in order with other reliable packets on the channel.
 	/// </param>
-	/// <param name="payload">The bytes. The transport copies what it needs before returning.</param>
+	/// <param name="payload">The bytes, as many as there are: a packet over what the transport carries at once is its
+	/// own to split. The transport copies what it needs before returning.</param>
 	void Send(PeerId peer, byte channel, bool reliable, ReadOnlySpan<byte> payload);
 
 	/// <summary>

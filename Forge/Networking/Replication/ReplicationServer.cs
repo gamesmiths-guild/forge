@@ -75,6 +75,7 @@ public sealed class ReplicationServer
 	private readonly CueObserver _cueObserver;
 	private readonly GraphObserver _graphObserver;
 	private readonly ShotObserver _shotObserver;
+	private PredictionScope? _predictionScope;
 	private uint _nextId = 1;
 
 	/// <summary>
@@ -119,16 +120,24 @@ public sealed class ReplicationServer
 
 	/// <summary>
 	/// Gets or sets who hears about an effect whose data says <see cref="EffectVisibility.Default"/>. Read as an effect
-	/// first goes active.
+	/// first goes active, or as its entity is registered if that comes later.
 	/// </summary>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when set to <see cref="EffectVisibility.Default"/>, which
 	/// would say nothing.</exception>
 	public EffectVisibility DefaultEffectVisibility
 	{
 		get;
-		set => field = value != EffectVisibility.Default
-			? value
-			: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
+		set
+		{
+			field = value != EffectVisibility.Default
+				? value
+				: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
+
+			foreach (ReplicatedEntity entity in _entityList)
+			{
+				entity.Entity.EffectsManager.DefaultVisibility = value;
+			}
+		}
 	} = EffectVisibility.Public;
 
 	/// <summary>
@@ -195,7 +204,7 @@ public sealed class ReplicationServer
 	/// finds the one it made ahead of the server by.</param>
 	/// <returns>The entity's replication record.</returns>
 	/// <exception cref="ArgumentException">Thrown when the entity has no id, its id is taken, it's registered already,
-	/// or the registry has no such scene.</exception>
+	/// here or with another server, or the registry has no such scene.</exception>
 	public ReplicatedEntity Register(IForgeEntity entity, int sceneIndex, PeerId owner, SpawnKey? spawnKey = null)
 	{
 		if (!entity.NetworkId.IsValid)
@@ -203,7 +212,8 @@ public sealed class ReplicationServer
 			throw new ArgumentException("Give the entity its network id before registering it.", nameof(entity));
 		}
 
-		if (_entities.ContainsKey(entity.NetworkId) || _byEntity.ContainsKey(entity))
+		// An entity has room for one server: what watches it and what's settled for its session are kept on it.
+		if (_entities.ContainsKey(entity.NetworkId) || entity.Abilities.GraphObserver is not null)
 		{
 			throw new ArgumentException($"{entity.NetworkId} is already being replicated.", nameof(entity));
 		}
@@ -213,14 +223,26 @@ public sealed class ReplicationServer
 			throw new ArgumentException($"The registry has no scene {sceneIndex}.", nameof(sceneIndex));
 		}
 
+		BodyState? body = BodySource(entity);
+		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
+		_predictionScope ??= new PredictionScope(
+			x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
+			_session.Clock.TickRate);
+
+		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
+		bool predicted = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
+		entity.Abilities.OwnerScope = predicted ? _predictionScope : null;
+		entity.Abilities.TracksPrediction = predicted;
+
 		var replicated = new ReplicatedEntity(
 			entity,
 			sceneIndex,
 			owner,
 			_session.TagsManager,
 			_session.Clock,
-			BodySource(entity),
-			spawnKey);
+			body,
+			spawnKey,
+			_predictionScope);
 		_entities[entity.NetworkId] = replicated;
 		_byEntity[entity] = replicated;
 		_entityList.Add(replicated);
@@ -234,9 +256,6 @@ public sealed class ReplicationServer
 		{
 			shots.Observer = _shotObserver;
 		}
-
-		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
-		entity.Abilities.TracksPrediction = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
 
 		foreach (PersistentCue cue in EntitySimulation.PersistentCues(entity))
 		{
@@ -289,7 +308,7 @@ public sealed class ReplicationServer
 		replicated.Cues.Clear();
 		replicated.ClearEffects();
 		entity.Abilities.GraphObserver = null;
-		entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
+		replicated.StopNotingChanges();
 
 		if (entity.Shots is EntityShots shots)
 		{
@@ -386,7 +405,6 @@ public sealed class ReplicationServer
 			// A coded behavior or a state hook that can't be captured costs its entity this send's check alone.
 			try
 			{
-				entity.PredictionScope ??= new PredictionScope(entity.HeardByOwner, _session.Clock.TickRate);
 				entity.PredictionChecksum = EntitySimulation.PredictionChecksum(
 					EntitySimulation.CaptureSnapshot(entity.Entity),
 					entity.PredictionScope);
@@ -428,9 +446,7 @@ public sealed class ReplicationServer
 	internal ReplicatedEffect DescribeEffect(uint instance, ActiveEffect activeEffect)
 	{
 		EffectData data = activeEffect.EffectData;
-		EffectVisibility visibility = data.Visibility == EffectVisibility.Default
-			? DefaultEffectVisibility
-			: data.Visibility;
+		EffectVisibility visibility = activeEffect.Visibility;
 		int assetIndex = -1;
 
 		if (visibility != EffectVisibility.ServerOnly)
@@ -474,8 +490,7 @@ public sealed class ReplicationServer
 		return new ReplicatedGraph(instance, processor, context, assetIndex);
 	}
 
-	// The session is over: the entities live on, and their cues, graphs and effects are no longer anything to this
-	// server.
+	// The session is over: the entities live on, no longer anything to this server, and another may take them in.
 	internal void StopObserving()
 	{
 		foreach (ReplicatedEntity replicated in _entityList)
@@ -483,18 +498,19 @@ public sealed class ReplicationServer
 			IForgeEntity entity = replicated.Entity;
 			entity.CuesManager.RemoveObserver(_cueObserver);
 			entity.Abilities.GraphObserver = null;
-			entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
+			replicated.StopNotingChanges();
 
 			if (entity.Shots is EntityShots shots)
 			{
 				shots.Observer = null;
 			}
+
+			LagCompensation.Untrack(replicated);
 		}
 
-		foreach (ReplicatedEntity entity in _entityList)
-		{
-			LagCompensation.Untrack(entity);
-		}
+		_entities.Clear();
+		_byEntity.Clear();
+		_entityList.Clear();
 	}
 
 	internal void AddClient(NetworkPeer peer)
@@ -651,7 +667,7 @@ public sealed class ReplicationServer
 			}
 		}
 
-		if (view.IsOwner && entity.BlockedChanges.Count > 0 && entity.BlockedChanges[^1].Stamp > acked)
+		if (view.IsOwner && (entity.BlockedChanges.HasSince(acked) || entity.WaitingChanges.HasSince(acked)))
 		{
 			return true;
 		}
@@ -989,6 +1005,7 @@ public sealed class ReplicationServer
 		WriteAttributes(view);
 		WriteTags(entity, acked, seen);
 		WriteBlockedTags(view, tick);
+		WriteWaitingAbilities(view, tick);
 		WriteCues(view);
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
@@ -1136,38 +1153,66 @@ public sealed class ReplicationServer
 		}
 	}
 
-	// The owner gets every change since what it acknowledged, each the whole set, a few tags at most, with how many
-	// ticks before the packet's it came after.
+	// The owner gets every change since what it acknowledged, each the whole set, a few tags at most.
 	private void WriteBlockedTags(EntityView view, long tick)
 	{
-		List<ReplicatedEntity.BlockedChange> changes = view.Entity.BlockedChanges;
-		int first = changes.Count;
+		OwnerChanges<ushort> changes = view.Entity.BlockedChanges;
 
-		while (view.IsOwner && first > 0 && changes[first - 1].Stamp > view.Acked)
-		{
-			first--;
-		}
-
-		_entry.WriteBool(first < changes.Count);
-
-		if (first == changes.Count)
+		if (!WriteHasChanges(view, changes))
 		{
 			return;
 		}
 
-		_entry.WriteVarUInt((ulong)(changes.Count - first));
+		ReadOnlySpan<OwnerChanges<ushort>.Change> since = changes.Since(view.Acked);
+		_entry.WriteVarUInt((ulong)since.Length);
 
-		for (int i = first; i < changes.Count; i++)
+		foreach (OwnerChanges<ushort>.Change change in since)
 		{
-			// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
-			_entry.WriteVarInt(Math.Max(tick - changes[i].After, 0));
-			_entry.WriteVarUInt((ulong)changes[i].Tags.Length);
+			WriteChange(change, tick);
 
-			foreach (ushort index in changes[i].Tags)
+			foreach (ushort index in change.Values)
 			{
 				WriteTag(index);
 			}
 		}
+	}
+
+	private void WriteWaitingAbilities(EntityView view, long tick)
+	{
+		OwnerChanges<WaitingAbility> changes = view.Entity.WaitingChanges;
+
+		if (!WriteHasChanges(view, changes))
+		{
+			return;
+		}
+
+		ReadOnlySpan<OwnerChanges<WaitingAbility>.Change> since = changes.Since(view.Acked);
+		_entry.WriteVarUInt((ulong)since.Length);
+
+		foreach (OwnerChanges<WaitingAbility>.Change change in since)
+		{
+			WriteChange(change, tick);
+
+			foreach (WaitingAbility ability in change.Values)
+			{
+				_entry.WriteUInt32(ability.Ability);
+				_entry.WriteVarUInt(ability.SourceId);
+			}
+		}
+	}
+
+	private bool WriteHasChanges<T>(EntityView view, OwnerChanges<T> changes)
+	{
+		bool has = view.IsOwner && changes.HasSince(view.Acked);
+		_entry.WriteBool(has);
+		return has;
+	}
+
+	private void WriteChange<T>(OwnerChanges<T>.Change change, long tick)
+	{
+		// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
+		_entry.WriteVarInt(Math.Max(tick - change.After, 0));
+		_entry.WriteVarUInt((ulong)change.Values.Length);
 	}
 
 	// The owner of an entity it predicts shows the cues it predicts itself, so it gets only the others.

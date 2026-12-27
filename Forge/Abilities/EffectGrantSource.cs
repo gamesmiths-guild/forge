@@ -10,6 +10,9 @@ internal sealed class EffectGrantSource(
 {
 	public ActiveEffectHandle EffectHandle { get; init; } = effectHandle;
 
+	// Known once the effect is over too, which the handle isn't.
+	public ActiveEffect Effect { get; } = effectHandle.ActiveEffect!;
+
 	public bool IsInhibited => EffectHandle.IsInhibited;
 
 	public AbilityDeactivationPolicy RemovalPolicy { get; init; } = removalPolicy;
