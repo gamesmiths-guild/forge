@@ -1803,6 +1803,33 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_correction_goes_on_when_a_handler_throws_as_an_effect_reads_its_source_again()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(8);
+		int changes = 0;
+		player.EffectsManager.OnActiveEffectChanged += _ =>
+		{
+			// The first is the source's change itself, and the second the rollback to before it.
+			if (++changes == 2)
+			{
+				throw new InvalidOperationException("the handler fails");
+			}
+		};
+
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		Apply(rig, rig.ServerAssets.Slow);
+		rig.Invoking(x => x.Idle(12)).Should().Throw<InvalidOperationException>().WithMessage("the handler fails");
+
+		player.EffectsManager.GetActiveEffects().Select(x => x.Effect!.EffectData)
+			.Should().Equal(rig.Assets.Rally, rig.Assets.Slow);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_component_is_asked_what_it_watches_only_as_its_effect_is_applied()
 	{
 		var rig = new Rig(NetworkConditions.Good);

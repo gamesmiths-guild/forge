@@ -2241,7 +2241,8 @@ public sealed class ReplicationClient
 
 				foreach (ActiveEffect active in prediction.Entity.EffectsManager.ActiveEffects.ToArray())
 				{
-					active.ReadOthersAgain();
+					ExceptionDispatchInfo? reading = active.ReadOthersAgain();
+					failure ??= reading;
 				}
 			}
 

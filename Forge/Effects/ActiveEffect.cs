@@ -516,20 +516,30 @@ internal sealed class ActiveEffect
 	}
 
 	// Reads the other entities its magnitudes follow again after a restore, which brought back what they were read as
-	// then, and not those entities.
-	internal void ReadOthersAgain()
+	// then, and not those entities. An exception from a handler of the change is handed back.
+	internal ExceptionDispatchInfo? ReadOthersAgain()
 	{
 		if (_attributeDependencies.Count == 0)
 		{
-			return;
+			return null;
 		}
 
 		EffectEvaluatedData now = EffectEvaluatedData.Copy();
 		now.ReEvaluate(Effect, StackCount);
 
-		if (ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
+		if (!ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
+		{
+			return null;
+		}
+
+		try
 		{
 			ReapplyEffect(Effect);
+			return null;
+		}
+		catch (Exception exception)
+		{
+			return ExceptionDispatchInfo.Capture(exception);
 		}
 	}
 
