@@ -114,7 +114,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	public void Tick(long tick, double deltaTime)
 	{
 		Advance(tick, deltaTime);
-		Record(tick, again: false);
+		Record(tick, again: false)?.Throw();
 	}
 
 	// Advances the members through a tick no input was submitted for, each holding what it held, without presses or
@@ -142,8 +142,8 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	}
 
 	// Puts the members back as the tick left them, as one: the ones in it then are restored, coming back from limbo if
-	// they left since, and the others go to limbo.
-	public void Rollback(long tick)
+	// they left since, and the others go to limbo. The first exception a hook threw is handed back.
+	public ExceptionDispatchInfo? Rollback(long tick)
 	{
 		var detaching = Members.Where(x => x.State != PredictionState.Limbo).Select(x => x.Entity).ToList();
 		var restored = Members.Where(x => x.WasIn(tick)).ToList();
@@ -186,14 +186,16 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			EnteredLimbo?.Invoke(entity);
 		}
 
-		failure?.Throw();
+		return failure;
 	}
 
 	// Runs the ticks after the one the members are at again, up to the given one, each member with the input frame it
 	// first ran with, and records each tick anew. The tick they're at is recorded anew first, so what was put right
-	// there is what a later rollback to it brings back.
-	public void Replay(long toTick)
+	// there is what a later rollback to it brings back. A tick a handler throws in doesn't keep the ones after it from
+	// running, and the first exception is handed back.
+	public ExceptionDispatchInfo? Replay(long toTick)
 	{
+		ExceptionDispatchInfo? failure = null;
 		RecordAgain();
 
 		for (long tick = CurrentTick + 1; tick <= toTick; tick++)
@@ -209,9 +211,20 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			}
 #pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
 
-			Advance(tick, FixedDeltaTime);
-			Record(tick, again: true);
+			try
+			{
+				Advance(tick, FixedDeltaTime);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
+			ExceptionDispatchInfo? recording = Record(tick, again: true);
+			failure ??= recording;
 		}
+
+		return failure;
 	}
 
 	// Records the tick the members are at anew, as it leaves the ones in the world now.
@@ -332,8 +345,8 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 	// Records the tick the members just advanced through, as it left each, the ones made in it joining: the ones freed
 	// in it then go to limbo, keeping the tick, and its input, for a run of it again. Every snapshot is taken first, so
-	// a tick that can't be recorded changes nothing.
-	private void Record(long tick, bool again)
+	// a tick that can't be recorded changes nothing. The first exception a hook of one that goes threw is handed back.
+	private ExceptionDispatchInfo? Record(long tick, bool again)
 	{
 		Capture(inWorld: false);
 
@@ -395,7 +408,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			}
 		}
 
-		failure?.Throw();
+		return failure;
 	}
 
 	private bool IsInWorld(Prediction member)

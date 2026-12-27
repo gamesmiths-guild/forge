@@ -482,8 +482,9 @@ internal sealed class ActiveEffect
 	}
 
 	// Puts the effect as the server says it is, on the client predicting its target. A level, set by caller values or
-	// a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed applies.
-	internal void TakeServerState(
+	// a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed applies. It
+	// takes all of it even if a handler throws, and the first exception is handed back.
+	internal ExceptionDispatchInfo? TakeServerState(
 		int level,
 		KeyValuePair<Tag, float>[] setByCallers,
 		int stackCount,
@@ -491,16 +492,32 @@ internal sealed class ActiveEffect
 		double? remainingDuration,
 		int executionCount)
 	{
+		ExceptionDispatchInfo? failure = null;
 		bool reevaluate = StackCount != stackCount || Effect.Level != level || !SameDataTags(setByCallers);
 
 		if (reevaluate)
 		{
 			Effect.RestoreSnapshot(level, setByCallers);
 			StackCount = stackCount;
-			ReapplyEffect(Effect);
+
+			try
+			{
+				ReapplyEffect(Effect);
+			}
+			catch (Exception exception)
+			{
+				failure = ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
-		SetInhibit(isInhibited);
+		try
+		{
+			SetInhibit(isInhibited);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
 
 		if (remainingDuration is double remaining)
 		{
@@ -508,6 +525,7 @@ internal sealed class ActiveEffect
 		}
 
 		ExecutionCount = executionCount;
+		return failure;
 	}
 
 	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its

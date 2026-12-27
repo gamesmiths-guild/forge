@@ -1830,6 +1830,75 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_correction_puts_everything_right_when_a_handler_throws_as_an_effect_changes()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Mantle, source);
+		Lend(rig, rig.ServerAssets.Feud, source);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+		int announced = 0;
+		bool fails = true;
+		rig.Mirror.Corrected += _ => announced++;
+		player.EffectsManager.OnActiveEffectChanged += _ =>
+		{
+			if (fails)
+			{
+				fails = false;
+				throw new InvalidOperationException("the handler fails");
+			}
+		};
+
+		Lend(rig, rig.ServerAssets.Mantle, source);
+		Lend(rig, rig.ServerAssets.Feud, source);
+		Apply(rig, rig.ServerAssets.Slow);
+		long newest = 0;
+		Action correct = () =>
+		{
+			for (int i = 0; i < 12; i++)
+			{
+				newest = EntitySimulation.TickOf(player);
+				rig.Idle(1);
+			}
+		};
+
+		correct.Should().Throw<InvalidOperationException>().WithMessage("the handler fails");
+		player.EffectsManager.GetActiveEffects().Select(x => (x.Effect!.EffectData, x.StackCount))
+			.Should().Equal((rig.Assets.Mantle, 2), (rig.Assets.Feud, 2), (rig.Assets.Slow, 1));
+		EntitySimulation.TickOf(player).Should().Be(newest, "the ticks since ran again");
+		announced.Should().Be(1);
+		rig.Idle(24);
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "nothing was left to put right");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_from_outside_that_ends_as_it_goes_to_another_source_is_taken_in_again()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player one = rig.AddDummy();
+		Player other = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Mantle, one);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+		rig.Assets.Followed = _ =>
+		{
+			rig.Assets.Followed = null;
+			player.EffectsManager.RemoveEffect(player.EffectsManager.GetActiveEffects().Single());
+		};
+
+		Lend(rig, rig.ServerAssets.Mantle, other);
+		rig.Idle(24);
+
+		player.EffectsManager.GetActiveEffects().Should().ContainSingle().Which.StackCount.Should().Be(2);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_component_is_asked_what_it_watches_only_as_its_effect_is_applied()
 	{
 		var rig = new Rig(NetworkConditions.Good);
