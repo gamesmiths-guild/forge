@@ -23,7 +23,7 @@ public sealed class ReplicatedEntity
 	private readonly TagsManager _tagsManager;
 	private readonly HashSet<ushort> _currentTags = [];
 	private readonly List<ushort> _scratch = [];
-	private readonly List<WaitingAbility> _waiting = [];
+	private readonly List<AbilityState> _abilities = [];
 	private readonly Dictionary<ActiveEffect, ReplicatedEffect> _effectsByActive = [];
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
@@ -116,9 +116,9 @@ public sealed class ReplicatedEntity
 	// The tags that block the entity's abilities, which only the owner hears of: it predicts the abilities they block.
 	internal OwnerChanges<ushort> BlockedChanges { get; }
 
-	// The abilities whose trigger's tag is there and unanswered, of those the owner predicts: what answers a tag from
-	// outside its ticks, or keeps it from being answered, may be the server's alone to know.
-	internal OwnerChanges<WaitingAbility> WaitingChanges { get; }
+	// The abilities the registry lists, in the order they were granted: what grants one, takes it away or answers its
+	// trigger's tag may be the server's alone to know.
+	internal OwnerChanges<AbilityState> AbilityChanges { get; }
 
 	internal List<CueInstance> Cues { get; } = [];
 
@@ -215,14 +215,14 @@ public sealed class ReplicatedEntity
 		// An owner predicts no further ahead than input may lead, and so corrects nothing older.
 		long ticksKept = (long)Math.Ceiling(clock.TicksIn(NetworkSession.MaxInputLead));
 		BlockedChanges = new OwnerChanges<ushort>(ticksKept);
-		WaitingChanges = new OwnerChanges<WaitingAbility>(ticksKept);
+		AbilityChanges = new OwnerChanges<AbilityState>(ticksKept);
 
 		if (entity.Abilities.TracksPrediction)
 		{
 			entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
-			entity.Abilities.OnTriggerWaitChanged = () => NoteWaitingChange(ChangeTick());
+			entity.Abilities.OnStateChanged = () => NoteAbilityChange(ChangeTick());
 			NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
-			NoteWaitingChange(clock.Tick - 1);
+			NoteAbilityChange(clock.Tick - 1);
 		}
 	}
 
@@ -230,7 +230,7 @@ public sealed class ReplicatedEntity
 	internal void StopNotingChanges()
 	{
 		Entity.Abilities.BlockedAbilityTags.OnTagsChanged -= NoteBlockedChange;
-		Entity.Abilities.OnTriggerWaitChanged = null;
+		Entity.Abilities.OnStateChanged = null;
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.
@@ -264,11 +264,13 @@ public sealed class ReplicatedEntity
 
 		if (Entity.Abilities.TracksPrediction)
 		{
-			// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds
-			// come after its own tick, the first the server's ticks had it by.
+			// A restore puts the tags back without a word, and an ability's source can get its id later, so the send
+			// looks at both too, and has a change it finds come after its own tick, the first the server's ticks had
+			// it by.
 			NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
 			BlockedChanges.Stamp(tick);
-			WaitingChanges.Stamp(tick);
+			NoteAbilityChange(tick);
+			AbilityChanges.Stamp(tick);
 		}
 
 		foreach (CueInstance cue in Cues)
@@ -466,20 +468,22 @@ public sealed class ReplicatedEntity
 		BlockedChanges.Note(_scratch, after);
 	}
 
-	private void NoteWaitingChange(long after)
+	private void NoteAbilityChange(long after)
 	{
-		_waiting.Clear();
+		_abilities.Clear();
 
 		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
-			if (handle.Ability is { WaitsForTag: true } ability
-				&& Entity.Abilities.OwnerHas(ability))
+			Ability ability = handle.Ability!;
+			int asset = PredictionScope.IndexOf(ability);
+
+			if (asset >= 0)
 			{
-				_waiting.Add(WaitingAbility.Of(ability));
+				_abilities.Add(AbilityState.Of(ability, asset));
 			}
 		}
 
-		WaitingChanges.Note(_waiting, after);
+		AbilityChanges.Note(_abilities, after);
 	}
 
 	private void CaptureTags(long tick)

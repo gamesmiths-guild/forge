@@ -41,11 +41,9 @@ internal sealed class Ability
 	/// </summary>
 	/// <param name="Instance">The running instance.</param>
 	/// <param name="TagLink">Where the instance stood with the trigger's tag.</param>
-	/// <param name="RunsOnOwner">Whether the entity's owner had the run too.</param>
 	internal readonly record struct InstanceSnapshot(
 		AbilityInstance Instance,
-		AbilityInstance.TriggerTagLink TagLink,
-		bool RunsOnOwner);
+		AbilityInstance.TriggerTagLink TagLink);
 
 	/// <summary>
 	/// A running instance's behavior, with what it was started with and its captured run.
@@ -121,7 +119,11 @@ internal sealed class Ability
 
 	internal bool IsActive => _activeInstances.Count > 0;
 
-	internal bool RunsOnOwner => _activeInstances.Exists(x => x.RunsOnOwner);
+	// Tells the ability from every other the entity has had, on this machine.
+	internal uint Number { get; init; }
+
+	// The number the server has it by, on the client predicting the entity, or 0 before that's known.
+	internal uint ServerNumber { get; set; }
 
 	// When the grant took hold of what the ability's trigger watches.
 	internal long HoldOrder { get; } = HoldSequence.Next();
@@ -147,7 +149,7 @@ internal sealed class Ability
 
 			if (FollowsTag && waited != (value == TriggerTagState.Appeared))
 			{
-				Owner.Abilities.NotifyTriggerWaitChanged();
+				Owner.Abilities.NotifyStateChanged();
 			}
 		}
 	}
@@ -385,7 +387,7 @@ internal sealed class Ability
 
 		foreach (AbilityInstance instance in _activeInstances)
 		{
-			var captured = new InstanceSnapshot(instance, instance.TagLink, instance.RunsOnOwner);
+			var captured = new InstanceSnapshot(instance, instance.TagLink);
 
 			if (!_behaviors.TryGetValue(instance, out BehaviorBinding binding))
 			{
@@ -480,7 +482,6 @@ internal sealed class Ability
 		foreach (InstanceSnapshot captured in snapshot.ActiveInstances)
 		{
 			captured.Instance.Restore(captured.TagLink);
-			captured.Instance.RunsOnOwner = captured.RunsOnOwner;
 			_activeInstances.Add(captured.Instance);
 		}
 
@@ -678,10 +679,10 @@ internal sealed class Ability
 
 		instance.Handle.Free();
 
-		// It may have been all the owner still had of the ability.
-		if (instance.RunsOnOwner && WaitsForTag)
+		// The owner is told whether an inhibited ability still runs.
+		if (IsInhibited)
 		{
-			Owner.Abilities.NotifyTriggerWaitChanged();
+			Owner.Abilities.NotifyStateChanged();
 		}
 
 		if (_activeInstances.Count == 0 && _isAnnounced)
@@ -940,16 +941,6 @@ internal sealed class Ability
 
 		_behaviorIsPredictable ??= AbilityData.BehaviorFactory?.Invoke() is null or ISnapshotAbilityBehavior;
 		return _behaviorIsPredictable.Value;
-	}
-
-	// Settles which of the runs going on the client predicting the owner has: all of them or, once its grants are gone
-	// and its runs with them, none.
-	internal void SettleRunsOnOwner()
-	{
-		foreach (AbilityInstance instance in _activeInstances)
-		{
-			instance.RunsOnOwner = Owner.Abilities.OwnerRuns(this, instance);
-		}
 	}
 
 	internal CooldownData[] GetCooldownData()

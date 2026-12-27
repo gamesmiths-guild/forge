@@ -72,6 +72,9 @@ internal sealed class ReplicatedGraph
 	// after the tick it started after and runs it itself from there.
 	public bool TakenInByOwner { get; }
 
+	// The number of the ability it's a run of.
+	public uint AbilityNumber { get; }
+
 	// The tick the entity had last advanced through when the run started.
 	public long AfterTick { get; }
 
@@ -89,6 +92,7 @@ internal sealed class ReplicatedGraph
 		AbilityInstance? run = context.InstanceHandle.AbilityInstance;
 		TakenInByOwner = run is { RunsOnOwner: true, IsFromOutside: true };
 		PredictedByOwner = run is { RunsOnOwner: true, IsFromOutside: false };
+		AbilityNumber = run?.AbilityNumber ?? 0;
 		AfterTick = run?.AfterTick ?? -1;
 
 		GraphVariableDefinitions definitions = processor.Graph.VariableDefinitions;

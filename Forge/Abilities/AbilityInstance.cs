@@ -50,9 +50,10 @@ internal sealed class AbilityInstance
 	// The tick the owner had last advanced through when the activation came, which it came after.
 	internal long AfterTick { get; }
 
-	// Whether the client predicting the owner has the run too: it can't join one that started while it didn't have the
-	// ability.
-	internal bool RunsOnOwner { get; set; }
+	// Whether the client predicting the owner has the run too.
+	internal bool RunsOnOwner => _ability.Owner.Abilities.TracksPrediction && _ability.IsPredictable();
+
+	internal uint AbilityNumber => _ability.Number;
 
 	internal AbilityInstance(Ability ability, IForgeEntity? target)
 	{
@@ -61,7 +62,6 @@ internal sealed class AbilityInstance
 		Handle = new AbilityInstanceHandle(this);
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
 		AfterTick = ability.Owner.EffectsManager.AdvancedTick;
-		RunsOnOwner = ability.Owner.Abilities.OwnerRuns(ability, this);
 	}
 
 	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given, and so does a

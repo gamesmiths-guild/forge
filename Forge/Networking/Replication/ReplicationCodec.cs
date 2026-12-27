@@ -88,6 +88,18 @@ internal static class ReplicationCodec
 		return (uint)id;
 	}
 
+	internal static uint ReadUInt(BitReader reader)
+	{
+		ulong value = reader.ReadVarUInt();
+
+		if (value > uint.MaxValue)
+		{
+			throw new MalformedPacketException($"{value} doesn't fit an unsigned integer.");
+		}
+
+		return (uint)value;
+	}
+
 	// How many of something follow, each of a bit or more: no more than the packet has left, so a bad one can't ask for
 	// an unbounded read.
 	internal static int ReadCount(BitReader reader)

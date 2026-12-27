@@ -227,12 +227,12 @@ public sealed class ReplicationServer
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 		_predictionScope ??= new PredictionScope(
 			x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
+			x => _session.Registry.IndexOfAsset(AssetKind.Ability, x),
 			_session.Clock.TickRate);
 
 		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
-		bool predicted = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
-		entity.Abilities.OwnerScope = predicted ? _predictionScope : null;
-		entity.Abilities.TracksPrediction = predicted;
+		entity.Abilities.TracksPrediction =
+			sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
 
 		var replicated = new ReplicatedEntity(
 			entity,
@@ -275,12 +275,13 @@ public sealed class ReplicationServer
 	/// </remarks>
 	/// <param name="graphContext">The context of the graph making the spawn.</param>
 	/// <param name="node">The index of the node making it, its <see cref="Node.Index"/>.</param>
-	/// <returns>The key, or <see langword="null"/> for a graph that isn't an ability's run on an entity a client
-	/// predicts, or one that runs before the entity's first tick.</returns>
+	/// <returns>The key, or <see langword="null"/> for a graph that isn't a run a client predicts, such as a
+	/// <see cref="AbilityData.ServerOnly"/> ability's, or one that runs before the entity's first tick.</returns>
 	public SpawnKey? KeySpawn(GraphContext graphContext, int node)
 	{
 		return graphContext.TryGetActivationContext(out AbilityBehaviorContext? context)
 			&& context.Owner.Abilities.TracksPrediction
+			&& context.AbilityHandle.Ability!.IsPredictable()
 				? _spawnKeys.Next(context, node)
 				: null;
 	}
@@ -582,6 +583,22 @@ public sealed class ReplicationServer
 		}
 	}
 
+	// Whether the abilities are the ones before, less some and with their own after them.
+	private static bool Follows(AbilityState[] abilities, AbilityState[] before)
+	{
+		int kept = 0;
+
+		foreach (AbilityState ability in before)
+		{
+			if (kept < abilities.Length && abilities[kept].Number == ability.Number)
+			{
+				kept++;
+			}
+		}
+
+		return !Array.Exists(abilities[kept..], x => Array.Exists(before, y => y.Number == x.Number));
+	}
+
 	private static void Acknowledge(ClientState client, uint sequence)
 	{
 		SentPacket packet = client.Sent[sequence % SentPacketsKept];
@@ -667,7 +684,7 @@ public sealed class ReplicationServer
 			}
 		}
 
-		if (view.IsOwner && (entity.BlockedChanges.HasSince(acked) || entity.WaitingChanges.HasSince(acked)))
+		if (view.IsOwner && (entity.BlockedChanges.HasSince(acked) || entity.AbilityChanges.HasSince(acked)))
 		{
 			return true;
 		}
@@ -1005,7 +1022,7 @@ public sealed class ReplicationServer
 		WriteAttributes(view);
 		WriteTags(entity, acked, seen);
 		WriteBlockedTags(view, tick);
-		WriteWaitingAbilities(view, tick);
+		WriteAbilities(view, tick);
 		WriteCues(view);
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
@@ -1168,7 +1185,8 @@ public sealed class ReplicationServer
 
 		foreach (OwnerChanges<ushort>.Change change in since)
 		{
-			WriteChange(change, tick);
+			WriteAfterTick(change.After, tick);
+			_entry.WriteVarUInt((ulong)change.Values.Length);
 
 			foreach (ushort index in change.Values)
 			{
@@ -1177,27 +1195,72 @@ public sealed class ReplicationServer
 		}
 	}
 
-	private void WriteWaitingAbilities(EntityView view, long tick)
+	// The owner gets every change since what it acknowledged, each as what it did to the abilities before it. One that
+	// can't follow what came before, as after the server forgot what the owner has, goes as all of them.
+	private void WriteAbilities(EntityView view, long tick)
 	{
-		OwnerChanges<WaitingAbility> changes = view.Entity.WaitingChanges;
+		OwnerChanges<AbilityState> changes = view.Entity.AbilityChanges;
 
 		if (!WriteHasChanges(view, changes))
 		{
 			return;
 		}
 
-		ReadOnlySpan<OwnerChanges<WaitingAbility>.Change> since = changes.Since(view.Acked);
+		ReadOnlySpan<OwnerChanges<AbilityState>.Change> since = changes.Since(view.Acked);
+		AbilityState[]? before = changes.Before(view.Acked);
 		_entry.WriteVarUInt((ulong)since.Length);
+		_entry.WriteVarUInt(since[0].Sequence);
 
-		foreach (OwnerChanges<WaitingAbility>.Change change in since)
+		foreach (OwnerChanges<AbilityState>.Change change in since)
 		{
-			WriteChange(change, tick);
+			WriteAfterTick(change.After, tick);
+			bool follows = before is not null && Follows(change.Values, before);
+			_entry.WriteBool(follows);
+			WriteAbilityChange(follows ? before! : [], change.Values);
+			before = change.Values;
+		}
+	}
 
-			foreach (WaitingAbility ability in change.Values)
+	private void WriteAbilityChange(AbilityState[] before, AbilityState[] abilities)
+	{
+		AbilityState[] gone = Array.FindAll(before, x => !Array.Exists(abilities, y => y.Number == x.Number));
+		AbilityState[] changed = Array.FindAll(abilities, x => !Array.Exists(before, y => y == x));
+		_entry.WriteVarUInt((ulong)gone.Length);
+
+		foreach (AbilityState ability in gone)
+		{
+			_entry.WriteVarUInt(ability.Number);
+		}
+
+		_entry.WriteVarUInt((ulong)changed.Length);
+
+		foreach (AbilityState ability in changed)
+		{
+			bool described = Array.Exists(before, x => x.Describes(ability));
+			_entry.WriteVarUInt(ability.Number);
+			_entry.WriteBool(!described);
+
+			if (!described)
 			{
-				_entry.WriteUInt32(ability.Ability);
+				_entry.WriteBits((ulong)ability.Asset, _session.Registry.BitsFor(AssetKind.Ability));
 				_entry.WriteVarUInt(ability.SourceId);
+
+				if (ability.SourceId == 0)
+				{
+					_entry.WriteBool(ability.HasUnnamedSource);
+				}
 			}
+
+			_entry.WriteVarInt(ability.Level);
+			_entry.WriteBool(ability.IsInhibited);
+
+			if (ability.IsInhibited)
+			{
+				_entry.WriteBool(ability.RunsInhibited);
+			}
+
+			_entry.WriteBool(ability.IsLeaving);
+			_entry.WriteBool(ability.Waits);
 		}
 	}
 
@@ -1208,11 +1271,10 @@ public sealed class ReplicationServer
 		return has;
 	}
 
-	private void WriteChange<T>(OwnerChanges<T>.Change change, long tick)
+	private void WriteAfterTick(long after, long tick)
 	{
 		// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
-		_entry.WriteVarInt(Math.Max(tick - change.After, 0));
-		_entry.WriteVarUInt((ulong)change.Values.Length);
+		_entry.WriteVarInt(Math.Max(tick - after, 0));
 	}
 
 	// The owner of an entity it predicts shows the cues it predicts itself, so it gets only the others.
@@ -1536,6 +1598,7 @@ public sealed class ReplicationServer
 			if (takenIn)
 			{
 				_entry.WriteVarInt(tick - graph.AfterTick);
+				_entry.WriteVarUInt(graph.AbilityNumber);
 			}
 		}
 

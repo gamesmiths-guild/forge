@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
@@ -68,10 +69,13 @@ internal sealed class Prediction(
 	public HashSet<Tag> BlockedAbilityTags { get; } = [];
 
 	// The server's changes to those tags.
-	public ServerChanges<Tag> BlockedChanges { get; } = new();
+	public ServerChanges<HashSet<Tag>> BlockedChanges { get; } = new((x, y) => x.SetEquals(y));
 
-	// The server's changes to the abilities that wait to answer their trigger's tag.
-	public ServerChanges<WaitingAbility> WaitingChanges { get; } = new();
+	// The server's changes to the entity's abilities, each with all of them in the order they were granted.
+	public ServerChanges<AbilityState[]> AbilityChanges { get; } = new((x, y) => x.SequenceEqual(y));
+
+	// How many of those the server made up to the newest heard of.
+	public uint AbilityChangesHeard { get; private set; }
 
 	// The oldest tick among the changes heard of since the last check: a correction put the ones before in already,
 	// and what it couldn't put right there, checking them again won't.
@@ -105,18 +109,34 @@ internal sealed class Prediction(
 	// The newest tick the server agreed with, or -1 before any.
 	public long ConfirmedTick { get; set; } = -1;
 
-	// Whether the abilities a tick left waiting to answer their trigger's tag here are the ones the server says.
-	public static bool WaitsAsServer(EntitySnapshot snapshot, HashSet<WaitingAbility> waiting)
+	// Whether the abilities a tick left here are the ones the server says, standing as they do there.
+	public static bool HasAbilitiesAsServer(
+		EntitySnapshot snapshot,
+		AbilityState[] server,
+		PredictionScope scope,
+		Func<NetworkEntityId, IForgeEntity?> resolve)
 	{
-		IEnumerable<Ability> abilities = snapshot.Abilities.Abilities.Select(x => x.Ability);
+		GrantedAbilitySnapshot[] here = Array.FindAll(snapshot.Abilities.Abilities, x => scope.Lists(x.Ability));
+		Ability?[] matches = MatchAbilities(server, [.. here.Select(x => x.Ability)], scope, resolve);
 
-		foreach (GrantedAbilitySnapshot granted in snapshot.Abilities.Abilities)
+		if (here.Length != server.Length)
 		{
-			if (granted.Ability.FollowsTag
-				&& granted.Ability.IsPredictable()
-				&& granted.State.TriggerTagState != Ability.TriggerTagState.Absent
-				&& Waits(granted.Ability, abilities, waiting) is bool waits
-				&& waits != (granted.State.TriggerTagState == Ability.TriggerTagState.Appeared))
+			return false;
+		}
+
+		for (int i = 0; i < here.Length; i++)
+		{
+			Ability ability = here[i].Ability;
+			Ability.Snapshot state = here[i].State;
+
+			if (matches[i] != ability
+				|| state.Level != server[i].Level
+				|| state.IsInhibited != server[i].IsInhibited
+				|| EntityAbilities.IsLeaving(here[i].GrantSources) != server[i].IsLeaving
+				|| (ability.FollowsTag
+					&& ability.IsPredictable()
+					&& state.TriggerTagState != Ability.TriggerTagState.Absent
+					&& (state.TriggerTagState == Ability.TriggerTagState.Appeared) != server[i].Waits))
 			{
 				return false;
 			}
@@ -125,7 +145,52 @@ internal sealed class Prediction(
 		return true;
 	}
 
-	public void NoteBlocked(ServerChanges<Tag>.Change change)
+	// The ability here that each of the server's is, or null for one that isn't here. Each is known by the server's
+	// number for it from the first time it's matched, by what it is and what granted it.
+	public static Ability?[] MatchAbilities(
+		AbilityState[] server,
+		IReadOnlyList<Ability> here,
+		PredictionScope scope,
+		Func<NetworkEntityId, IForgeEntity?> resolve)
+	{
+		var matches = new Ability?[server.Length];
+		Match((state, ability) => ability.ServerNumber == state.Number);
+		Match((state, ability) => ability.ServerNumber == 0
+			&& ability.Ownership.SourceId.Value == state.SourceId
+			&& (state.SourceId != 0 || HasUnnamedSource(ability) == state.HasUnnamedSource));
+
+		// One a spawn granted that this client made and the server has yet to confirm here.
+		Match((state, ability) => ability.ServerNumber == 0
+			&& state.SourceId != 0
+			&& resolve(new NetworkEntityId(state.SourceId)) is null
+			&& HasUnnamedSource(ability));
+		return matches;
+
+		void Match(Func<AbilityState, Ability, bool> isSame)
+		{
+			for (int i = 0; i < server.Length; i++)
+			{
+				AbilityState state = server[i];
+
+				if (matches[i] is null
+					&& here.FirstOrDefault(x => scope.IndexOf(x) == state.Asset
+						&& isSame(state, x)
+						&& !matches.Contains(x)) is Ability ability)
+				{
+					matches[i] = ability;
+					ability.ServerNumber = state.Number;
+				}
+			}
+		}
+
+		static bool HasUnnamedSource(Ability ability)
+		{
+			return !ability.Ownership.SourceId.IsValid
+				&& (ability.SourceEntity is not null || ability.Ownership.HasUnnamedSource);
+		}
+	}
+
+	public void NoteBlocked(ServerChanges<HashSet<Tag>>.Change change)
 	{
 		if (!BlockedChanges.Note(change))
 		{
@@ -135,35 +200,53 @@ internal sealed class Prediction(
 		ChangesCheckFrom = Math.Min(ChangesCheckFrom, change.After);
 
 		BlockedAbilityTags.Clear();
-		BlockedAbilityTags.UnionWith(BlockedChanges[^1].Values);
+		BlockedAbilityTags.UnionWith(BlockedChanges[^1].Value);
 	}
 
-	public void NoteWaiting(ServerChanges<WaitingAbility>.Change change)
+	public void NoteAbilities(uint sequence, ServerChanges<AbilityState[]>.Change change)
 	{
-		if (WaitingChanges.Note(change))
+		AbilityChangesHeard = sequence + 1;
+
+		if (AbilityChanges.Note(change))
 		{
 			ChangesCheckFrom = Math.Min(ChangesCheckFrom, change.After);
 		}
 	}
 
-	// Has the triggers stand with their tags as the server's did once the tick was over, for a tick it has told of.
-	// A tag that isn't here yet has nothing to answer.
-	public void SettleTriggers(long tick)
+	public Ability? AbilityOf(uint serverNumber)
+	{
+		return Entity.Abilities.GrantOrder.Find(x => x.Ability!.ServerNumber == serverNumber)?.Ability;
+	}
+
+	// Has the abilities stand with their runs and tags as the server's did once the tick was over, for a tick it has
+	// told of: one it leaves to finish its run goes after it here too, and each trigger has answered its tag or not. A
+	// tag that isn't here yet has nothing to answer. A handler that throws doesn't keep the rest from it.
+	public void SettleRuns(long tick, ref ExceptionDispatchInfo? failure)
 	{
 		if (State != PredictionState.InWorld || tick > StateTick)
 		{
 			return;
 		}
 
-		HashSet<WaitingAbility>? waiting = WaitingChanges.At(tick);
-		IEnumerable<Ability> abilities = Entity.Abilities.GrantOrder.Select(x => x.Ability!);
-
-		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
+		foreach (AbilityState server in AbilityChanges.At(tick) ?? [])
 		{
-			if (handle.Ability is { FollowsTag: true } ability
-				&& (waiting is null ? false : Waits(ability, abilities, waiting)) is bool waits)
+			if (AbilityOf(server.Number) is not Ability ability)
 			{
-				ability.TakeServerTriggerTag(waits);
+				continue;
+			}
+
+			ability.TakeServerTriggerTag(server.Waits);
+
+			if (server.IsLeaving)
+			{
+				try
+				{
+					Entity.Abilities.LeaveForServer(ability);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 		}
 	}
@@ -178,31 +261,12 @@ internal sealed class Prediction(
 			&& History.Holds(tick);
 	}
 
-	// Whether the server says the ability waits, one of those the entity had. Null where there's no telling: it has no
-	// source's id to go by, as from a spawn the server has yet to confirm, and what the server says of an id nothing
-	// here has may be about it.
-	private static bool? Waits(Ability ability, IEnumerable<Ability> abilities, HashSet<WaitingAbility> waiting)
-	{
-		var here = WaitingAbility.Of(ability);
-
-		if (waiting.Contains(here))
-		{
-			return true;
-		}
-
-		return here.SourceId == 0
-			&& waiting.Any(x => x.Ability == here.Ability && !abilities.Any(y => WaitingAbility.Of(y) == x))
-				? null
-				: false;
-	}
-
 	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);
 
 	// A run the server started from outside the entity's ticks, after the tick it started after.
 	public readonly record struct ServerRun(
-		AbilityData Data,
+		uint AbilityNumber,
 		uint TargetId,
-		uint SourceId,
 		float Magnitude,
 		long AfterTick);
 }

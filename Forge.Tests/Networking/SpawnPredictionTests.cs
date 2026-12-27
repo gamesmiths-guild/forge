@@ -95,6 +95,27 @@ public class SpawnPredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_shot_the_owner_does_not_make_takes_none_of_its_keys()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		EntityAbilities abilities = rig.ServerPlayer.Abilities;
+		abilities.ClearAllAbilities();
+		abilities.GrantAbilityPermanently(rig.ServerAssets.ServerFire, 1, LevelComparison.None, rig.ServerPlayer);
+		abilities.GrantAbilityPermanently(rig.ServerAssets.Fire, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(30);
+
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		rig.Idle(30);
+
+		rig.ServerBolts.Should().HaveCount(2);
+		rig.ServerKeys.Should().Equal(rig.ClientKeys);
+		bolt.NetworkId.Should().Be(rig.ServerBolts[1].NetworkId, "the first is the server's alone");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_shot_the_server_never_fires_goes_to_limbo_and_is_let_go_once_nothing_can_bring_it_back()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -604,6 +625,9 @@ public class SpawnPredictionTests
 		// Bound to fire: shoots a bolt.
 		public AbilityData Fire { get; }
 
+		// Bound to fire and named as the other is: shoots a bolt on the server alone.
+		public AbilityData ServerFire { get; }
+
 		// Bound to volley: shoots two bolts from one node.
 		public AbilityData Volley { get; }
 
@@ -640,6 +664,13 @@ public class SpawnPredictionTests
 				behaviorFactory: () => new GraphAbilityBehavior(fire),
 				inputBinding: AbilityInputBinding.ForAction("fire"));
 
+			Graph serverFire = Shooting(1);
+			ServerFire = new AbilityData(
+				"Fire",
+				behaviorFactory: () => new GraphAbilityBehavior(serverFire),
+				inputBinding: AbilityInputBinding.ForAction("fire"),
+				serverOnly: true);
+
 			Graph volley = Shooting(2);
 			Volley = new AbilityData(
 				"Volley",
@@ -653,6 +684,7 @@ public class SpawnPredictionTests
 			Registry.Register(AssetKind.Scene, "uid://bolt", "Bolt");
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
 			Registry.Register(AssetKind.Ability, "uid://fire", Fire);
+			Registry.Register(AssetKind.Ability, "uid://server_fire", ServerFire);
 			Registry.Register(AssetKind.Ability, "uid://volley", Volley);
 			Registry.Register(AssetKind.Ability, "uid://fade", Fade);
 			Registry.Seal();

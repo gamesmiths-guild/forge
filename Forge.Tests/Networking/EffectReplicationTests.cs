@@ -915,37 +915,19 @@ public class EffectReplicationTests
 		Client client = rig.Join();
 		Entity entity = rig.Spawn();
 		rig.Step(4);
+		int effects = rig.Server.Registry.Count(AssetKind.Effect);
+		int unlisted = (1 << rig.Server.Registry.BitsFor(AssetKind.Effect)) - 1;
+		unlisted.Should().BeGreaterThanOrEqualTo(effects, "there is an index that names no effect");
 
-		rig.Network.Server.Send(client.Peer, Protocol.StateChannel, false, Record(entity, instance: 0, asset: 0));
-		rig.Step();
+		SendEffect(rig, client, entity, 100_000, instance: 1, asset: 0);
+		client.Session.MalformedPackets.Should().Be(0, "nothing else about the record is wrong");
+		Names(client.Only()).Should().ContainSingle();
+
+		SendEffect(rig, client, entity, 100_001, instance: 0, asset: 0);
 		client.Session.MalformedPackets.Should().Be(1);
 
-		int effects = rig.Server.Registry.Count(AssetKind.Effect);
-		int bits = rig.Server.Registry.BitsFor(AssetKind.Effect);
-		((1 << bits) - 1).Should().BeGreaterThanOrEqualTo(effects, "there is an index that names no effect");
-		rig.Network.Server.Send(client.Peer, Protocol.StateChannel, false, Record(entity, 1, (1 << bits) - 1));
-		rig.Step();
+		SendEffect(rig, client, entity, 100_002, instance: 2, asset: unlisted);
 		client.Session.MalformedPackets.Should().Be(2);
-
-		byte[] Record(Entity target, uint instance, int asset)
-		{
-			var writer = new BitWriter();
-			writer.WriteVarUInt(100_000 + (ulong)client.Session.MalformedPackets);
-			writer.WriteVarInt(100);
-			writer.WriteVarUInt(target.NetworkId.Value);
-			writer.WriteBits(0, 2);
-			writer.WriteBool(false);
-			writer.WriteBool(false);
-			writer.WriteBool(false);
-			writer.WriteBool(false);
-			writer.WriteBool(true);
-			writer.WriteVarUInt(1);
-			writer.WriteVarUInt(instance);
-			writer.WriteBool(false);
-			writer.WriteBool(true);
-			writer.WriteBits((ulong)asset, rig.Server.Registry.BitsFor(AssetKind.Effect));
-			return writer.ToArray();
-		}
 	}
 
 	[Fact]
@@ -957,20 +939,47 @@ public class EffectReplicationTests
 		Entity entity = rig.Spawn();
 		rig.Step(4);
 
+		SendEffect(rig, client, entity, 100_000, instance: 1, asset: 0, 1, 2);
+		client.Session.MalformedPackets.Should().Be(0, "nothing else about the state is wrong");
+
+		SendEffect(rig, client, entity, 100_001, instance: 2, asset: 0, 1, 1);
+		client.Session.MalformedPackets.Should().Be(1);
+	}
+
+	// A state packet, in the order a client reads it, that says an effect went active on the entity.
+	private static void SendEffect(
+		Rig rig,
+		Client client,
+		Entity entity,
+		ulong tick,
+		uint instance,
+		int asset,
+		params ulong[] setByCallers)
+	{
 		var writer = new BitWriter();
-		writer.WriteVarUInt(100_000);
+		writer.WriteVarUInt(tick);
 		writer.WriteVarInt(100);
 		writer.WriteVarUInt(entity.NetworkId.Value);
 		writer.WriteBits(0, 2);
-		writer.WriteBool(false);
-		writer.WriteBool(false);
-		writer.WriteBool(false);
-		writer.WriteBool(false);
+
+		// Attributes, tags, blocked tags, abilities, cues and events.
+		for (int i = 0; i < 6; i++)
+		{
+			writer.WriteBool(false);
+		}
+
 		writer.WriteBool(true);
 		writer.WriteVarUInt(1);
-		writer.WriteVarUInt(1);
+		writer.WriteVarUInt(instance);
+		writer.WriteBool(false);
+
+		// What it is.
+		writer.WriteBool(true);
+		writer.WriteBits((ulong)asset, rig.Server.Registry.BitsFor(AssetKind.Effect));
 		writer.WriteBool(false);
 		writer.WriteBool(false);
+
+		// How it stands: its level, its stacks, neither inhibited nor timed, and no owner or source.
 		writer.WriteBool(true);
 		writer.WriteVarInt(1);
 		writer.WriteVarUInt(1);
@@ -978,16 +987,24 @@ public class EffectReplicationTests
 		writer.WriteBool(false);
 		writer.WriteVarUInt(0);
 		writer.WriteVarUInt(0);
-		writer.WriteVarUInt(2);
-		writer.WriteVarUInt(1);
-		writer.WriteFloat(1);
-		writer.WriteVarUInt(1);
-		writer.WriteFloat(2);
+		writer.WriteVarUInt((ulong)setByCallers.Length);
+
+		foreach (ulong tag in setByCallers)
+		{
+			writer.WriteVarUInt(tag);
+			writer.WriteFloat(1);
+		}
+
+		// Its executions, then graphs, a body and a checksum.
+		for (int i = 0; i < 4; i++)
+		{
+			writer.WriteBool(false);
+		}
+
+		writer.Align();
+		writer.WriteVarUInt(0);
 		rig.Network.Server.Send(client.Peer, Protocol.StateChannel, false, writer.ToArray());
-
 		rig.Step();
-
-		client.Session.MalformedPackets.Should().Be(1);
 	}
 
 	private static IEnumerable<ActiveEffectHandle> EntityEffects(Entity entity, EffectQuery query)
