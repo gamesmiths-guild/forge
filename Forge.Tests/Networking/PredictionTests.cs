@@ -1986,6 +1986,74 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_effect_from_outside_that_ends_as_its_source_returns_is_there_in_the_ticks_since()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(8);
+		relevancy.Hidden = source;
+		rig.Idle(12);
+		bool ended = false;
+		rig.Assets.Followed = _ =>
+		{
+			rig.Assets.Followed = null;
+			ended = true;
+			player.EffectsManager.RemoveEffect(player.EffectsManager.GetActiveEffects().Single());
+		};
+		relevancy.Hidden = null;
+
+		while (!ended)
+		{
+			rig.Idle(1);
+		}
+
+		int echoed = 0;
+		rig.Assets.OnEcho = x => echoed = x.Attributes[Morale].CurrentValue;
+		rig.Press("right");
+		rig.Idle(30);
+
+		player.EffectsManager.GetActiveEffects().Should().ContainSingle();
+		echoed.Should().Be(90, "the server's had the effect in that tick");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_keeps_what_an_effect_last_read_of_a_source_that_left()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(12);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+
+		// A packet holds one entry, so the source's change comes in one, and what the player has since is lost.
+		rig.Server.Replication.BudgetBytes = 1;
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(4);
+		rig.LosesServerPackets = true;
+		relevancy.Hidden = source;
+		rig.Idle(8);
+		mirrored.Attributes[Health].CurrentValue.Should().Be(80);
+		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
+		rig.LosesServerPackets = false;
+		rig.Idle(30);
+
+		player.Attributes[Morale].CurrentValue.Should().Be(80);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_component_is_asked_what_it_watches_only_as_its_effect_is_applied()
 	{
 		var rig = new Rig(NetworkConditions.Good);

@@ -2091,6 +2091,12 @@ public sealed class ReplicationClient
 
 		foreach (Prediction prediction in checks)
 		{
+			if (prediction.LostEffectAfter is long lost)
+			{
+				from = Math.Min(from, lost);
+				correct = true;
+			}
+
 			foreach (KeyValuePair<uint, ServerEffect> effect in prediction.Effects)
 			{
 				if (effect.Value.FromOutside && !prediction.Taken.ContainsKey(effect.Key))
@@ -2191,6 +2197,7 @@ public sealed class ReplicationClient
 		foreach (Prediction prediction in checks)
 		{
 			prediction.ChangesCheckFrom = long.MaxValue;
+			prediction.LostEffectAfter = null;
 		}
 
 		ReleaseUnreachable();
@@ -2871,8 +2878,15 @@ public sealed class ReplicationClient
 		// Copied, since a handler can bind or forget an entity, which the next packet follows.
 		foreach (Mirror mirror in _mirrors.Values.ToArray())
 		{
+			ActiveEffect[] taken = [.. mirror.Prediction?.Taken.Values.Where(x => x.Handle.IsValid) ?? []];
 			ExceptionDispatchInfo? following = FollowOwners(mirror.Entity);
 			failure ??= following;
+
+			// One that ends here as its source comes or goes is still the server's: the next packet takes it in again.
+			if (taken.Any(x => !x.Handle.IsValid))
+			{
+				mirror.Prediction!.LostEffectAfter ??= _timeline?.NewestTick;
+			}
 		}
 
 		return failure;

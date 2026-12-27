@@ -561,10 +561,12 @@ internal sealed class ActiveEffect
 	}
 
 	// Reads the other entities its magnitudes follow again after a restore, which brought back what they were read as
-	// then, and not those entities. An exception from a handler of the change is handed back.
+	// then, and not those entities. One this client doesn't have is as it was last read, which can be since. An
+	// exception from a handler of the change is handed back.
 	internal ExceptionDispatchInfo? ReadOthersAgain()
 	{
-		if (_attributeDependencies.Count == 0)
+		if (_watchedSources.All(
+			x => x.Resolve(EffectEvaluatedData.Target, Effect.Ownership) == EffectEvaluatedData.Target))
 		{
 			return null;
 		}

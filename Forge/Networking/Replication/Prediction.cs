@@ -77,6 +77,10 @@ internal sealed class Prediction(
 	// and what it couldn't put right there, checking them again won't.
 	public long ChangesCheckFrom { get; set; } = long.MaxValue;
 
+	// The newest tick there was as an effect from outside ended here between ticks, its source coming or going, if one
+	// did since the last check.
+	public long? LostEffectAfter { get; set; }
+
 	// The effects the server says are on the entity, by instance, for the ones it heard of.
 	public Dictionary<uint, ServerEffect> Effects { get; } = [];
 
