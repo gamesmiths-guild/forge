@@ -2788,7 +2788,26 @@ public sealed class ReplicationClient
 		}
 
 		EntityAbilities abilities = prediction.Entity.Abilities;
-		Ability?[] matches = Match();
+		int rounds = 0;
+
+		// A handler that hears of one can change another, so this goes on until all stand as on the server. A handler
+		// that never leaves them so gets as many rounds as putting one more ability right in each takes.
+		do
+		{
+			SettleOnce(abilities, server, ref failure);
+			rounds++;
+		}
+		while (rounds <= server.Length && !StandAsOnServer(abilities, server));
+
+		Ability?[] matches = MatchHere(abilities, server);
+		ExceptionDispatchInfo? ordering =
+			abilities.OrderGrants([.. matches.OfType<Ability>().Where(x => x.Handle.IsValid)]);
+		failure ??= ordering;
+	}
+
+	private void SettleOnce(EntityAbilities abilities, AbilityState[] server, ref ExceptionDispatchInfo? failure)
+	{
+		Ability?[] matches = MatchHere(abilities, server);
 
 		foreach (AbilityHandle handle in abilities.GrantOrder.ToArray())
 		{
@@ -2799,7 +2818,7 @@ public sealed class ReplicationClient
 		}
 
 		// The end of a run can take others away.
-		matches = Match();
+		matches = MatchHere(abilities, server);
 
 		for (int i = 0; i < server.Length; i++)
 		{
@@ -2809,7 +2828,7 @@ public sealed class ReplicationClient
 			// take it away again.
 			if (matches[i] is not { Handle.IsValid: true })
 			{
-				matches = Match();
+				matches = MatchHere(abilities, server);
 			}
 
 			if (matches[i] is null)
@@ -2826,7 +2845,7 @@ public sealed class ReplicationClient
 		}
 
 		// Only once all are granted, as a handler that hears of a grant can have granted an earlier one anew.
-		matches = Match();
+		matches = MatchHere(abilities, server);
 
 		for (int i = 0; i < server.Length; i++)
 		{
@@ -2844,19 +2863,25 @@ public sealed class ReplicationClient
 					ref failure);
 			}
 		}
+	}
 
-		ExceptionDispatchInfo? ordering =
-			abilities.OrderGrants([.. matches.OfType<Ability>().Where(x => x.Handle.IsValid)]);
-		failure ??= ordering;
+	private bool StandAsOnServer(EntityAbilities abilities, AbilityState[] server)
+	{
+		Ability?[] matches = MatchHere(abilities, server);
 
-		Ability?[] Match()
-		{
-			return Prediction.MatchAbilities(
-				server,
-				[.. abilities.GrantOrder.Select(x => x.Ability!)],
-				PredictionScope,
-				_resolve);
-		}
+		return abilities.GrantOrder.All(x => !PredictionScope.Lists(x.Ability!) || matches.Contains(x.Ability))
+			&& server.Zip(matches).All(x => x.Second is Ability ability
+				&& ability.Level == x.First.Level
+				&& ability.IsInhibited == x.First.IsInhibited);
+	}
+
+	private Ability?[] MatchHere(EntityAbilities abilities, AbilityState[] server)
+	{
+		return Prediction.MatchAbilities(
+			server,
+			[.. abilities.GrantOrder.Select(x => x.Ability!)],
+			PredictionScope,
+			_resolve);
 	}
 
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its

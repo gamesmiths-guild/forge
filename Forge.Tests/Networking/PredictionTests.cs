@@ -456,6 +456,89 @@ public class PredictionTests
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void An_ability_a_handler_changes_as_the_owner_takes_in_another_s_level_stands_as_the_server_s(bool clears)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Grant(rig.ServerPlayer, rig.ServerAssets.Gift, 3);
+		Grant(rig.ServerPlayer, rig.ServerAssets.Strike, 1);
+		rig.Idle(30);
+		bool changed = false;
+		int moved = 0;
+		int wrong = 0;
+		player.Abilities.OnAbilityChanged += x =>
+		{
+			if (!changed && x == Find(player, rig.Assets.Strike))
+			{
+				changed = true;
+
+				if (clears)
+				{
+					player.Abilities.ClearAbility(Find(player, rig.Assets.Gift)!);
+				}
+				else
+				{
+					Grant(player, rig.Assets.Gift, 1);
+				}
+			}
+		};
+		player.Mover.Moving = () =>
+		{
+			if (changed)
+			{
+				moved++;
+				wrong += Find(player, rig.Assets.Gift)?.Level == 3 ? 0 : 1;
+			}
+		};
+
+		Grant(rig.ServerPlayer, rig.ServerAssets.Strike, 2);
+		rig.Idle(30);
+
+		moved.Should().BePositive();
+		wrong.Should().Be(0, "no tick runs with it at another level than the server's");
+
+		static void Grant(Player player, AbilityData ability, int level)
+		{
+			player.Abilities.GrantAbilityPermanently(
+				ability, level, LevelComparison.Lower | LevelComparison.Higher, player);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_handler_that_never_leaves_an_ability_as_the_server_has_it_stops_no_correction()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		int changes = 0;
+		player.Abilities.OnAbilityChanged += x =>
+		{
+			changes++;
+
+			if (x.Level != 1)
+			{
+				player.Abilities.GrantAbilityPermanently(rig.Assets.Strike, 1, LevelComparison.Lower, player);
+			}
+		};
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Strike, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(15);
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Strike, 3, LevelComparison.Higher, rig.ServerPlayer);
+		rig.Idle(15);
+
+		changes.Should().BePositive();
+		rig.ServerPlayer.Abilities.RevokeAbility(
+			Find(rig.ServerPlayer, rig.ServerAssets.Strike)!, AbilityDeactivationPolicy.CancelImmediately);
+		rig.Idle(15);
+		Find(player, rig.Assets.Strike).Should().BeNull("the owner goes on taking in what the server says");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void A_run_the_server_starts_begins_at_the_level_it_began_at_there(bool grantsInTheSameTick)
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -5748,6 +5831,7 @@ public class PredictionTests
 		public IForgeEntity? Spawn(NetworkEntityId id, int sceneIndex, PeerId owner)
 		{
 			Player player = _freed ?? new Player(Assets, ClientCues, Pulses);
+			_freed = null;
 			player.NetworkId = id;
 			player.Random = Seeded(id);
 
