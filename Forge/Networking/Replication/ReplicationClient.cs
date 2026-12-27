@@ -1528,14 +1528,29 @@ public sealed class ReplicationClient
 
 	private EffectOwnership Ownership(EffectState state)
 	{
-		return new EffectOwnership(
-			_resolve(new NetworkEntityId(state.OwnerId)),
-			_resolve(new NetworkEntityId(state.SourceId)));
+		return Ownership(state.OwnerId, state.SourceId);
 	}
 
 	private EffectOwnership Ownership(uint ownerId, uint sourceId)
 	{
-		return new EffectOwnership(_resolve(new NetworkEntityId(ownerId)), _resolve(new NetworkEntityId(sourceId)));
+		return WithEntitiesHere(new EffectOwnership(null, null)
+		{
+			MissingOwner = new NetworkEntityId(ownerId),
+			MissingSource = new NetworkEntityId(sourceId),
+		});
+	}
+
+	// The same owner and source, as whatever this client has of them now. One that isn't networked stays as it is.
+	private EffectOwnership WithEntitiesHere(EffectOwnership ownership)
+	{
+		IForgeEntity? owner = ownership.OwnerId.IsValid ? _resolve(ownership.OwnerId) : ownership.Owner;
+		IForgeEntity? source = ownership.SourceId.IsValid ? _resolve(ownership.SourceId) : ownership.Source;
+
+		return new EffectOwnership(owner, source)
+		{
+			MissingOwner = owner is null ? ownership.OwnerId : NetworkEntityId.None,
+			MissingSource = source is null ? ownership.SourceId : NetworkEntityId.None,
+		};
 	}
 
 	private double RemainingDuration(EffectState state, long tick)
@@ -2670,10 +2685,13 @@ public sealed class ReplicationClient
 			foreach (MirroredEffect effect in mirror.Effects.Values)
 			{
 				effect.Active.RemainingDuration = RemainingDuration(effect.State, _shownTick);
+			}
 
-				if (_effectOwnersStale)
+			if (_effectOwnersStale)
+			{
+				foreach (ActiveEffect active in mirror.Entity.EffectsManager.ActiveEffects)
 				{
-					effect.Active.Effect.Ownership = Ownership(effect.State);
+					active.Effect.Ownership = WithEntitiesHere(active.Effect.Ownership);
 				}
 			}
 		}

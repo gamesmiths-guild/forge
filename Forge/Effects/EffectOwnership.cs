@@ -9,4 +9,15 @@ namespace Gamesmiths.Forge.Effects;
 /// </summary>
 /// <param name="Owner">Who triggered the action that caused the effect.</param>
 /// <param name="Source">What object or entity actually caused the effect.</param>
-public readonly record struct EffectOwnership(IForgeEntity? Owner, IForgeEntity? Source);
+public readonly record struct EffectOwnership(IForgeEntity? Owner, IForgeEntity? Source)
+{
+	// What the server says the owner and source are, on a client that has no entity of that id.
+	internal NetworkEntityId MissingOwner { get; init; }
+
+	internal NetworkEntityId MissingSource { get; init; }
+
+	// The ids every machine knows the owner and source by, none for an entity that isn't networked.
+	internal NetworkEntityId OwnerId => Owner?.NetworkId ?? MissingOwner;
+
+	internal NetworkEntityId SourceId => Source?.NetworkId ?? MissingSource;
+}

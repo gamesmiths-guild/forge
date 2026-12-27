@@ -76,8 +76,8 @@ internal sealed class ReplicatedEffect(
 
 		EffectEvaluatedData evaluated = Active.EffectEvaluatedData;
 		EffectOwnership ownership = evaluated.Effect.Ownership;
-		uint ownerId = ownership.Owner?.NetworkId.Value ?? 0;
-		uint sourceId = ownership.Source?.NetworkId.Value ?? 0;
+		uint ownerId = ownership.OwnerId.Value;
+		uint sourceId = ownership.SourceId.Value;
 		long endTick = IsTimed
 			? tick + (long)Math.Ceiling(clock.TicksIn(Active.RemainingDuration) - TickTolerance)
 			: 0;

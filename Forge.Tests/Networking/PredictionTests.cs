@@ -312,6 +312,65 @@ public class PredictionTests
 		rig.ServerPlayer.Position.X.Should().BeApproximately(player.PositionAt(rig.Server.Clock.Tick - 1).X, 1e-4f);
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void An_effect_from_an_entity_the_owner_does_not_have_is_put_right_once(bool isNetworked)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		var source = new Player(rig.ServerAssets, rig.ServerCues);
+
+		if (isNetworked)
+		{
+			source = rig.AddDummy();
+			rig.Server.Replication!.Unregister(source);
+		}
+
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Slow, new EffectOwnership(source, source)));
+		rig.Idle(20);
+
+		player.EffectsManager.GetActiveEffects().Should().ContainSingle()
+			.Which.Effect!.Ownership.Source.Should().BeNull("this client has nothing of it");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "only taking the effect in needs one");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_source_of_an_effect_on_the_owner_s_entity_is_whatever_the_client_has_of_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		relevancy.Hidden = source;
+		rig.Idle(10);
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Slow, new EffectOwnership(source, source)));
+		rig.Idle(8);
+		Effect slow = player.EffectsManager.GetActiveEffects().Single().Effect!;
+		long corrections = rig.Mirror.Corrections;
+		slow.Ownership.Source.Should().BeNull("this client has nothing of it yet");
+
+		relevancy.Hidden = null;
+		rig.Idle(8);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		slow.Ownership.Should().Be(new EffectOwnership(mirrored, mirrored));
+
+		relevancy.Hidden = source;
+		rig.Idle(8);
+		slow.Ownership.Source.Should().BeNull("it left, and what's left of it is nothing to query");
+		slow.Ownership.Owner.Should().BeNull();
+		rig.Mirror.Corrections.Should().Be(corrections, "the effect is the same all along");
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void An_ability_an_input_event_triggers_is_predicted_and_runs_once_through_a_correction()
@@ -2748,6 +2807,16 @@ public class PredictionTests
 		public void OnUpdate(IForgeEntity? target, CueParameters? parameters)
 		{
 			Log.Add("update");
+		}
+	}
+
+	private sealed class SwitchedRelevancy : IRelevancy
+	{
+		public IForgeEntity? Hidden { get; set; }
+
+		public bool IsRelevant(PeerId peer, ReplicatedEntity entity, ReplicationServer server)
+		{
+			return entity.Entity != Hidden;
 		}
 	}
 

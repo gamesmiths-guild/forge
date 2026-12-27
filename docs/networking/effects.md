@@ -97,7 +97,7 @@ The data goes once, as the effect first reaches a client. It never changes on th
 
 ## Who did it
 
-An effect's owner and source are sent as their `NetworkId`s, and `Effect.Ownership` holds whatever mirrors the client has of them. A client that doesn't have the entity, because it isn't relevant to that client or isn't networked at all, sees `null`, and sees the entity as soon as it has it, such as when the source comes into range. A source that leaves goes back to `null`, so nothing holds on to an entity that's gone.
+An effect's owner and source are sent as their `NetworkId`s, and `Effect.Ownership` holds whatever mirrors the client has of them. A client that doesn't have the entity, because it isn't relevant to that client or isn't networked at all, sees `null`, and sees the entity as soon as it has it, such as when the source comes into range. A source that leaves goes back to `null`, so nothing holds on to an entity that's gone. The [prediction checksum](prediction.md#checking-a-tick) compares the ids, so a client without the entity still agrees with the server.
 
 ## Time
 
