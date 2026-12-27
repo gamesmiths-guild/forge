@@ -480,23 +480,24 @@ internal sealed class ActiveEffect
 	}
 
 	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
-	// duration stays: this happens on a client, which has it from the server. The components hear of it even if a
-	// handler of the re-application throws, and the first exception is handed back.
+	// duration stays: this happens on a client, which has it from the server. The components hear of it even if one's
+	// WatchedAttributeSource or a handler of the re-application throws, and the first exception is handed back.
 	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates)
 	{
 		ExceptionDispatchInfo? failure = null;
-		RebindAttributes();
 
-		if (reevaluates)
+		try
 		{
-			try
+			RebindAttributes();
+
+			if (reevaluates)
 			{
 				ReapplyEffect(Effect);
 			}
-			catch (Exception exception)
-			{
-				failure = ExceptionDispatchInfo.Capture(exception);
-			}
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
 		ExceptionDispatchInfo? notifying = NotifyOwnershipChanged();

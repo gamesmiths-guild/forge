@@ -2351,7 +2351,8 @@ public sealed class ReplicationClient
 				if (prediction.State == PredictionState.InWorld
 					&& _byEntity.TryGetValue(prediction.Entity, out Mirror? mirror))
 				{
-					Settle(mirror, tick);
+					ExceptionDispatchInfo? settling = Settle(mirror, tick);
+					failure ??= settling;
 				}
 			}
 
@@ -2545,7 +2546,7 @@ public sealed class ReplicationClient
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its
 	// base values and ranges, and the effects that came from outside, the ones gone going, as the runs it took in that
 	// the server ended do.
-	private void Settle(Mirror mirror, long tick)
+	private ExceptionDispatchInfo? Settle(Mirror mirror, long tick)
 	{
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
@@ -2571,7 +2572,7 @@ public sealed class ReplicationClient
 			}
 		}
 
-		SettleOwnEffects(mirror, tick);
+		ExceptionDispatchInfo? failure = SettleOwnEffects(mirror, tick);
 
 		foreach (KeyValuePair<uint, ActiveEffect> taken in prediction.Taken.ToArray())
 		{
@@ -2587,7 +2588,9 @@ public sealed class ReplicationClient
 				continue;
 			}
 
-			taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId))?.Throw();
+			ExceptionDispatchInfo? following =
+				taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+			failure ??= following;
 
 			if (!taken.Value.Handle.IsValid)
 			{
@@ -2615,6 +2618,7 @@ public sealed class ReplicationClient
 		SettleTags(entity.Tags, prediction.Tags);
 		SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
 		prediction.SettleTriggers(tick);
+		return failure;
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
@@ -2649,8 +2653,9 @@ public sealed class ReplicationClient
 	// The effects the entity's own ticks applied that this client hears of, matched in the order they were applied with
 	// the server's by what they are and whose, and put as the server has them: one the server has and this client lacks
 	// is taken in, one this client predicted that the server never applied goes, and the rest take the server's state.
-	private void SettleOwnEffects(Mirror mirror, long tick)
+	private ExceptionDispatchInfo? SettleOwnEffects(Mirror mirror, long tick)
 	{
+		ExceptionDispatchInfo? failure = null;
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
 		var own = entity.EffectsManager.ActiveEffects
@@ -2668,7 +2673,9 @@ public sealed class ReplicationClient
 
 			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
 			{
-				handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId))?.Throw();
+				ExceptionDispatchInfo? following =
+					handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+				failure ??= following;
 			}
 
 			// Taking one in can end another here that the server applied after it, and so can handing it over.
@@ -2694,6 +2701,8 @@ public sealed class ReplicationClient
 				entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true);
 			}
 		}
+
+		return failure;
 
 		static bool IsFrom(ActiveEffect effect, ServerEffect server)
 		{

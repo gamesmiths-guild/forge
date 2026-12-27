@@ -1769,6 +1769,33 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_component_that_throws_as_it_is_asked_what_it_watches_still_hears_of_a_source_that_leaves()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Mantle, source);
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(8);
+		var followed = new List<IForgeEntity?>();
+		rig.Assets.Followed = followed.Add;
+		rig.Assets.Watched = () =>
+		{
+			rig.Assets.Watched = null;
+			throw new InvalidOperationException("the first one fails");
+		};
+
+		relevancy.Hidden = source;
+		rig.Invoking(x => x.Idle(12)).Should().Throw<InvalidOperationException>().WithMessage("the first one fails");
+		rig.Idle(12);
+
+		followed.Should().HaveCount(2).And.AllSatisfy(x => x.Should().BeNull());
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_effect_tells_of_a_new_owner_when_the_client_has_neither()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -1787,6 +1814,35 @@ public class PredictionTests
 
 		followed.Should().ContainSingle("the stack is another's now, though the client has neither of them")
 			.Which.Should().BeNull();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_goes_on_when_a_component_throws_as_its_effect_goes_to_another_owner()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player dummy = rig.AddDummy();
+		rig.Idle(10);
+		rig.Assets.Followed = _ =>
+		{
+			rig.Assets.Followed = null;
+			throw new InvalidOperationException("it fails");
+		};
+
+		Action echo = () => EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Mantle, new EffectOwnership(x, x))),
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Mantle, new EffectOwnership(dummy, dummy)));
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Mantle, new EffectOwnership(dummy, dummy)));
+			});
+
+		echo.Should().Throw<InvalidOperationException>().WithMessage("it fails");
+		player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.Mantle)
+			.StackCount.Should().Be(2, "the effect took the rest of the server's state");
 	}
 
 	[Fact]
