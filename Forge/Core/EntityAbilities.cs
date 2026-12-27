@@ -468,11 +468,9 @@ public class EntityAbilities(IForgeEntity owner)
 			return new AbilityHandle(null);
 		}
 
-		Ability? existingAbility =
-			GrantedAbilities.FirstOrDefault(x => x?.Ability?.AbilityData == abilityData)?.Ability;
-
-		if (existingAbility is not null && existingAbility.SourceEntity == sourceEntity)
+		if (TryGetAbility(abilityData, out AbilityHandle? existing, sourceEntity, exactSourceMatch: true))
 		{
+			Ability existingAbility = existing.Ability!;
 			bool wasInhibited = existingAbility.IsInhibited;
 			int previousLevel = existingAbility.Level;
 
@@ -828,11 +826,9 @@ public class EntityAbilities(IForgeEntity owner)
 			return new AbilityHandle(null);
 		}
 
-		Ability? existingAbility =
-			GrantedAbilities.FirstOrDefault(x => x?.Ability?.AbilityData == abilityData)?.Ability;
-
-		if (existingAbility is not null && existingAbility.SourceEntity == sourceEntity)
+		if (TryGetAbility(abilityData, out AbilityHandle? existing, sourceEntity, exactSourceMatch: true))
 		{
+			Ability existingAbility = existing.Ability!;
 			bool wasInhibited = existingAbility.IsInhibited;
 			int previousLevel = existingAbility.Level;
 

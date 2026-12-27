@@ -1234,6 +1234,76 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		anySourceHandle.Should().NotBeNull();
 	}
 
+	[Theory]
+	[Trait("Grant ability", null)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Permanent_grants_from_a_second_source_share_its_ability(bool hasEntity)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TestEntity? secondSource = hasEntity ? new(_tagsManager, _cuesManager) : null;
+
+		AbilityData abilityData = CreateAbilityData(
+			"Fireball",
+			[new ScalableFloat(3f)],
+			["simple.tag"],
+			"TestAttributeSet.Attribute90",
+			new ScalableFloat(-1));
+
+		AbilityHandle first = Grant(entity);
+		AbilityHandle second = Grant(secondSource);
+
+		Grant(secondSource).Should().Be(second);
+		entity.Abilities.GrantedAbilities.Should().BeEquivalentTo([first, second]);
+
+		entity.Abilities.RevokeAbility(second).Should().BeTrue();
+		entity.Abilities.GrantedAbilities.Should().Equal(first);
+
+		AbilityHandle Grant(TestEntity? source)
+		{
+			return entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, source);
+		}
+	}
+
+	[Theory]
+	[Trait("Grant ability", null)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Effects_from_a_second_source_share_its_ability(bool hasEntity)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TestEntity? secondSource = hasEntity ? new(_tagsManager, _cuesManager) : null;
+
+		AbilityData abilityData = CreateAbilityData(
+			"Fireball",
+			[new ScalableFloat(3f)],
+			["simple.tag"],
+			"TestAttributeSet.Attribute90",
+			new ScalableFloat(-1));
+
+		AbilityHandle? first = SetupAbility(entity, abilityData, new ScalableInt(1), out _, sourceEntity: entity);
+		SetupAbility(
+			entity,
+			abilityData,
+			new ScalableInt(1),
+			out ActiveEffectHandle? second,
+			sourceEntity: secondSource);
+		SetupAbility(
+			entity,
+			abilityData,
+			new ScalableInt(1),
+			out ActiveEffectHandle? third,
+			sourceEntity: secondSource);
+
+		entity.Abilities.GrantedAbilities.Should().HaveCount(2);
+
+		entity.EffectsManager.RemoveEffect(second!);
+		entity.Abilities.GrantedAbilities.Should().HaveCount(2);
+
+		entity.EffectsManager.RemoveEffect(third!);
+		entity.Abilities.GrantedAbilities.Should().Equal(first!);
+	}
+
 	[Fact]
 	[Trait("Grant ability", null)]
 	public void Ability_granted_by_late_instant_effect_is_permanent()
