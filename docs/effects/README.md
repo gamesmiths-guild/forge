@@ -322,6 +322,7 @@ entity.EffectsManager.UnregisterApplicationBlocker(cutsceneGate);
 - Registering the same blocker twice is a no-op, so one `UnregisterApplicationBlocker` call always removes it.
 - Nothing registered costs nothing — the common case walks an empty list.
 - `AllowEffectApplication` runs on the application path, so keep it cheap and free of side effects.
+- A client that predicts the entity doesn't ask its blockers about an effect the server applied, so [register them on the server too](../networking/effects.md).
 
 Every denial by a blocker raises an event, whether that blocker is an effect component or a system of your own:
 

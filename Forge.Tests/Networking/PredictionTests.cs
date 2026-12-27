@@ -1769,29 +1769,59 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
-	public void A_component_that_throws_as_it_is_asked_what_it_watches_still_hears_of_a_source_that_leaves()
+	public void An_effect_goes_on_with_a_source_that_returns_though_a_handler_throws()
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		var relevancy = new SwitchedRelevancy();
 		rig.Server.Replication!.Relevancy = relevancy;
-		rig.JoinWithPlayer();
+		Player player = rig.JoinWithPlayer();
 		Player source = rig.AddDummy();
-		Lend(rig, rig.ServerAssets.Mantle, source);
 		Lend(rig, rig.ServerAssets.Rally, source);
 		rig.Idle(8);
+		relevancy.Hidden = source;
+		rig.Idle(12);
 		var followed = new List<IForgeEntity?>();
 		rig.Assets.Followed = followed.Add;
-		rig.Assets.Watched = () =>
+		bool throws = true;
+		player.EffectsManager.OnActiveEffectChanged += _ =>
 		{
-			rig.Assets.Watched = null;
-			throw new InvalidOperationException("the first one fails");
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("the handler fails");
+			}
 		};
 
-		relevancy.Hidden = source;
-		rig.Invoking(x => x.Idle(12)).Should().Throw<InvalidOperationException>().WithMessage("the first one fails");
-		rig.Idle(12);
+		relevancy.Hidden = null;
+		rig.Invoking(x => x.Idle(12)).Should().Throw<InvalidOperationException>().WithMessage("the handler fails");
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(30);
 
-		followed.Should().HaveCount(2).And.AllSatisfy(x => x.Should().BeNull());
+		followed.Should().NotBeEmpty().And.NotContainNulls();
+		player.Attributes[Morale].CurrentValue.Should().Be(80);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_component_is_asked_what_it_watches_only_as_its_effect_is_applied()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(8);
+		rig.Assets.Watched = () => throw new InvalidOperationException("it was asked again");
+
+		relevancy.Hidden = source;
+		rig.Idle(12);
+		relevancy.Hidden = null;
+		rig.Idle(12);
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(30);
+
+		player.Attributes[Morale].CurrentValue.Should().Be(80, "the effect still follows its source");
 	}
 
 	[Fact]

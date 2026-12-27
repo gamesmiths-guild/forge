@@ -31,7 +31,7 @@ public interface IEffectComponent
 	/// entity's attribute sets reaches them. Capture definitions declare their own source, but a component that
 	/// subscribes to attributes of its own accord cannot be discovered that way — naming the entity here is how it
 	/// says so. The default, <see cref="AttributeCaptureSource.Target"/>, needs no registration: the target's own
-	/// manager already holds the effect and rebuilds it directly.
+	/// manager already holds the effect and rebuilds it directly. It's read once, as the effect is applied.
 	/// </remarks>
 	AttributeCaptureSource WatchedAttributeSource => AttributeCaptureSource.Target;
 

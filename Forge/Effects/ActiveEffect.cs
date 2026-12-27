@@ -25,6 +25,9 @@ internal sealed class ActiveEffect
 
 	private readonly List<EntityAttributes> _attributeDependencies = [];
 
+	// Whose attributes the effect reads live, which its data and components say once.
+	private readonly HashSet<AttributeCaptureSource> _watchedSources;
+
 	private double _internalTime;
 
 	internal ActiveEffectHandle Handle { get; }
@@ -108,6 +111,7 @@ internal sealed class ActiveEffect
 		ComponentInstances = [];
 		ComponentHoldOrders = [];
 		_nonSnapshotSetByCallerTags = [];
+		_watchedSources = [];
 		StackCount = stackCount;
 		IsInhibited = isInhibited;
 		EffectEvaluatedData = new EffectEvaluatedData(effect, target, stackCount, level, duration, applicationContext);
@@ -141,6 +145,13 @@ internal sealed class ActiveEffect
 			target,
 			StackCount,
 			applicationContext: applicationContext);
+
+		_watchedSources = EffectEvaluatedData.CollectLiveCaptureSources();
+
+		foreach (IEffectComponent component in ComponentInstances)
+		{
+			_watchedSources.Add(component.WatchedAttributeSource);
+		}
 
 		_nonSnapshotSetByCallerTags = [];
 
@@ -480,8 +491,8 @@ internal sealed class ActiveEffect
 	}
 
 	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
-	// duration stays: this happens on a client, which has it from the server. The components hear of it even if one's
-	// WatchedAttributeSource or a handler of the re-application throws, and the first exception is handed back.
+	// duration stays: this happens on a client, which has it from the server. The components hear of it even if a
+	// handler of the re-application throws, and the first exception is handed back.
 	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates)
 	{
 		ExceptionDispatchInfo? failure = null;
@@ -843,14 +854,7 @@ internal sealed class ActiveEffect
 	{
 		UnregisterAttributeDependencies();
 
-		HashSet<AttributeCaptureSource> captureSources = EffectEvaluatedData.CollectLiveCaptureSources();
-
-		foreach (IEffectComponent component in ComponentInstances)
-		{
-			captureSources.Add(component.WatchedAttributeSource);
-		}
-
-		foreach (AttributeCaptureSource captureSource in captureSources)
+		foreach (AttributeCaptureSource captureSource in _watchedSources)
 		{
 			IForgeEntity? entity = captureSource.Resolve(EffectEvaluatedData.Target, Effect.Ownership);
 
