@@ -1284,6 +1284,31 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_does_not_go_to_an_ability_of_another_source()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+
+		// The game grants it on the server alone, and the owner has the one it granted itself.
+		AbilityHandle brace = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Brace,
+			1,
+			LevelComparison.None,
+			gone);
+		brace.TryActivate(out _).Should().BeTrue();
+		rig.Idle(10);
+
+		player.Abilities.TryGetAbility(rig.Assets.Brace, out _, player).Should().BeTrue();
+		started.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_is_taken_in_by_an_ability_the_owner_waits_to_remove()
 	{
 		var rig = new Rig(NetworkConditions.Good);

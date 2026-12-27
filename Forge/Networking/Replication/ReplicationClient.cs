@@ -2511,15 +2511,16 @@ public sealed class ReplicationClient
 	// A run the server started from outside the entity's ticks, started here as the server did.
 	private AbilityInstance? TakeIn(IForgeEntity entity, Prediction.ServerRun server)
 	{
-		Ability? ability = entity.Abilities.FindGrant(server.Data, Ownership(0, server.SourceId));
+		EffectOwnership grantedBy = Ownership(0, server.SourceId);
+		Ability? ability = entity.Abilities.FindGrant(server.Data, grantedBy);
 
-		// One the game granted here from another source than there.
-		if (ability is null && entity.Abilities.TryGetAbility(
-			server.Data,
-			out AbilityHandle? handle,
-			_resolve(new NetworkEntityId(server.SourceId))))
+		// One whose source has no id here, as one that isn't networked or a spawn the server has yet to confirm.
+		if (ability is null && grantedBy.Source is null)
 		{
-			ability = handle.Ability;
+			ability = entity.Abilities.GrantOrder
+				.Find(x => x.Ability!.AbilityData == server.Data
+					&& x.Ability.SourceEntity is not null
+					&& !x.Ability.Ownership.SourceId.IsValid)?.Ability;
 		}
 
 		return ability?.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude);
