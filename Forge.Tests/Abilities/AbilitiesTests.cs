@@ -2093,33 +2093,7 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 	public void An_ability_goes_to_its_new_level_whole_though_a_handler_throws()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
-		var perLevel = new Curve([new CurveKey(1, 1), new CurveKey(2, 2)]);
-		var cooldown = new EffectData(
-			"Cooldown",
-			new DurationData(
-				DurationType.HasDuration,
-				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(3f, perLevel))),
-			[
-				new Modifier(
-					"TestAttributeSet.Attribute2",
-					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1f, perLevel))),
-			],
-			snapshotLevel: false,
-			effectComponents:
-			[
-				new ModifierTagsEffectComponent(Tag.RequestTag(_tagsManager, "simple.tag").GetSingleTagContainer()!),
-			]);
-		var cost = new EffectData(
-			"Cost",
-			new DurationData(DurationType.Instant),
-			[
-				new Modifier(
-					"TestAttributeSet.Attribute90",
-					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10, perLevel))),
-			]);
-		var abilityData = new AbilityData("Fireball", cost, [cooldown]);
+		AbilityData abilityData = CreateLevelingAbility();
 		AbilityHandle ability = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
 		ability.TryCommitAbility().Should().BeTrue();
 		int announced = 0;
@@ -2133,6 +2107,65 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		ability.Level.Should().Be(2);
 		ability.GetCostData()![0].Cost.Should().Be(-20);
 		announced.Should().Be(2);
+	}
+
+	[Theory]
+	[Trait("Grant ability", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_running_cooldown_follows_the_ability_to_its_new_level(bool isRaisedAgain)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		AbilityData abilityData = CreateLevelingAbility();
+		AbilityHandle ability = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+		ability.TryCommitAbility().Should().BeTrue();
+		entity.EffectsManager.UpdateEffects(1);
+		int level = isRaisedAgain ? 3 : 2;
+		entity.EffectsManager.OnActiveEffectChanged += _ =>
+		{
+			if (ability.Level < level)
+			{
+				Grant(level);
+			}
+		};
+
+		Grant(2);
+
+		ability.Level.Should().Be(level);
+		ability.GetCostData()![0].Cost.Should().Be(-10 * level);
+		ability.GetCooldownData()![0].TotalTime.Should().Be(3 * level);
+		ability.GetCooldownData()![0].RemainingTime.Should().Be((3 * level) - 1);
+		entity.EffectsManager.UpdateEffects((3 * level) - 1);
+		ability.TryCommitAbility().Should().BeTrue();
+		TestUtils.TestAttribute(
+			entity,
+			"TestAttributeSet.Attribute90",
+			[80 - (10 * level), 80 - (10 * level), 0, 0]);
+
+		void Grant(int to)
+		{
+			entity.Abilities.GrantAbilityPermanently(abilityData, to, LevelComparison.Higher, null);
+		}
+	}
+
+	[Fact]
+	[Trait("Grant ability", null)]
+	public void An_ability_granted_again_at_its_level_leaves_its_running_cooldown_alone()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		AbilityData abilityData = CreateLevelingAbility();
+		AbilityHandle ability = entity.Abilities.GrantAbilityPermanently(abilityData, 2, LevelComparison.None, null);
+		ability.TryCommitAbility().Should().BeTrue();
+		int announced = 0;
+		entity.EffectsManager.OnActiveEffectChanged += _ => announced++;
+
+		entity.Abilities.GrantAbilityPermanently(
+			abilityData,
+			2,
+			LevelComparison.Higher | LevelComparison.Equal,
+			null);
+
+		announced.Should().Be(0);
 	}
 
 	[Fact]
@@ -6152,6 +6185,40 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 			new EffectOwnership(entity, null));
 
 		return entity.EffectsManager.ApplyEffect(tagEffect);
+	}
+
+	// Costs 10 and cools down for 3 seconds at the first level, and that much more at each level from there. The
+	// cooldown adds its level to another attribute, and follows the ability to a new level.
+	private AbilityData CreateLevelingAbility()
+	{
+		var perLevel = new Curve([new CurveKey(1, 1), new CurveKey(2, 2), new CurveKey(3, 3)]);
+		var cooldown = new EffectData(
+			"Cooldown",
+			new DurationData(
+				DurationType.HasDuration,
+				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(3f, perLevel))),
+			[
+				new Modifier(
+					"TestAttributeSet.Attribute2",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1f, perLevel))),
+			],
+			snapshotLevel: false,
+			effectComponents:
+			[
+				new ModifierTagsEffectComponent(Tag.RequestTag(_tagsManager, "simple.tag").GetSingleTagContainer()!),
+			]);
+		var cost = new EffectData(
+			"Cost",
+			new DurationData(DurationType.Instant),
+			[
+				new Modifier(
+					"TestAttributeSet.Attribute90",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10, perLevel))),
+			]);
+
+		return new AbilityData("Fireball", cost, [cooldown]);
 	}
 
 	private TagContainer TagsOf(params string[] tagKeys)

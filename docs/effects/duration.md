@@ -97,7 +97,7 @@ Duration-based effects automatically expire after a specific amount of time. The
 - Automatically remove themselves when their duration ends.
 - Are often used for temporary buffs and debuffs.
 - Can use any `ModifierMagnitude`, so durations can scale with level, attributes, custom calculators, or set-by-caller values.
-- Re-evaluate while active if the duration depends on non-snapshot inputs (live attribute captures or non-snapshot set-by-caller values).
+- Re-evaluate while active if the duration depends on non-snapshot inputs (live attribute captures, non-snapshot set-by-caller values, or the level of an effect that doesn't snapshot it).
 
 ```csharp
 // Create a temporary buff that lasts 30 seconds
@@ -238,7 +238,7 @@ When working with durations, several constraints apply to ensure effects behave 
    );
    ```
 
-2. **Dynamic Re-evaluation**: Active effects re-evaluate duration when non-snapshot inputs used by `DurationMagnitude` change (live attribute captures or non-snapshot set-by-caller values). Remaining duration adjusts accordingly.
+2. **Dynamic Re-evaluation**: Active effects re-evaluate duration when non-snapshot inputs used by `DurationMagnitude` change (live attribute captures, non-snapshot set-by-caller values, or the level of an effect that doesn't snapshot it). Remaining duration adjusts accordingly.
 
 ## Best Practices
 

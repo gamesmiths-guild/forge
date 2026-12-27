@@ -192,6 +192,12 @@ public sealed class EffectEvaluatedData
 		CustomCueParameters = EvaluateCustomCueParameters();
 	}
 
+	// Has what's evaluated from here on read the level the effect went to.
+	internal void FollowLevel(int level)
+	{
+		Level = level;
+	}
+
 	internal void SetMirrored(int stack, int level, float duration)
 	{
 		Stack = stack;

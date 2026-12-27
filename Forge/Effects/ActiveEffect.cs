@@ -857,6 +857,7 @@ internal sealed class ActiveEffect
 			return;
 		}
 
+		EffectEvaluatedData.FollowLevel(Effect.Level);
 		UpdateEffectEvaluation();
 	}
 

@@ -227,6 +227,11 @@ internal sealed class Ability
 	// exception is handed back.
 	internal ExceptionDispatchInfo? SetLevel(int level)
 	{
+		if (level == Level)
+		{
+			return null;
+		}
+
 		Level = level;
 		ExceptionDispatchInfo? failure = null;
 		Effect[] cooldowns = _cooldownEffects ?? [];
@@ -235,7 +240,8 @@ internal sealed class Ability
 		{
 			try
 			{
-				effect.SetLevel(level);
+				// A handler of one before it can have taken the ability to yet another level.
+				effect.SetLevel(Level);
 			}
 			catch (Exception exception)
 			{
