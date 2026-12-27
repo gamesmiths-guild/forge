@@ -1446,7 +1446,8 @@ public sealed class ReplicationClient
 			Level = level,
 			IsInhibited = isInhibited,
 			RunsInhibited = isInhibited && reader.ReadBool(),
-			IsLeaving = reader.ReadBool(),
+			IsPermanent = reader.ReadBool(),
+			IsRestInhibited = reader.ReadBool() ? reader.ReadBool() : null,
 			Waits = reader.ReadBool(),
 		};
 	}
@@ -2859,7 +2860,8 @@ public sealed class ReplicationClient
 						state.Level,
 						state.IsInhibited,
 						state.RunsInhibited,
-						state.IsLeaving),
+						state.IsPermanent,
+						state.IsRestInhibited),
 					ref failure);
 			}
 		}
@@ -2872,7 +2874,9 @@ public sealed class ReplicationClient
 		return abilities.GrantOrder.All(x => !PredictionScope.Lists(x.Ability!) || matches.Contains(x.Ability))
 			&& server.Zip(matches).All(x => x.Second is Ability ability
 				&& ability.Level == x.First.Level
-				&& ability.IsInhibited == x.First.IsInhibited);
+				&& ability.IsInhibited == x.First.IsInhibited
+				&& (x.First.IsLeaving
+					|| abilities.IsGrantedAs(ability, x.First.IsPermanent, x.First.IsRestInhibited)));
 	}
 
 	private Ability?[] MatchHere(EntityAbilities abilities, AbilityState[] server)

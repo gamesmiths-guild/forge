@@ -568,6 +568,90 @@ public class PredictionTests
 		}
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void The_owner_s_tick_revokes_a_permanent_grant_only_the_server_made(bool alsoFromAnEffect, bool isInhibited)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		ActiveEffectHandle? gift = null;
+		var revoked = new List<bool>();
+		var revokedThere = new List<bool>();
+		Tag marked = rig.ServerAssets.Tag("state.marked");
+		rig.Assets.OnEcho = x => revoked.Add(Revoke(x, rig.Assets.Strike));
+		rig.ServerAssets.OnEcho = x => revokedThere.Add(Revoke(x, rig.ServerAssets.Strike));
+
+		if (alsoFromAnEffect)
+		{
+			gift = rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(
+				GiftOf(
+					rig.ServerAssets.Strike,
+					1,
+					EffectVisibility.ServerOnly,
+					DurationType.Infinite,
+					isInhibited ? new TagRequirements(new TagContainer(rig.ServerAssets.Tags, [marked])) : null),
+				new EffectOwnership(rig.ServerPlayer, rig.ServerPlayer)));
+		}
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Strike, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(15);
+		Find(player, rig.Assets.Strike)!.IsInhibited.Should().BeFalse();
+		long corrections = rig.Mirror.Corrections;
+		rig.Press("right");
+
+		revoked.Should().Equal(true);
+		(Find(player, rig.Assets.Strike)?.IsInhibited).Should().Be(alsoFromAnEffect ? isInhibited : null);
+
+		rig.Idle(20);
+		revokedThere.Should().Equal(true);
+		(Find(player, rig.Assets.Strike)?.IsInhibited).Should().Be(alsoFromAnEffect ? isInhibited : null);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		if (gift is not null)
+		{
+			rig.ServerPlayer.EffectsManager.RemoveEffect(gift);
+			rig.Idle(15);
+			Find(player, rig.Assets.Strike).Should().BeNull();
+		}
+
+		static bool Revoke(Player player, AbilityData ability)
+		{
+			return Find(player, ability) is AbilityHandle handle
+				&& player.Abilities.RevokeAbility(handle, AbilityDeactivationPolicy.CancelImmediately);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_permanent_grant_the_server_never_made_does_not_keep_an_ability()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		ActiveEffectHandle? gift = rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(
+			GiftOf(rig.ServerAssets.Strike, 1, EffectVisibility.ServerOnly, DurationType.Infinite),
+			new EffectOwnership(rig.ServerPlayer, rig.ServerPlayer)));
+		rig.Idle(15);
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.Abilities.GrantAbilityPermanently(rig.Assets.Strike, 1, LevelComparison.None, x),
+			_ => { });
+
+		var revoked = new List<bool>();
+		rig.Assets.OnEcho = x => revoked.Add(x.Abilities.RevokeAbility(Find(x, rig.Assets.Strike)!));
+		rig.Press("right");
+
+		revoked.Should().Equal(false);
+		rig.ServerPlayer.EffectsManager.RemoveEffect(gift!);
+		rig.Idle(15);
+		Find(player, rig.Assets.Strike).Should().BeNull();
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void What_starts_after_a_restore_on_the_server_starts_after_the_ticks_before_it()
@@ -4138,7 +4222,12 @@ public class PredictionTests
 		return handle;
 	}
 
-	private static EffectData GiftOf(AbilityData ability, int level, EffectVisibility visibility, DurationType duration)
+	private static EffectData GiftOf(
+		AbilityData ability,
+		int level,
+		EffectVisibility visibility,
+		DurationType duration,
+		TagRequirements? ongoingTagRequirements = null)
 	{
 		return new EffectData(
 			"Gift",
@@ -4156,6 +4245,7 @@ public class PredictionTests
 						false,
 						LevelComparison.Higher),
 				]),
+				new TargetTagRequirementsEffectComponent(ongoingTagRequirements: ongoingTagRequirements),
 			],
 			visibility: visibility);
 	}

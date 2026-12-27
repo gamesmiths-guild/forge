@@ -711,6 +711,35 @@ public class EntityAbilities(IForgeEntity owner)
 		return true;
 	}
 
+	// Whether these grants, on the client predicting the entity, stand for the server's: a permanent one, and what else
+	// grants the ability there, inhibited or not, or null for nothing.
+	internal static bool AreGrantsAs(
+		IReadOnlyList<IAbilityGrantSource> grantSources,
+		bool isPermanent,
+		bool? isRestInhibited)
+	{
+		if (IsLeaving(grantSources))
+		{
+			return !isPermanent && isRestInhibited is null;
+		}
+
+		bool isPermanentHere = false;
+		bool hasRest = false;
+
+		for (int i = 0; i < grantSources.Count; i++)
+		{
+			if (grantSources[i] is ServerGrantSource server && server.IsInhibited != isRestInhibited)
+			{
+				return false;
+			}
+
+			isPermanentHere |= grantSources[i] is PermanentGrantSource;
+			hasRest |= IsRest(grantSources[i]);
+		}
+
+		return isPermanentHere == isPermanent && (hasRest || isRestInhibited is null);
+	}
+
 	internal void ForgetGrantsInTick()
 	{
 		_grantedInTick.Clear();
@@ -925,7 +954,13 @@ public class EntityAbilities(IForgeEntity owner)
 
 	// Makes an ability stand as it does on the server, on the client predicting the entity. A listener that throws as
 	// its runs end doesn't keep it from the rest.
-	internal void TakeServerState(Ability ability, int level, bool isInhibited, bool runsInhibited, bool isLeaving)
+	internal void TakeServerState(
+		Ability ability,
+		int level,
+		bool isInhibited,
+		bool runsInhibited,
+		bool isPermanent,
+		bool? isRestInhibited)
 	{
 		ExceptionDispatchInfo? failure = null;
 
@@ -959,10 +994,24 @@ public class EntityAbilities(IForgeEntity owner)
 
 		ability.IsInhibited = isInhibited;
 
-		// What grants it there may not be here.
-		if (grantSources.RemoveAll(x => x is ServerGrantSource) > 0 || (!isLeaving && IsLeaving(grantSources)))
+		// What grants it there may not be here. One that goes once its run ends keeps its grants until its run is in.
+		if (isPermanent || isRestInhibited is not null)
 		{
-			grantSources.Add(new ServerGrantSource(isInhibited));
+			bool stoodForRest = grantSources.RemoveAll(x => x is ServerGrantSource) > 0;
+
+			if (!isPermanent)
+			{
+				grantSources.RemoveAll(x => x is PermanentGrantSource);
+			}
+			else if (!grantSources.Exists(x => x is PermanentGrantSource))
+			{
+				grantSources.Add(new PermanentGrantSource());
+			}
+
+			if (isRestInhibited is bool isServerInhibited && (stoodForRest || !grantSources.Exists(IsRest)))
+			{
+				grantSources.Add(new ServerGrantSource(isServerInhibited));
+			}
 		}
 
 		NotifyAbilityChanged(ability, wasInhibited, previousLevel, failure);
@@ -1051,10 +1100,22 @@ public class EntityAbilities(IForgeEntity owner)
 		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) && sources.Count > 0;
 	}
 
-	// Whether the ability goes once its run ends.
-	internal bool IsLeaving(Ability ability)
+	internal bool IsGrantedAs(Ability ability, bool isPermanent, bool? isRestInhibited)
 	{
-		return IsLeaving(_grantSources[ability]);
+		return AreGrantsAs(_grantSources[ability], isPermanent, isRestInhibited);
+	}
+
+	internal bool IsPermanent(Ability ability)
+	{
+		return _grantSources[ability].Exists(x => x is PermanentGrantSource);
+	}
+
+	// Whether what grants the ability, but for a permanent grant and a single activation, is inhibited, or null for
+	// nothing.
+	internal bool? IsRestInhibited(Ability ability)
+	{
+		List<IAbilityGrantSource> rest = _grantSources[ability].FindAll(IsRest);
+		return rest.Count > 0 ? AreInhibited(rest) : null;
 	}
 
 	internal void BeginChange()
@@ -1149,6 +1210,18 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			handle.Ability!.AddHolds(holds);
 		}
+	}
+
+	// Whether it's neither a permanent grant nor a single activation's.
+	private static bool IsRest(IAbilityGrantSource grantSource)
+	{
+		return grantSource is not (PermanentGrantSource or TransientGrantSource);
+	}
+
+	private static bool AreInhibited(List<IAbilityGrantSource> grantSources)
+	{
+		return grantSources.TrueForAll(
+			x => x.IsInhibited && x.InhibitionPolicy != AbilityDeactivationPolicy.Ignore);
 	}
 
 	private static bool MatchesTags(Ability ability, TagContainer tagsToActivate)
@@ -1513,7 +1586,6 @@ public class EntityAbilities(IForgeEntity owner)
 		// Ignore, since that policy means the grant does not react to its effect being inhibited at all.
 		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? grantSources)
 			&& grantSources.Count > 0
-			&& grantSources.TrueForAll(
-				source => source.IsInhibited && source.InhibitionPolicy != AbilityDeactivationPolicy.Ignore);
+			&& AreInhibited(grantSources);
 	}
 }

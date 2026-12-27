@@ -416,6 +416,7 @@ public sealed class EntitySnapshot
 			writer.Open(ability.Ability.AbilityData.Name);
 			writer.Write("Level", ability.State.Level);
 			writer.Write("Inhibited", ability.State.IsInhibited ? 1 : 0);
+			writer.Write("Permanent", Array.Exists(ability.GrantSources, x => x is PermanentGrantSource) ? 1 : 0);
 
 			if (ability.Ability.IsPredictable())
 			{
