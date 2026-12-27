@@ -456,6 +456,39 @@ public class PredictionTests
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void A_run_the_server_starts_begins_at_the_level_it_began_at_there(bool grantsInTheSameTick)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		if (!grantsInTheSameTick)
+		{
+			Grant(1);
+			rig.Idle(30);
+		}
+
+		var levels = new List<int>();
+		player.Abilities.OnAbilityActivated += x => levels.Add(x.Level);
+
+		Grant(1);
+		Run(rig, rig.ServerAssets.Gift, rig.ServerPlayer);
+		Grant(3);
+		rig.Idle(15);
+
+		levels.Should().NotBeEmpty().And.OnlyContain(x => x == 1);
+		Find(player, rig.Assets.Gift)!.Level.Should().Be(3);
+
+		void Grant(int level)
+		{
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+				rig.ServerAssets.Gift, level, LevelComparison.Higher, rig.ServerPlayer);
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void Abilities_from_the_setup_are_told_apart_after_the_server_clears_one(bool serverKnowsIds)
 	{
 		var rig = new Rig(NetworkConditions.Good);

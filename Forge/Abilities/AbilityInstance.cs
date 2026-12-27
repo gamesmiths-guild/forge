@@ -50,6 +50,9 @@ internal sealed class AbilityInstance
 	// The tick the owner had last advanced through when the activation came, which it came after.
 	internal long AfterTick { get; }
 
+	// The ability's level when the instance began.
+	internal int Level { get; }
+
 	// Whether the client predicting the owner has the run too.
 	internal bool RunsOnOwner => _ability.Owner.Abilities.TracksPrediction && _ability.IsPredictable();
 
@@ -62,6 +65,7 @@ internal sealed class AbilityInstance
 		Handle = new AbilityInstanceHandle(this);
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
 		AfterTick = ability.Owner.EffectsManager.AdvancedTick;
+		Level = ability.Level;
 	}
 
 	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given, and so does a

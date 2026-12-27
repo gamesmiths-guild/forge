@@ -908,9 +908,17 @@ internal sealed class Ability
 	}
 
 	// Starts, on the client predicting the owner, a run the server started from outside the owner's tick, as the server
-	// did. Returns the run, or null when the ability can't run here.
-	internal AbilityInstance? ActivateForServer(IForgeEntity? abilityTarget, float magnitude)
+	// did, at the level the ability had then, which the rest of that tick can have changed. Returns the run, or null
+	// when the ability can't run here.
+	internal AbilityInstance? ActivateForServer(
+		IForgeEntity? abilityTarget,
+		int level,
+		float magnitude,
+		ref ExceptionDispatchInfo? failure)
 	{
+		int levelAfter = Level;
+		ExceptionDispatchInfo? raising = SetLevel(level);
+		failure ??= raising;
 		Owner.Abilities.ActivatingForServer = true;
 
 		try
@@ -927,6 +935,8 @@ internal sealed class Ability
 		finally
 		{
 			Owner.Abilities.ActivatingForServer = false;
+			raising = SetLevel(levelAfter);
+			failure ??= raising;
 		}
 	}
 

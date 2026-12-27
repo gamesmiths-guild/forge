@@ -313,6 +313,7 @@ internal sealed class Prediction(
 	public readonly record struct ServerRun(
 		uint AbilityNumber,
 		uint TargetId,
+		int Level,
 		float Magnitude,
 		long AfterTick);
 }

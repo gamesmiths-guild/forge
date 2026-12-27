@@ -859,6 +859,7 @@ public sealed class ReplicationClient
 			prediction.Runs[instance] = new Prediction.ServerRun(
 				created.AbilityNumber,
 				created.Target,
+				created.Level,
 				created.Magnitude,
 				after);
 		}
@@ -2764,10 +2765,15 @@ public sealed class ReplicationClient
 		ref ExceptionDispatchInfo? failure)
 	{
 		AbilityInstance? run = null;
+		ExceptionDispatchInfo? raising = null;
 		Attempt(
-			() => run = prediction.AbilityOf(server.AbilityNumber)?
-				.ActivateForServer(_resolve(new NetworkEntityId(server.TargetId)), server.Magnitude),
+			() => run = prediction.AbilityOf(server.AbilityNumber)?.ActivateForServer(
+				_resolve(new NetworkEntityId(server.TargetId)),
+				server.Level,
+				server.Magnitude,
+				ref raising),
 			ref failure);
+		failure ??= raising;
 		return run;
 	}
 

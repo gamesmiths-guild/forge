@@ -87,11 +87,11 @@ internal sealed class ReplicatedGraph
 		AssetIndex = assetIndex;
 		TargetId = context.Target?.NetworkId.Value ?? 0;
 		SourceId = context.Source?.NetworkId.Value ?? 0;
-		Level = context.Level;
 		Magnitude = context.Magnitude;
 		AbilityInstance? run = context.InstanceHandle.AbilityInstance;
 		TakenInByOwner = run is { RunsOnOwner: true, IsFromOutside: true };
 		PredictedByOwner = run is { RunsOnOwner: true, IsFromOutside: false };
+		Level = run?.Level ?? context.Level;
 		AbilityNumber = run?.AbilityNumber ?? 0;
 		AfterTick = run?.AfterTick ?? -1;
 
