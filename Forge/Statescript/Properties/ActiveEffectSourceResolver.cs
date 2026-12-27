@@ -16,7 +16,7 @@ namespace Gamesmiths.Forge.Statescript.Properties;
 /// </remarks>
 /// <param name="handleResolver">The resolver that produces the active effect handle to inspect.</param>
 public class ActiveEffectSourceResolver(IObjectResolver<ActiveEffectHandle> handleResolver)
-	: ObjectResolver<IForgeEntity>, IEntityResolver
+	: ObjectResolver<IForgeEntity>, IEntityResolver, ISourceResolver
 {
 	private readonly IObjectResolver<ActiveEffectHandle> _handleResolver = handleResolver
 		?? throw new ArgumentNullException(nameof(handleResolver));
@@ -25,6 +25,11 @@ public class ActiveEffectSourceResolver(IObjectResolver<ActiveEffectHandle> hand
 	[return: MaybeNull]
 	public override IForgeEntity Resolve(GraphContext graphContext)
 	{
-		return _handleResolver.Resolve(graphContext)?.Effect?.Ownership.Source;
+		return ((ISourceResolver)this).ResolveSource(graphContext).Source;
+	}
+
+	EffectOwnership ISourceResolver.ResolveSource(GraphContext graphContext)
+	{
+		return _handleResolver.Resolve(graphContext)?.Effect?.Ownership ?? default;
 	}
 }

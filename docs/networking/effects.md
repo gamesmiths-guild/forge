@@ -101,6 +101,8 @@ An effect's owner and source are sent as their `NetworkId`s, and `Effect.Ownersh
 
 The abilities an effect grants come from the same source, and so do their costs and cooldowns. Abilities granted by two entities the client doesn't have stay two abilities there, as on the server, and each run the server starts goes to the right one.
 
+A run's graph passes the source on the same way. What it applies, grants or looks up through the ability's source, or through an active effect's owner or source, keeps the id on a client without the entity. A behavior in code keeps it by giving its effects `context.Ownership`, not an ownership made from `context.Source`. A variable holds only the entity too, so read the source where it's used instead of storing it.
+
 ## Time
 
 An effect's end is sent as a tick, so an effect that's only running sends nothing at all, however long it runs. A client works out what's left from the newest state it holds. A client that joins late, or an entity that comes back into relevancy, hears the same end, so what's left is right from the start.

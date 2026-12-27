@@ -209,19 +209,8 @@ public class EntityAbilities(IForgeEntity owner)
 		IForgeEntity? source = null,
 		bool exactSourceMatch = false)
 	{
-		Ability? ability = GrantedAbilities.FirstOrDefault(
-			x => x?.Ability?.AbilityData == abilityData
-				&& (exactSourceMatch
-					? x.Ability.IsGrantedBy(new EffectOwnership(null, source))
-					: source is null || x.Ability.SourceEntity == source))?.Ability;
-		if (ability is not null)
-		{
-			abilityHandle = ability.Handle;
-			return true;
-		}
-
-		abilityHandle = null;
-		return false;
+		abilityHandle = FindGrant(abilityData, new EffectOwnership(null, source), exactSourceMatch)?.Handle;
+		return abilityHandle is not null;
 	}
 
 	/// <summary>
@@ -779,11 +768,14 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 	}
 
-	// The ability the ownership's source granted, whether or not this machine has that source.
-	internal Ability? FindGrant(AbilityData abilityData, EffectOwnership grantedBy)
+	// The ability the ownership's source granted, whether or not this machine has that source. Without an exact match,
+	// an ownership with no source finds one from any.
+	internal Ability? FindGrant(AbilityData abilityData, EffectOwnership grantedBy, bool exactSourceMatch = true)
 	{
-		return GrantOrder
-			.Find(x => x.Ability!.AbilityData == abilityData && x.Ability.IsGrantedBy(grantedBy))?.Ability;
+		bool isFromAny = !exactSourceMatch && grantedBy.Source is null && !grantedBy.SourceId.IsValid;
+
+		return GrantOrder.Find(x => x.Ability!.AbilityData == abilityData
+			&& (isFromAny || x.Ability.IsGrantedBy(grantedBy)))?.Ability;
 	}
 
 	internal AbilityHandle GrantPermanently(

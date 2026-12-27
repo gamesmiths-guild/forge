@@ -1751,11 +1751,10 @@ public sealed class ReplicationClient
 		}
 
 		// Found as they're read, so one that arrives after the run started still is.
-		var source = new NetworkEntityId(creation.Source);
 		var target = new NetworkEntityId(creation.Target);
 		var context = new AbilityBehaviorContext(
 			mirror.Entity,
-			() => _resolve(source),
+			() => Ownership(0, creation.Source) with { Owner = mirror.Entity },
 			() => _resolve(target),
 			creation.Level,
 			creation.Magnitude);

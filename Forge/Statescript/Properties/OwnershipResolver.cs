@@ -19,8 +19,11 @@ public class OwnershipResolver(
 	/// <inheritdoc/>
 	public override EffectOwnership Resolve(GraphContext graphContext)
 	{
-		return new EffectOwnership(
-			_ownerResolver?.Resolve(graphContext),
-			_sourceResolver?.Resolve(graphContext));
+		EffectOwnership owner = EffectResolverUtilities.ResolveSource(graphContext, _ownerResolver);
+		return EffectResolverUtilities.ResolveSource(graphContext, _sourceResolver) with
+		{
+			Owner = owner.Source,
+			MissingOwner = owner.MissingSource,
+		};
 	}
 }

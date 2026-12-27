@@ -20,6 +20,7 @@ using Gamesmiths.Forge.Statescript.Nodes;
 using Gamesmiths.Forge.Statescript.Nodes.Action;
 using Gamesmiths.Forge.Statescript.Nodes.Condition;
 using Gamesmiths.Forge.Statescript.Nodes.State;
+using Gamesmiths.Forge.Statescript.Ports;
 using Gamesmiths.Forge.Statescript.Properties;
 using Gamesmiths.Forge.Tags;
 using Gamesmiths.Forge.Tests.Helpers;
@@ -1188,16 +1189,8 @@ public class PredictionTests
 		rig.Server.Replication!.Unregister(gone);
 		rig.Idle(10);
 
-		// Both grant it without a source at the same tick, which the owner gets to first, and it answers the tag.
-		player.Abilities.GrantAbilityPermanently(rig.Assets.Answer, 1, LevelComparison.None, null);
-		long granted = rig.Client.Clock.Tick;
-
-		while (rig.Server.Clock.Tick <= granted)
-		{
-			rig.Idle(1);
-		}
-
-		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Answer, 1, LevelComparison.None, null);
+		// It answers the tag.
+		GrantOnBoth(rig, player, x => x.Answer);
 		Apply(rig, rig.ServerAssets.Shout);
 		rig.Idle(10);
 
@@ -1280,6 +1273,100 @@ public class PredictionTests
 
 		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.slowed")).Should().BeTrue("its run committed the cooldown");
 		rig.Mirror.Corrections.Should().Be(corrections, "both machines know the cooldown's source by the same id");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_a_run_applies_for_an_entity_the_owner_does_not_have_needs_no_correction()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		Lend(rig, rig.ServerAssets.KeepsakeLoan, gone);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+		rig.Idle(24);
+
+		player.EffectsManager.GetActiveEffects().Count(x => rig.Assets.Ripples.Contains(x.Effect!.EffectData))
+			.Should().Be(rig.Assets.Ripples.Length);
+		rig.Mirror.Corrections.Should().Be(corrections, "both machines know the ability's source by the same id");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_a_run_grants_has_the_run_s_source_once_the_client_does()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		relevancy.Hidden = source;
+		rig.Idle(10);
+		Lend(rig, rig.ServerAssets.KeepsakeLoan, source);
+		rig.Idle(8);
+		rig.Press("right");
+		rig.Idle(12);
+
+		relevancy.Hidden = null;
+		rig.Idle(8);
+
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		player.Abilities.TryGetAbility(rig.Assets.Poise, out _, mirrored).Should().BeTrue();
+		player.Abilities.TryGetAbility(rig.Assets.Trinket, out _, mirrored).Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_finds_the_ability_of_a_source_the_owner_does_not_have()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		AbilityHandle other = GrantOnBoth(rig, player, x => x.Trinket);
+		Lend(rig, rig.ServerAssets.KeepsakeLoan, gone);
+		rig.Idle(12);
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+
+		rig.Press("right");
+		rig.Idle(12);
+
+		started.Should().HaveCount(3, "the loan's two abilities start, and the trinket one of them grants");
+		started.Should().NotContain(other, "nobody asked for the one without a source");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_source_a_run_reads_is_whatever_the_client_has_of_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		rig.Idle(10);
+		Lend(rig, rig.ServerAssets.KeepsakeLoan, source);
+		rig.Idle(8);
+		rig.Press("right");
+		rig.Idle(12);
+		AbilityBehaviorContext run = rig.Assets.Held!;
+		run.Source.Should().Be(rig.Mirror.Entities.Single(x => x != player));
+
+		relevancy.Hidden = source;
+		rig.Idle(8);
+		run.Source.Should().BeNull("the source left");
+		run.Ownership.Source.Should().BeNull();
+
+		relevancy.Hidden = null;
+		rig.Idle(8);
+		run.Source.Should().Be(rig.Mirror.Entities.Single(x => x != player));
 	}
 
 	[Fact]
@@ -2059,6 +2146,29 @@ public class PredictionTests
 			.First(x => x is not null)!.GrantedAbilities;
 	}
 
+	// Has both machines grant an ability without a source at the same tick, which the owner gets to first.
+	private static AbilityHandle GrantOnBoth(Rig rig, Player player, Func<Assets, AbilityData> ability)
+	{
+		AbilityHandle handle = player.Abilities.GrantAbilityPermanently(
+			ability(rig.Assets),
+			1,
+			LevelComparison.None,
+			null);
+		long granted = rig.Client.Clock.Tick;
+
+		while (rig.Server.Clock.Tick <= granted)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			ability(rig.ServerAssets),
+			1,
+			LevelComparison.None,
+			null);
+		return handle;
+	}
+
 	private static void Apply(Rig rig, EffectData effect)
 	{
 		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(effect, new EffectOwnership(null, null)));
@@ -2263,6 +2373,19 @@ public class PredictionTests
 
 		// Grants an ability bound to right: commits a two seconds long cooldown, and is over at once.
 		public EffectData TiringLoan { get; }
+
+		// Grants two abilities bound to right: one applies the ripples, grants poise and trinket and starts the
+		// trinket, all from its own source, and the other runs on.
+		public EffectData KeepsakeLoan { get; }
+
+		// Two seconds long.
+		public EffectData[] Ripples { get; }
+
+		// Waits half a second.
+		public AbilityData Trinket { get; }
+
+		// The last run of the keepsake that runs on.
+		public AbilityBehaviorContext? Held { get; set; }
 
 		// Half a second, for the server alone to know of: blocks the answer.
 		public EffectData Hush { get; }
@@ -2478,6 +2601,26 @@ public class PredictionTests
 				inputBinding: AbilityInputBinding.ForAction("right"));
 			TiringLoan = LoanOf("Tiring loan", tiring);
 
+			Ripples =
+			[
+				.. Enumerable.Range(1, 3).Select(x => new EffectData(
+					$"Ripple {x}",
+					new DurationData(
+						DurationType.HasDuration,
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))))),
+			];
+			Trinket = new AbilityData("Trinket", behaviorFactory: () => new GraphAbilityBehavior(wait));
+			Graph keepsake = PassOn();
+			var ripple = new AbilityData(
+				"Ripple",
+				behaviorFactory: () => new GraphAbilityBehavior(keepsake),
+				inputBinding: AbilityInputBinding.ForAction("right"));
+			var hold = new AbilityData(
+				"Hold",
+				behaviorFactory: () => new HoldBehavior(this),
+				inputBinding: AbilityInputBinding.ForAction("right"));
+			KeepsakeLoan = LoanOf("Keepsake loan", ripple, hold);
+
 			Shoot = new AbilityData(
 				"Shoot",
 				behaviorFactory: () => new ShootBehavior(this),
@@ -2510,6 +2653,16 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://loan", Loan);
 			Registry.Register(AssetKind.Effect, "uid://tiring-loan", TiringLoan);
 			Registry.Register(AssetKind.Effect, "uid://rest", rest);
+			Registry.Register(AssetKind.Effect, "uid://keepsake-loan", KeepsakeLoan);
+
+			for (int i = 0; i < Ripples.Length; i++)
+			{
+				Registry.Register(AssetKind.Effect, $"uid://ripple-{i}", Ripples[i]);
+			}
+
+			Registry.Register(AssetKind.Ability, "uid://ripple", ripple);
+			Registry.Register(AssetKind.Ability, "uid://hold", hold);
+			Registry.Register(AssetKind.Ability, "uid://trinket", Trinket);
 			Registry.Register(AssetKind.Ability, "uid://tiring", tiring);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
 			Registry.Register(AssetKind.Ability, "uid://chant", Chant);
@@ -2584,6 +2737,68 @@ public class PredictionTests
 			graph.AddConnection(new Connection(
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
 				wait.InputPorts[StateNode<StateNodeContext>.InputPort]));
+			return graph;
+		}
+
+		// What it applies, grants and starts comes from the run's own source, named in each way a graph can.
+		private Graph PassOn()
+		{
+			var graph = new Graph();
+			GraphVariableDefinitions definitions = graph.VariableDefinitions;
+			var second = new ObjectVariableResolver<ActiveEffectHandle>("second");
+			definitions.DefineObjectVariable<ActiveEffectHandle>("second");
+			definitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+			definitions.DefineObjectProperty("source", new AbilitySourceResolver());
+			definitions.DefineObjectVariable("poise", Poise);
+			definitions.DefineObjectVariable("trinket", Trinket);
+			definitions.DefineObjectProperty("ripple 0", new EffectFromDataResolver(Ripples[0]));
+			definitions.DefineObjectProperty("ripple 1", new EffectFromDataResolver(
+				Ripples[1],
+				ownershipResolver: new OwnershipResolver(new AbilitySourceResolver(), new AbilitySourceResolver())));
+			definitions.DefineObjectProperty("ripple 2", new EffectFromDataResolver(
+				Ripples[2],
+				ownershipResolver: new OwnershipResolver(
+					new ActiveEffectOwnerResolver(second),
+					new ActiveEffectSourceResolver(second))));
+			OutputPort last = graph.EntryNode.OutputPorts[EntryNode.OutputPort];
+
+			for (int i = 0; i < Ripples.Length; i++)
+			{
+				var apply = new ApplyEffectNode();
+				graph.AddNode(apply);
+				apply.BindInput(ApplyEffectNode.EffectInput, $"ripple {i}");
+				apply.BindInput(ApplyEffectNode.TargetInput, "owner");
+
+				if (i == 1)
+				{
+					apply.BindOutput(ApplyEffectNode.ActiveEffectOutput, "second");
+				}
+
+				graph.AddConnection(new Connection(last, apply.InputPorts[ActionNode.InputPort]));
+				last = apply.OutputPorts[ActionNode.OutputPort];
+			}
+
+			var forGood = new GrantAbilityPermanentlyNode();
+			graph.AddNode(forGood);
+			forGood.BindInput(GrantAbilityPermanentlyNode.AbilityDataInput, "trinket");
+			forGood.BindInput(GrantAbilityPermanentlyNode.SourceInput, "source");
+			graph.AddConnection(new Connection(last, forGood.InputPorts[ActionNode.InputPort]));
+			var whileActive = new GrantAbilityNode();
+			graph.AddNode(whileActive);
+			whileActive.BindInput(GrantAbilityNode.AbilityDataInput, "poise");
+			whileActive.BindInput(GrantAbilityNode.SourceInput, "source");
+			graph.AddConnection(new Connection(
+				forGood.OutputPorts[ActionNode.OutputPort],
+				whileActive.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+			var start = new TryActivateAbilityNode();
+			graph.AddNode(start);
+			definitions.DefineObjectProperty(
+				"own trinket",
+				new GetAbilityHandleResolver(Trinket, sourceResolver: new AbilitySourceResolver()));
+			start.BindInput(TryActivateAbilityNode.AbilityInput, "own trinket");
+			graph.AddConnection(new Connection(
+				forGood.OutputPorts[ActionNode.OutputPort],
+				start.InputPorts[ConditionNode.InputPort]));
 			return graph;
 		}
 
@@ -2718,6 +2933,19 @@ public class PredictionTests
 			{
 				Context.Ability?.InstanceHandle.End();
 			}
+		}
+	}
+
+	private sealed class HoldBehavior(Assets assets) : RollbackBehavior<ShootContext>
+	{
+		public override void OnStarted(AbilityBehaviorContext context)
+		{
+			base.OnStarted(context);
+			assets.Held = context;
+		}
+
+		public override void OnEnded(AbilityBehaviorContext context)
+		{
 		}
 	}
 
