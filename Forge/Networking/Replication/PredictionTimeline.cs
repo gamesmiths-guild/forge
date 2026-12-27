@@ -24,6 +24,9 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	private long _newestTick;
 	private int _count;
 
+	// The tick the members advanced through last, when it couldn't be recorded: running it again only records it.
+	private long? _unrecorded;
+
 	// Raised as a member goes to limbo, once it let go of everything.
 	public event Action<IForgeEntity>? EnteredLimbo;
 
@@ -187,6 +190,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		}
 
 		_joining.Clear();
+		_unrecorded = null;
 		CurrentTick = tick;
 		RefreshLive();
 
@@ -352,13 +356,18 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// Keeps the first exception, and throws it if the tick then can't be recorded.
 	private void AdvanceAndRecord(long tick, double deltaTime, bool again, ref ExceptionDispatchInfo? failure)
 	{
-		ExceptionDispatchInfo? advancing = Advance(tick, deltaTime);
-		failure ??= advancing;
+		if (_unrecorded != tick)
+		{
+			ExceptionDispatchInfo? advancing = Advance(tick, deltaTime);
+			failure ??= advancing;
+			_unrecorded = tick;
+		}
 
 		try
 		{
 			ExceptionDispatchInfo? recording = Record(tick, again);
 			failure ??= recording;
+			_unrecorded = null;
 		}
 		catch (Exception) when (failure is not null)
 		{

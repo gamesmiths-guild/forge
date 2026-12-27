@@ -215,6 +215,7 @@ public class SpawnPredictionTests
 		rig.JoinWithPlayer();
 		Player player = rig.ClientPlayer!;
 		long skipped = rig.Client.Clock.Tick + 1;
+		var thrown = new List<string>();
 		player.Mover.Moving = () => ThrowAt(skipped, "mover");
 		player.Mover.Capturing = () => ThrowAt(skipped + 1, "capture");
 		rig.Client.Clock.Set(skipped + 1);
@@ -222,13 +223,51 @@ public class SpawnPredictionTests
 		rig.Invoking(x => x.Mirror.Predict(skipped + 1, rig.Client.Clock.FixedDeltaTime))
 			.Should().Throw<InvalidOperationException>().WithMessage("mover");
 
+		thrown.Should().Equal("mover", "capture");
+
 		void ThrowAt(long tick, string message)
 		{
 			if (EntitySimulation.TickOf(player) == tick)
 			{
+				thrown.Add(message);
 				throw new InvalidOperationException(message);
 			}
 		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false, 1)]
+	[InlineData(true, 2)]
+	public void A_tick_that_could_not_be_recorded_runs_again_only_after_a_correction(bool isCorrected, int runs)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player player = rig.ClientPlayer!;
+		WalkingMover pushed = rig.ServerPlayer.Mover;
+		Vector3 push = isCorrected ? Vector3.One : Vector3.Zero;
+		pushed.Moving = () => pushed.RestoreState(pushed.Body with { Position = pushed.Body.Position + push });
+
+		// The packet after the failed tick arrives before the next one.
+		rig.Idle(31);
+		long corrections = rig.Mirror.Corrections;
+		long unrecorded = rig.Client.Clock.Tick + 1;
+		int ran = 0;
+		player.Mover.Moving = () => ran += EntitySimulation.TickOf(player) == unrecorded ? 1 : 0;
+		player.Mover.Capturing = () =>
+		{
+			if (EntitySimulation.TickOf(player) == unrecorded)
+			{
+				player.Mover.Capturing = null;
+				throw new InvalidOperationException("capture");
+			}
+		};
+		rig.Invoking(x => x.Idle(10)).Should().Throw<InvalidOperationException>().WithMessage("capture");
+
+		rig.Idle(1);
+
+		ran.Should().Be(runs);
+		(rig.Mirror.Corrections > corrections).Should().Be(isCorrected);
 	}
 
 	[Fact]

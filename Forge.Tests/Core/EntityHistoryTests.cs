@@ -173,6 +173,33 @@ public class EntityHistoryTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 
 	[Fact]
 	[Trait("Simulation", "History")]
+	public void A_replay_goes_on_after_a_tick_that_ran_and_could_not_be_recorded()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var history = new EntityHistory(entity, capacity: 8, Step);
+		RunAndRecord(entity, history, 1, 4);
+		history.Rollback(1);
+		var ran = new List<long>();
+		var mover = new CallbackMover(() =>
+		{
+			ran.Add(EntitySimulation.TickOf(entity));
+
+			if (ran.Count == 2)
+			{
+				entity.Mover = new UncapturableMover();
+			}
+		});
+		entity.Mover = mover;
+		history.Invoking(x => x.Replay(4)).Should().Throw<InvalidOperationException>();
+		entity.Mover = mover;
+
+		history.Replay(4);
+
+		ran.Should().Equal(2, 3, 4);
+	}
+
+	[Fact]
+	[Trait("Simulation", "History")]
 	public void A_correction_made_after_a_rollback_is_what_the_next_rollback_brings_back()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
