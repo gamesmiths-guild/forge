@@ -429,17 +429,30 @@ public sealed class ReplicationClient
 		// One the clock already passed by more than the timeline holds starts over.
 		long next = newest + 1 <= tick - _timeline.Capacity ? tick : newest + 1;
 
+		ExceptionDispatchInfo? failure = null;
+
 		for (long held = next; held < tick; held++)
 		{
-			_timeline.TickHeld(held, fixedDeltaTime);
+			ExceptionDispatchInfo? holding = _timeline.TickHeld(held, fixedDeltaTime);
+			failure ??= holding;
 		}
 
 		if (next <= tick)
 		{
-			_timeline.Tick(tick, fixedDeltaTime);
+			ExceptionDispatchInfo? ticking = _timeline.Tick(tick, fixedDeltaTime);
+			failure ??= ticking;
 		}
 
-		ReleaseUnreachable();
+		try
+		{
+			ReleaseUnreachable();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -595,16 +608,18 @@ public sealed class ReplicationClient
 	{
 		InterpolationDelay.Clear();
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Mirror mirror in new List<Mirror>(_mirrors.Values))
 		{
-			Unbind(mirror, despawn: !mirror.Placed);
+			Attempt(() => Unbind(mirror, despawn: !mirror.Placed), ref failure);
 		}
 
 		// What this client spawned that the server's spawn never bound goes too.
 		foreach (Prediction prediction in _timeline?.Members.ToArray() ?? [])
 		{
-			_timeline!.Shelve(prediction);
-			Release(prediction);
+			Attempt(() => _timeline!.Shelve(prediction), ref failure);
+			Release(prediction, ref failure);
 		}
 
 		_spawnKeys.ForgetAfter(long.MinValue);
@@ -622,6 +637,7 @@ public sealed class ReplicationClient
 		_shownTick = -1;
 		_ackMask = 0;
 		_ackPending = false;
+		failure?.Throw();
 	}
 
 	internal void Receive(BitReader reader, double? serverTickNow = null)
@@ -661,16 +677,31 @@ public sealed class ReplicationClient
 		// The packet is acknowledged, so a correction that throws costs nothing else of it.
 		ExceptionDispatchInfo? failure = null;
 
-		if (_timeline is not null)
+		if (_timeline is PredictionTimeline timeline)
 		{
 			try
 			{
 				ShelveUnconfirmed(tick);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
+			// One newer than the timeline simulated, with the client's clock behind the server's, is run up to first.
+			for (long behind = (timeline.NewestTick ?? tick) + 1; behind <= tick; behind++)
+			{
+				ExceptionDispatchInfo? holding = timeline.TickHeld(behind, timeline.FixedDeltaTime);
+				failure ??= holding;
+			}
+
+			try
+			{
 				Reconcile(tick);
 			}
 			catch (Exception exception)
 			{
-				failure = ExceptionDispatchInfo.Capture(exception);
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
 
@@ -1966,16 +1997,10 @@ public sealed class ReplicationClient
 	// bound joins the timeline, and one the server has that the timeline no longer makes comes back at the tick it was
 	// made in. Each entity the packet checks is checked against what this client simulated for that tick, and the whole
 	// timeline is put right when one differs or has to change before then. A tick older than the timeline holds can't
-	// be checked, and one newer than it simulated, with the client's clock behind the server's, is run up to first.
+	// be checked, and one newer than it simulated was run up to first.
 	private void Reconcile(long tick)
 	{
 		PredictionTimeline timeline = Timeline;
-
-		for (long behind = (timeline.NewestTick ?? tick) + 1; behind <= tick; behind++)
-		{
-			timeline.TickHeld(behind, timeline.FixedDeltaTime);
-		}
-
 		long from = tick;
 		bool correct = false;
 
@@ -2467,10 +2492,21 @@ public sealed class ReplicationClient
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Prediction prediction in shelved)
 		{
-			_timeline.Shelve(prediction);
+			try
+			{
+				_timeline.Shelve(prediction);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	// Lets go for good of what no correction can reach anymore: a spawn this client made that the server didn't, once
@@ -2494,11 +2530,13 @@ public sealed class ReplicationClient
 			}
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		if (unreachable is not null)
 		{
 			foreach (Prediction prediction in unreachable)
 			{
-				Release(prediction);
+				Release(prediction, ref failure);
 			}
 		}
 
@@ -2509,6 +2547,8 @@ public sealed class ReplicationClient
 		{
 			prediction.Entity.Shots?.ForgetConfirmedBefore(oldest);
 		}
+
+		failure?.Throw();
 	}
 
 	// Forgets the keys of despawned spawns made before the tick. Apart from the method that calls it, so the lambda's
@@ -2531,11 +2571,17 @@ public sealed class ReplicationClient
 	}
 
 	// Hands an entity the timeline lets go of to the host to take away.
-	private void Release(Prediction prediction)
+	private void Release(Prediction prediction, ref ExceptionDispatchInfo? failure)
 	{
 		_timeline!.Remove(prediction);
-		Despawned?.Invoke(prediction.Entity);
-		Host?.Despawn(prediction.Entity);
+		HandOver(prediction.Entity, ref failure);
+	}
+
+	// The host takes the entity away even if a listener throws, since nothing here names it anymore.
+	private void HandOver(IForgeEntity entity, ref ExceptionDispatchInfo? failure)
+	{
+		Attempt(() => Despawned?.Invoke(entity), ref failure);
+		Attempt(() => Host?.Despawn(entity), ref failure);
 	}
 
 	// An effect the server says is on the entity, taken in here after a tick, as the server had it then.
@@ -2961,8 +3007,7 @@ public sealed class ReplicationClient
 
 		if (despawn)
 		{
-			Despawned?.Invoke(mirror.Entity);
-			Host?.Despawn(mirror.Entity);
+			HandOver(mirror.Entity, ref failure);
 		}
 
 		failure?.Throw();

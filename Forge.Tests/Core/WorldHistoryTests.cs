@@ -155,6 +155,32 @@ public class WorldHistoryTests(TagsAndCuesFixture fixture) : IClassFixture<TagsA
 
 	[Fact]
 	[Trait("Simulation", "World")]
+	public void A_listener_that_throws_keeps_no_entity_from_limbo_or_from_coming_back()
+	{
+		TestEntity a = Entity();
+		TestEntity b = Entity();
+		WorldHistory world = World(16, a, b);
+		List<string> changes = Watch(world, a, b);
+		world.EnteredLimbo += _ => throw new InvalidOperationException("listener");
+		world.LeftLimbo += _ => throw new InvalidOperationException("listener");
+		Run(world, 1, 2);
+		string aAtTwo = Describe(a);
+		string bAtTwo = Describe(b);
+		world.Remove(a);
+		world.Remove(b);
+
+		world.Invoking(x => Run(x, 3, 3)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+		changes.Should().Equal("entered a", "entered b");
+		world.Invoking(x => x.Rollback(2)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+
+		changes.Should().Equal("entered a", "entered b", "left a", "left b");
+		world.Entities.Should().Equal(a, b);
+		Describe(a).Should().Be(aAtTwo);
+		Describe(b).Should().Be(bAtTwo);
+	}
+
+	[Fact]
+	[Trait("Simulation", "World")]
 	public void An_entity_in_limbo_lets_go_of_what_it_held()
 	{
 		var log = new List<string>();

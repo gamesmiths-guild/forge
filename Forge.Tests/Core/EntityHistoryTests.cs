@@ -129,6 +129,33 @@ public class EntityHistoryTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 
 	[Fact]
 	[Trait("Simulation", "History")]
+	public void A_replay_runs_every_tick_though_one_throws()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var history = new EntityHistory(entity, capacity: 8, Step);
+		RunAndRecord(entity, history, 1, 4);
+		entity.EffectsManager.ApplyEffect(
+			new Effect(Instant("Before", Speed, 3), new EffectOwnership(entity, entity)));
+		history.Record(4);
+		history.Rollback(1);
+		int moves = 0;
+		entity.Mover = new CallbackMover(() =>
+		{
+			if (++moves == 1)
+			{
+				throw new InvalidOperationException("mover");
+			}
+		});
+
+		history.Invoking(x => x.Replay(4)).Should().Throw<InvalidOperationException>().WithMessage("mover");
+
+		moves.Should().Be(3);
+		EntitySimulation.TickOf(entity).Should().Be(4);
+		history.Invoking(x => x.Replay(4)).Should().Throw<ArgumentOutOfRangeException>("it's at the newest again");
+	}
+
+	[Fact]
+	[Trait("Simulation", "History")]
 	public void A_correction_made_after_a_rollback_is_what_the_next_rollback_brings_back()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
@@ -519,6 +546,23 @@ public class EntityHistoryTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 		public void RestoreState(in BodyState state)
 		{
 			_body = state;
+		}
+	}
+
+	private sealed class CallbackMover(Action move) : IEntityMover
+	{
+		public void Move(double fixedDeltaTime)
+		{
+			move();
+		}
+
+		public BodyState CaptureState()
+		{
+			return default;
+		}
+
+		public void RestoreState(in BodyState state)
+		{
 		}
 	}
 

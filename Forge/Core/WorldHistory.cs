@@ -208,8 +208,11 @@ public sealed class WorldHistory
 
 			if (snapshot is not null)
 			{
-				LeftLimbo?.Invoke(entity);
-				EntitySimulation.RestoreSnapshots([], [snapshot])?.Throw();
+				ExceptionDispatchInfo? failure = null;
+				Raise(LeftLimbo, entity, ref failure);
+				ExceptionDispatchInfo? restoring = EntitySimulation.RestoreSnapshots([], [snapshot]);
+				failure ??= restoring;
+				failure?.Throw();
 			}
 
 			return;
@@ -317,7 +320,7 @@ public sealed class WorldHistory
 		}
 
 		RefreshEntities();
-		Raise(changes);
+		Raise(changes, ref failure);
 		failure?.Throw();
 	}
 
@@ -370,12 +373,15 @@ public sealed class WorldHistory
 
 		EntitySimulation.ThrowIfCannotRestore(detaching, snapshots);
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (IForgeEntity entity in returning)
 		{
-			LeftLimbo?.Invoke(entity);
+			Raise(LeftLimbo, entity, ref failure);
 		}
 
-		ExceptionDispatchInfo? failure = EntitySimulation.RestoreSnapshots(detaching, snapshots, Forgotten());
+		ExceptionDispatchInfo? restoring = EntitySimulation.RestoreSnapshots(detaching, snapshots, Forgotten());
+		failure ??= restoring;
 		List<PendingChange> changes = [];
 
 		foreach (Member member in _members.ToArray())
@@ -401,7 +407,7 @@ public sealed class WorldHistory
 
 		_currentTick = tick;
 		RefreshEntities();
-		Raise(changes);
+		Raise(changes, ref failure);
 		failure?.Throw();
 	}
 
@@ -548,6 +554,21 @@ public sealed class WorldHistory
 		return checksum.Value;
 	}
 
+	private static void Raise(
+		Action<IForgeEntity>? announcement,
+		IForgeEntity entity,
+		ref ExceptionDispatchInfo? failure)
+	{
+		try
+		{
+			announcement?.Invoke(entity);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+	}
+
 	// After a rollback, the ticks after the one the world is at are left behind: entities that joined in them are let
 	// go, and entities that left in them are in the world again.
 	private void LeaveFutureBehind(List<PendingChange> changes)
@@ -629,20 +650,18 @@ public sealed class WorldHistory
 		_entities = [.. entities];
 	}
 
-	private void Raise(List<PendingChange> changes)
+	private void Raise(List<PendingChange> changes, ref ExceptionDispatchInfo? failure)
 	{
 		foreach (PendingChange change in changes)
 		{
-			IForgeEntity entity = change.Entity;
-
 			switch (change.Change)
 			{
 				case Change.EnteredLimbo:
-					EnteredLimbo?.Invoke(entity);
+					Raise(EnteredLimbo, change.Entity, ref failure);
 					break;
 
 				case Change.Released:
-					Released?.Invoke(entity);
+					Raise(Released, change.Entity, ref failure);
 					break;
 			}
 		}

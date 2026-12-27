@@ -168,18 +168,22 @@ public class GraphProcessor
 		}
 
 		ulong run = GraphContext.RunStamp;
+		ExceptionDispatchInfo? failure = null;
 
-		try
+		for (int i = 0; i < _updateBuffer.Count && GraphContext.RunStamp == run; i++)
 		{
-			for (int i = 0; i < _updateBuffer.Count && GraphContext.RunStamp == run; i++)
+			try
 			{
 				_updateBuffer[i].FixedUpdate(deltaTime, GraphContext);
 			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
-		finally
-		{
-			_updating = false;
-		}
+
+		_updating = false;
+		failure?.Throw();
 	}
 
 	/// <summary>

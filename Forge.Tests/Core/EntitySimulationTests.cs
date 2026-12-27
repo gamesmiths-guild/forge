@@ -109,6 +109,50 @@ public class EntitySimulationTests(TagsAndCuesFixture fixture) : IClassFixture<T
 
 	[Fact]
 	[Trait("Simulation", "Tick")]
+	public void What_throws_keeps_neither_a_later_stage_nor_another_entity_from_the_tick()
+	{
+		TestEntity[] entities =
+		[
+			new(_tagsManager, _cuesManager) { Mover = new ThrowingMover() },
+			new(_tagsManager, _cuesManager),
+		];
+		AttributeProbeNode[] probes = [new(Attribute), new(Attribute)];
+
+		for (int i = 0; i < entities.Length; i++)
+		{
+			ActivateGraph(entities[i], probes[i]);
+			entities[i].EffectsManager.ApplyEffect(BuffFor(seconds: Step, entities[i]));
+		}
+
+		Action tick = () => EntitySimulation.Tick(entities, 1, Step);
+
+		tick.Should().Throw<InvalidOperationException>().WithMessage("mover");
+		probes[0].SeenOnFixedUpdate.Should().Equal([1], "the buff ended and the graph advanced after it");
+		probes[1].SeenOnFixedUpdate.Should().Equal([1], "the other entity has its tick too");
+	}
+
+	[Fact]
+	[Trait("Simulation", "Tick")]
+	public void An_ability_that_throws_keeps_no_other_from_the_tick()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var behavior = new ThrowingBehavior();
+		entity.Abilities.GrantAbilityPermanently(
+			new AbilityData("Throws", behaviorFactory: () => behavior),
+			1,
+			LevelComparison.None,
+			entity).TryActivate(out _).Should().BeTrue();
+		var node = new TrackingStateNode();
+		ActivateGraph(entity, node);
+
+		entity.Invoking(x => EntitySimulation.Tick(x, 1, Step))
+			.Should().Throw<InvalidOperationException>().WithMessage("ability");
+
+		node.FixedUpdateCount.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Simulation", "Tick")]
 	public void Ticks_leave_the_frame_rail_alone()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
@@ -235,6 +279,39 @@ public class EntitySimulationTests(TagsAndCuesFixture fixture) : IClassFixture<T
 		}
 
 		public void OnEnded(AbilityBehaviorContext context)
+		{
+		}
+	}
+
+	private sealed class ThrowingBehavior : IAbilityBehavior
+	{
+		public void OnStarted(AbilityBehaviorContext context)
+		{
+		}
+
+		public void OnEnded(AbilityBehaviorContext context)
+		{
+		}
+
+		public void OnFixedUpdate(double deltaTime)
+		{
+			throw new InvalidOperationException("ability");
+		}
+	}
+
+	private sealed class ThrowingMover : IEntityMover
+	{
+		public void Move(double fixedDeltaTime)
+		{
+			throw new InvalidOperationException("mover");
+		}
+
+		public BodyState CaptureState()
+		{
+			return default;
+		}
+
+		public void RestoreState(in BodyState state)
 		{
 		}
 	}

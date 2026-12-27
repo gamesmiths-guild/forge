@@ -708,6 +708,8 @@ internal sealed class Ability
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			for (int i = 0; i < _behaviorBuffer.Count; i++)
@@ -722,6 +724,10 @@ internal sealed class Ability
 					{
 						binding.Behavior.OnFixedUpdate(deltaTime);
 					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 					finally
 					{
 						ExitUnpredicted(unpredicted);
@@ -733,6 +739,8 @@ internal sealed class Ability
 		{
 			_updating = false;
 		}
+
+		failure?.Throw();
 	}
 
 	// A behavior that throws does not keep the other instances from being presented, and the first exception is

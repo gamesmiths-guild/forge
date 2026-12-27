@@ -593,6 +593,8 @@ public class EntityAbilities(IForgeEntity owner)
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			for (int i = 0; i < _updateBuffer.Count; i++)
@@ -603,19 +605,35 @@ public class EntityAbilities(IForgeEntity owner)
 				// ability that is no longer granted should not be advanced.
 				if (_grantedAbilities.Contains(handle))
 				{
-					handle.Ability?.FixedUpdateBehaviors(deltaTime);
+					try
+					{
+						handle.Ability?.FixedUpdateBehaviors(deltaTime);
+					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 				}
 			}
 
 			for (int i = 0; !IsReplaying && i < _remoteBehaviors.Count; i++)
 			{
-				_remoteBehaviors[i].OnFixedUpdate(deltaTime);
+				try
+				{
+					_remoteBehaviors[i].OnFixedUpdate(deltaTime);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 		}
 		finally
 		{
 			_updating = false;
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -731,6 +749,8 @@ public class EntityAbilities(IForgeEntity owner)
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			for (int i = 0; i < _updateBuffer.Count; i++)
@@ -758,7 +778,14 @@ public class EntityAbilities(IForgeEntity owner)
 
 				if (changed)
 				{
-					binding.Activate(ability, input);
+					try
+					{
+						binding.Activate(ability, input);
+					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 				}
 			}
 		}
@@ -766,6 +793,8 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			_updating = false;
 		}
+
+		failure?.Throw();
 	}
 
 	// The ability the ownership's source granted, whether or not this machine has that source. Without an exact match,

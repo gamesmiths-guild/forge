@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 
 namespace Gamesmiths.Forge.Shots;
@@ -207,6 +208,7 @@ public sealed class EntityShots(IForgeEntity owner)
 	internal void Advance(double fixedDeltaTime)
 	{
 		long tick = Owner.EffectsManager.Tick;
+		ExceptionDispatchInfo? failure = null;
 
 		foreach (ProjectileFlight received in _received.Values)
 		{
@@ -240,27 +242,14 @@ public sealed class EntityShots(IForgeEntity owner)
 				continue;
 			}
 
-			double age = (tick - flight.Tick) * fixedDeltaTime;
-			Vector3 to = flight.PositionAt(Math.Min(age, flight.Projectile.Lifetime));
-			Vector3 from = flight.PositionAt(Math.Min(age - fixedDeltaTime, flight.Projectile.Lifetime));
-			ShotStep step = Host?.Fly(flight, from, to) ?? ShotStep.Flying;
-
-			if (step.Pierces >= 0 || step.Strength >= 0)
+			// One that throws keeps none of the others from flying.
+			try
 			{
-				_flights[i] = flight with
-				{
-					Pierces = step.Pierces >= 0 ? step.Pierces : flight.Pierces,
-					Strength = step.Strength >= 0 ? step.Strength : flight.Strength,
-				};
+				Fly(i, tick, fixedDeltaTime);
 			}
-
-			if (step.Ended)
+			catch (Exception exception)
 			{
-				Finish(i, FlightEnd.Impact, tick, step.Point, step.Normal);
-			}
-			else if (age >= flight.Projectile.Lifetime)
-			{
-				Finish(i, FlightEnd.Expired, tick, to, Vector3.Zero);
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
 
@@ -274,6 +263,8 @@ public sealed class EntityShots(IForgeEntity owner)
 				_flights.RemoveAt(i);
 			}
 		}
+
+		failure?.Throw();
 	}
 
 	internal ProjectileFlight[] Capture()
@@ -363,6 +354,33 @@ public sealed class EntityShots(IForgeEntity owner)
 		foreach (ShotId id in _gone)
 		{
 			_confirmed.Remove(id);
+		}
+	}
+
+	private void Fly(int index, long tick, double fixedDeltaTime)
+	{
+		ProjectileFlight flight = _flights[index];
+		double age = (tick - flight.Tick) * fixedDeltaTime;
+		Vector3 to = flight.PositionAt(Math.Min(age, flight.Projectile.Lifetime));
+		Vector3 from = flight.PositionAt(Math.Min(age - fixedDeltaTime, flight.Projectile.Lifetime));
+		ShotStep step = Host?.Fly(flight, from, to) ?? ShotStep.Flying;
+
+		if (step.Pierces >= 0 || step.Strength >= 0)
+		{
+			_flights[index] = flight with
+			{
+				Pierces = step.Pierces >= 0 ? step.Pierces : flight.Pierces,
+				Strength = step.Strength >= 0 ? step.Strength : flight.Strength,
+			};
+		}
+
+		if (step.Ended)
+		{
+			Finish(index, FlightEnd.Impact, tick, step.Point, step.Normal);
+		}
+		else if (age >= flight.Projectile.Lifetime)
+		{
+			Finish(index, FlightEnd.Expired, tick, to, Vector3.Zero);
 		}
 	}
 

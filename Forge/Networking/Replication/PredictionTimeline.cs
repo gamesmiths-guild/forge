@@ -18,6 +18,9 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// What a tick's record captured, kept between ticks so recording allocates no list of its own.
 	private readonly List<Recorded> _recorded = [];
 	private IForgeEntity[] _live = [];
+
+	// What a listener threw as a member came back in the tick being advanced through.
+	private ExceptionDispatchInfo? _remaking;
 	private long _newestTick;
 	private int _count;
 
@@ -107,19 +110,22 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		ExceptionDispatchInfo? failure = EntitySimulation.RestoreSnapshots([member.Entity], []);
 		member.State = PredictionState.Limbo;
 		RefreshLive();
-		EnteredLimbo?.Invoke(member.Entity);
+		Raise(EnteredLimbo, member.Entity, ref failure);
 		failure?.Throw();
 	}
 
-	public void Tick(long tick, double deltaTime)
+	// Advances the members through a tick and records it, even if a handler throws in it. The first exception is handed
+	// back.
+	public ExceptionDispatchInfo? Tick(long tick, double deltaTime)
 	{
-		Advance(tick, deltaTime);
-		Record(tick, again: false)?.Throw();
+		ExceptionDispatchInfo? failure = Advance(tick, deltaTime);
+		ExceptionDispatchInfo? recording = Record(tick, again: false);
+		return failure ?? recording;
 	}
 
 	// Advances the members through a tick no input was submitted for, each holding what it held, without presses or
 	// releases, as the server runs a tick whose input never arrived. A frame waiting for a later tick waits on.
-	public void TickHeld(long tick, double deltaTime)
+	public ExceptionDispatchInfo? TickHeld(long tick, double deltaTime)
 	{
 		List<WaitingFrame> waiting = WaitingFrame.Of(_live);
 
@@ -130,7 +136,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 		try
 		{
-			Tick(tick, deltaTime);
+			return Tick(tick, deltaTime);
 		}
 		finally
 		{
@@ -150,12 +156,15 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		List<EntitySnapshot> snapshots = restored.ConvertAll(x => x.History.SnapshotAt(tick));
 		EntitySimulation.ThrowIfCannotRestore(detaching, snapshots);
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Prediction member in restored.Where(x => x.State == PredictionState.Limbo))
 		{
-			LeftLimbo?.Invoke(member.Entity);
+			Raise(LeftLimbo, member.Entity, ref failure);
 		}
 
-		ExceptionDispatchInfo? failure = EntitySimulation.RestoreSnapshots(detaching, snapshots);
+		ExceptionDispatchInfo? restoring = EntitySimulation.RestoreSnapshots(detaching, snapshots);
+		failure ??= restoring;
 		List<IForgeEntity> entered = [];
 
 		// The ticks after it run again, so a member that left in them is in until it leaves again.
@@ -183,7 +192,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 		foreach (IForgeEntity entity in entered)
 		{
-			EnteredLimbo?.Invoke(entity);
+			Raise(EnteredLimbo, entity, ref failure);
 		}
 
 		return failure;
@@ -211,15 +220,8 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			}
 #pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
 
-			try
-			{
-				Advance(tick, FixedDeltaTime);
-			}
-			catch (Exception exception)
-			{
-				failure ??= ExceptionDispatchInfo.Capture(exception);
-			}
-
+			ExceptionDispatchInfo? advancing = Advance(tick, FixedDeltaTime);
+			failure ??= advancing;
 			ExceptionDispatchInfo? recording = Record(tick, again: true);
 			failure ??= recording;
 		}
@@ -243,7 +245,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// Brings back, as it was made, a member made under the key that a rollback went back to before, now that a run of
 	// the tick it was made in makes it again: it joins again as the tick is recorded, or now, made between ticks. One
 	// the server's word kept out, unbound, stays in limbo. Returns the member, or null when none was made under the
-	// key.
+	// key. What a listener throws in a tick comes out of the tick, rather than of the node making the member again.
 	public Prediction? Remake(SpawnKey key, bool keptOut)
 	{
 		Prediction? member = Members.Find(x => x.Key == key);
@@ -255,8 +257,10 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 		EntitySnapshot snapshot = member.History.SnapshotAt(member.JoinTick);
 		EntitySimulation.ThrowIfCannotRestore([], [snapshot]);
-		LeftLimbo?.Invoke(member.Entity);
-		ExceptionDispatchInfo? failure = EntitySimulation.RestoreSnapshots([], [snapshot]);
+		ExceptionDispatchInfo? failure = null;
+		Raise(LeftLimbo, member.Entity, ref failure);
+		ExceptionDispatchInfo? restoring = EntitySimulation.RestoreSnapshots([], [snapshot]);
+		failure ??= restoring;
 		member.State = PredictionState.InWorld;
 		member.Unconfirmed = false;
 		member.LeaveTick = null;
@@ -268,6 +272,8 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		else
 		{
 			_joining.Add(member);
+			_remaking ??= failure;
+			return member;
 		}
 
 		failure?.Throw();
@@ -280,8 +286,10 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	{
 		EntitySnapshot snapshot = member.History.SnapshotAt(member.History.NewestTick!.Value);
 		EntitySimulation.ThrowIfCannotRestore([], [snapshot]);
-		LeftLimbo?.Invoke(member.Entity);
-		ExceptionDispatchInfo? failure = EntitySimulation.RestoreSnapshots([], [snapshot]);
+		ExceptionDispatchInfo? failure = null;
+		Raise(LeftLimbo, member.Entity, ref failure);
+		ExceptionDispatchInfo? restoring = EntitySimulation.RestoreSnapshots([], [snapshot]);
+		failure ??= restoring;
 		member.State = PredictionState.InWorld;
 		member.LeaveTick = null;
 		member.JoinTick = tick;
@@ -300,6 +308,21 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			{
 				member.Unconfirmed = true;
 			}
+		}
+	}
+
+	private static void Raise(
+		Action<IForgeEntity>? announcement,
+		IForgeEntity entity,
+		ref ExceptionDispatchInfo? failure)
+	{
+		try
+		{
+			announcement?.Invoke(entity);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 	}
 
@@ -329,18 +352,24 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		}
 	}
 
-	private void Advance(long tick, double deltaTime)
+	private ExceptionDispatchInfo? Advance(long tick, double deltaTime)
 	{
 		Advancing = tick;
+		ExceptionDispatchInfo? failure = null;
 
 		try
 		{
 			EntitySimulation.Tick(_live, tick, deltaTime);
 		}
-		finally
+		catch (Exception exception)
 		{
-			Advancing = null;
+			failure = ExceptionDispatchInfo.Capture(exception);
 		}
+
+		Advancing = null;
+		failure ??= _remaking;
+		_remaking = null;
+		return failure;
 	}
 
 	// Records the tick the members just advanced through, as it left each, the ones made in it joining: the ones freed
@@ -404,7 +433,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		{
 			foreach (Prediction member in leaving)
 			{
-				EnteredLimbo?.Invoke(member.Entity);
+				Raise(EnteredLimbo, member.Entity, ref failure);
 			}
 		}
 

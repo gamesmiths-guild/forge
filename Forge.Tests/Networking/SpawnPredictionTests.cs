@@ -136,6 +136,69 @@ public class SpawnPredictionTests
 		rig.Mirror.Predicted.Should().Contain(bolt);
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_correction_goes_on_when_a_listener_throws_as_a_shot_goes_to_limbo_or_comes_back(bool entering)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+		rig.SlowServerPlayer();
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		bool throws = true;
+
+		if (entering)
+		{
+			rig.Mirror.EnteredLimbo += Fail;
+		}
+		else
+		{
+			rig.Mirror.LeftLimbo += Fail;
+		}
+
+		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the correction was made whole");
+		rig.Mirror.Predicted.Should().Contain(bolt);
+		rig.Idle(30);
+
+		bolt.NetworkId.Should().Be(rig.ServerBolts.Single().NetworkId);
+		rig.ClientBolts.Should().ContainSingle();
+
+		void Fail(IForgeEntity entity)
+		{
+			entity.Should().Be(bolt);
+
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("listener");
+			}
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void The_host_takes_a_shot_away_though_a_listener_throws(bool fired)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.ServerRefuses = !fired;
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		rig.Idle(30);
+		rig.Mirror.Despawned += _ => throw new InvalidOperationException("listener");
+
+		Action leave = fired ? rig.Mirror.Clear : () => rig.Idle(120);
+
+		leave.Should().Throw<InvalidOperationException>().WithMessage("listener");
+		rig.Despawned.Should().Contain(bolt);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_bolt_freed_on_its_owner_waits_in_limbo_for_the_server_s_despawn()
