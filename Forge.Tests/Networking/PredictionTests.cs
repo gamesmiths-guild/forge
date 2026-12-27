@@ -1684,6 +1684,90 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_cooldown_that_follows_its_source_can_take_another_ability_away()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		relevancy.Hidden = source;
+		rig.Idle(10);
+		AbilityHandle trinket = GrantOnBoth(rig, player, x => x.Trinket);
+		Lend(rig, rig.ServerAssets.TiringLoan, source);
+		rig.Idle(12);
+		rig.Press("right");
+		rig.Idle(24);
+		trinket.IsValid.Should().BeTrue();
+		player.EffectsManager.OnActiveEffectChanged += _ =>
+		{
+			if (trinket.IsValid)
+			{
+				player.Abilities.RevokeAbility(trinket, AbilityDeactivationPolicy.CancelImmediately);
+			}
+		};
+
+		relevancy.Hidden = null;
+		rig.Idle(8);
+
+		trinket.IsValid.Should().BeFalse("the cooldown followed the source and took it away");
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.TiringLoan)
+			.Effect!.Ownership.Source.Should().Be(mirrored, "the rest follows it too");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_that_follows_its_source_can_bind_another_entity()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(8);
+		relevancy.Hidden = source;
+		rig.Idle(12);
+		var placed = new Player(rig.Assets, player.CuesManager) { NetworkId = new NetworkEntityId(9000) };
+		rig.Assets.Followed = _ =>
+		{
+			if (rig.Mirror.Find(placed.NetworkId) is null)
+			{
+				rig.Mirror.BindPlaced(placed);
+			}
+		};
+
+		relevancy.Hidden = null;
+		rig.Idle(8);
+
+		rig.Mirror.Entities.Should().Contain(placed);
+		player.Attributes[Morale].CurrentValue.Should().Be(90);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_that_follows_its_source_in_a_correction_can_let_go_of_its_entity()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		var relevancy = new SwitchedRelevancy();
+		rig.Server.Replication!.Relevancy = relevancy;
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(8);
+		rig.Assets.Followed = _ => rig.Mirror.ForgetPredicted(player);
+
+		// The rollback brings the source back, which the client no longer has.
+		relevancy.Hidden = source;
+		Apply(rig, rig.ServerAssets.Slow);
+		rig.Idle(12);
+
+		rig.Mirror.Entities.Should().NotContain(player);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_effect_that_ends_as_it_goes_to_the_server_s_source_is_taken_in_again()
 	{
 		var rig = new Rig(NetworkConditions.Good);

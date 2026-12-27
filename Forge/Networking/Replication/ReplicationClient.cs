@@ -2230,8 +2230,9 @@ public sealed class ReplicationClient
 		{
 			timeline.Rollback(from);
 
-			// The rollback brought back the sources the tick had, which can have left, come or changed since.
-			foreach (Prediction prediction in timeline.Members)
+			// The rollback brought back the sources the tick had, which can have left, come or changed since. Copied,
+			// since a handler can let go of an entity.
+			foreach (Prediction prediction in timeline.Members.ToArray())
 			{
 				FollowOwners(prediction.Entity);
 
@@ -2740,24 +2741,41 @@ public sealed class ReplicationClient
 			{
 				effect.Active.RemainingDuration = RemainingDuration(effect.State, _shownTick);
 			}
+		}
 
-			if (_effectOwnersStale)
+		if (!_effectOwnersStale)
+		{
+			return;
+		}
+
+		_effectOwnersStale = false;
+
+		try
+		{
+			// Copied, since a handler can bind or forget an entity, which the next packet follows.
+			foreach (Mirror mirror in _mirrors.Values.ToArray())
 			{
 				FollowOwners(mirror.Entity);
 			}
 		}
-
-		_effectOwnersStale = false;
+		catch
+		{
+			_effectOwnersStale = true;
+			throw;
+		}
 	}
 
 	private void FollowOwners(IForgeEntity entity)
 	{
-		foreach (AbilityHandle handle in entity.Abilities.GrantOrder)
+		// Copied, as the effects are, since a cooldown that follows its source can end effects and take grants away.
+		foreach (AbilityHandle handle in entity.Abilities.GrantOrder.ToArray())
 		{
-			handle.Ability!.Ownership = WithEntitiesHere(handle.Ability.Ownership);
+			if (handle.Ability is Ability ability)
+			{
+				ability.Ownership = WithEntitiesHere(ability.Ownership);
+			}
 		}
 
-		// Copied, since one can end as it follows its source.
 		foreach (ActiveEffect active in entity.EffectsManager.ActiveEffects.ToArray())
 		{
 			active.Effect.ChangeOwnership(WithEntitiesHere(active.Effect.Ownership));
