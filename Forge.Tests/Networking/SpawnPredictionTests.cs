@@ -584,11 +584,12 @@ public class SpawnPredictionTests
 		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? fade, bolt, exactSourceMatch: true)
 			.Should().BeTrue();
 
-		while (rig.Limbo.Count == 0)
+		for (int i = 0; i < 90 && !rig.Limbo.Contains(bolt); i++)
 		{
 			rig.Idle(1);
 		}
 
+		rig.Limbo.Should().Contain(bolt);
 		rig.Mirror.ForgetPredicted(bolt).Should().BeTrue();
 		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
 		rig.Idle(15);
@@ -597,16 +598,116 @@ public class SpawnPredictionTests
 		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? found, made, exactSourceMatch: true)
 			.Should().BeTrue();
 		found.Should().Be(fade);
+	}
 
-		static void GrantWithShot(Assets assets, Player player, Func<Bolt> shot)
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_shot_is_not_taken_for_one_from_a_shot_only_the_server_made()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		EntityAbilities abilities = rig.ClientPlayer!.Abilities;
+		Action<GraphContext, int> serverShoot = rig.ServerAssets.Shoot!;
+		Action<GraphContext, int> clientShoot = rig.Assets.Shoot!;
+		int shots = 0;
+		rig.ServerAssets.Shoot = (context, node) =>
 		{
-			Action<GraphContext, int> shoot = assets.Shoot!;
-			assets.Shoot = (context, node) =>
+			serverShoot(context, node);
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+				rig.ServerAssets.Fade, rig.ServerBolts.Count, LevelComparison.None, rig.ServerBolts[^1]);
+		};
+		rig.Assets.Shoot = (context, node) =>
+		{
+			rig.ClientRefuses = ++shots % 2 == 1;
+			clientShoot(context, node);
+
+			if (!rig.ClientRefuses)
 			{
-				shoot(context, node);
-				player.Abilities.GrantAbilityPermanently(assets.Fade, 1, LevelComparison.None, shot());
-			};
+				abilities.GrantAbilityPermanently(rig.Assets.Fade, 2, LevelComparison.None, rig.ClientBolts[0]);
+			}
+		};
+
+		// A packet holds one entry, so the server's word of the abilities comes before its spawns of the shots.
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Press("volley");
+		Bolt mine = rig.ClientBolts.Should().ContainSingle().Subject;
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? fade, mine, exactSourceMatch: true)
+			.Should().BeTrue();
+
+		for (int i = 0; i < 90 && !rig.Limbo.Contains(mine); i++)
+		{
+			rig.Idle(1);
 		}
+
+		rig.Limbo.Should().Contain(mine);
+		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
+		rig.Idle(15);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(10);
+
+		mine.NetworkId.Should().Be(rig.ServerBolts[1].NetworkId);
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? found, mine, exactSourceMatch: true)
+			.Should().BeTrue();
+		found.Should().Be(fade);
+		fade!.Level.Should().Be(2);
+		IForgeEntity theirs = rig.Mirror.Find(rig.ServerBolts[0].NetworkId)!;
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? other, theirs, exactSourceMatch: true)
+			.Should().BeTrue();
+		other!.Level.Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		rig.ServerPlayer.Abilities.TryGetAbility(
+			rig.ServerAssets.Fade, out AbilityHandle? gone, rig.ServerBolts[0], exactSourceMatch: true)
+			.Should().BeTrue();
+		rig.ServerPlayer.Abilities.ClearAbility(gone!);
+		rig.Idle(15);
+
+		fade.IsValid.Should().BeTrue();
+		other.IsValid.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_shot_stays_as_the_server_clears_another_shot_s_before_either_is_confirmed()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		GrantWithShot(rig.ServerAssets, rig.ServerPlayer, () => rig.ServerBolts[^1]);
+		GrantWithShot(rig.Assets, rig.ClientPlayer!, () => rig.ClientBolts[^1]);
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Press("volley");
+		rig.ClientBolts.Should().HaveCount(2);
+		EntityAbilities abilities = rig.ClientPlayer!.Abilities;
+		abilities.TryGetAbility(
+			rig.Assets.Fade, out AbilityHandle? cleared, rig.ClientBolts[0], exactSourceMatch: true)
+			.Should().BeTrue();
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? kept, rig.ClientBolts[1], exactSourceMatch: true)
+			.Should().BeTrue();
+
+		for (int i = 0; i < 90 && rig.ServerBolts.Count < 2; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.TryGetAbility(
+			rig.ServerAssets.Fade, out AbilityHandle? gone, rig.ServerBolts[0], exactSourceMatch: true)
+			.Should().BeTrue();
+		rig.ServerPlayer.Abilities.ClearAbility(gone!);
+
+		for (int i = 0; i < 90 && cleared!.IsValid && kept!.IsValid; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ClientBolts.Should().OnlyContain(x => !x.NetworkId.IsValid);
+		cleared!.IsValid.Should().BeFalse();
+		kept!.IsValid.Should().BeTrue();
+
+		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
+		rig.Idle(15);
+
+		kept.IsValid.Should().BeTrue();
+		rig.ClientBolts[1].NetworkId.Should().Be(rig.ServerBolts[1].NetworkId);
 	}
 
 	[Fact]
@@ -653,6 +754,16 @@ public class SpawnPredictionTests
 		rig.ServerBolts.Should().BeEmpty("the server's faded and went");
 		rig.ClientBolts.Should().ContainSingle();
 		rig.Despawned.Should().NotContain(bolt, "its host took it away already");
+	}
+
+	private static void GrantWithShot(Assets assets, Player player, Func<Bolt> shot)
+	{
+		Action<GraphContext, int> shoot = assets.Shoot!;
+		assets.Shoot = (context, node) =>
+		{
+			shoot(context, node);
+			player.Abilities.GrantAbilityPermanently(assets.Fade, 1, LevelComparison.None, shot());
+		};
 	}
 
 	private sealed class Assets

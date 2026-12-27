@@ -479,7 +479,7 @@ public sealed class ReplicatedEntity
 
 			if (asset >= 0)
 			{
-				_abilities.Add(AbilityState.Of(ability, asset));
+				_abilities.Add(AbilityState.Of(ability, asset, Owner));
 			}
 		}
 

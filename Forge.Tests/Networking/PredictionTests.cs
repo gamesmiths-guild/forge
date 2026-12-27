@@ -414,6 +414,44 @@ public class PredictionTests
 		}
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_a_handler_grants_again_as_the_owner_takes_in_another_stands_as_the_server_s()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Gift, 3, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(30);
+		AbilityHandle? again = null;
+		int moved = 0;
+		int wrong = 0;
+		player.Abilities.OnAbilityGranted += x =>
+		{
+			if (again is null && x == Find(player, rig.Assets.Strike))
+			{
+				player.Abilities.ClearAbility(Find(player, rig.Assets.Gift)!);
+				again = player.Abilities.GrantAbilityPermanently(rig.Assets.Gift, 1, LevelComparison.None, player);
+			}
+		};
+		player.Mover.Moving = () =>
+		{
+			if (again is not null)
+			{
+				moved++;
+				wrong += Find(player, rig.Assets.Gift)?.Level == 3 ? 0 : 1;
+			}
+		};
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Strike, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(30);
+
+		moved.Should().BePositive();
+		wrong.Should().Be(0, "no tick runs with it at another level than the server's");
+		Find(player, rig.Assets.Gift).Should().Be(again);
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
@@ -4855,8 +4893,11 @@ public class PredictionTests
 		public BodyState Body { get; private set; } =
 			new(Vector3.Zero, Quaternion.Identity, Vector3.Zero, Grounded: true);
 
+		public Action? Moving { get; set; }
+
 		public void Move(double fixedDeltaTime)
 		{
+			Moving?.Invoke();
 			float speed = player.Input!.IsHeld("right") ? player.Attributes[Speed].CurrentValue / 100f : 0f;
 			var velocity = new Vector3(speed, 0, 0);
 			Body = Body with { Position = Body.Position + (velocity * (float)fixedDeltaTime), Velocity = velocity };

@@ -540,6 +540,7 @@ public sealed class ReplicationClient
 		};
 
 		MarkPredicted(entity, predicted: true);
+		entity.EffectsManager.Spawn = new PredictedSpawn(_session.LocalPeer, key);
 
 		if (_correcting.Count > 0)
 		{
@@ -1364,7 +1365,7 @@ public sealed class ReplicationClient
 			{
 				uint number = ReplicationCodec.ReadUInt(reader);
 				int at = abilities.FindIndex(x => x.Number == number);
-				AbilityState state = ReadAbility(reader, number, at < 0 ? null : abilities[at], isNews);
+				AbilityState state = ReadAbility(reader, number, at < 0 ? null : abilities[at], isNews, tick);
 
 				if (isNews && at < 0)
 				{
@@ -1385,7 +1386,7 @@ public sealed class ReplicationClient
 		}
 	}
 
-	private AbilityState ReadAbility(BitReader reader, uint number, AbilityState? known, bool isNews)
+	private AbilityState ReadAbility(BitReader reader, uint number, AbilityState? known, bool isNews, long tick)
 	{
 		AbilityState state = known ?? default;
 
@@ -1399,6 +1400,7 @@ public sealed class ReplicationClient
 			}
 
 			uint source = ReplicationCodec.ReadEntityId(reader);
+			bool isTold = reader.ReadBool();
 
 			// The server names a source it couldn't as it granted the ability.
 			_effectOwnersStale |= isNews;
@@ -1407,7 +1409,8 @@ public sealed class ReplicationClient
 				Number = number,
 				Asset = asset,
 				SourceId = source,
-				HasUnnamedSource = source == 0 && reader.ReadBool(),
+				HasUnnamedSource = source == 0 && isTold,
+				SourceKey = source != 0 && isTold ? ReadSpawnKey(reader, tick) : null,
 			};
 		}
 		else if (isNews && known is null)
@@ -2784,9 +2787,7 @@ public sealed class ReplicationClient
 				matches = Match();
 			}
 
-			Ability? ability = matches[i];
-
-			if (ability is null)
+			if (matches[i] is null)
 			{
 				Attempt(
 					() => abilities.GrantForServer(
@@ -2796,11 +2797,17 @@ public sealed class ReplicationClient
 						state.IsInhibited,
 						Ownership(0, state.SourceId) with { HasUnnamedSource = state.HasUnnamedSource }),
 					ref failure);
-				ability = prediction.AbilityOf(state.Number);
-				matches[i] = ability;
 			}
+		}
 
-			if (ability is not null)
+		// Only once all are granted, as a handler that hears of a grant can have granted an earlier one anew.
+		matches = Match();
+
+		for (int i = 0; i < server.Length; i++)
+		{
+			AbilityState state = server[i];
+
+			if (matches[i] is { Handle.IsValid: true } ability)
 			{
 				Attempt(
 					() => abilities.TakeServerState(
@@ -3134,6 +3141,11 @@ public sealed class ReplicationClient
 		}
 
 		var mirror = new Mirror(entity, owner, placed, body ?? new RemoteBody());
+
+		if (made is null)
+		{
+			entity.EffectsManager.Spawn = key is SpawnKey spawnKey ? new PredictedSpawn(owner, spawnKey) : null;
+		}
 
 		if (predicted)
 		{

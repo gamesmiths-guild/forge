@@ -159,9 +159,16 @@ internal sealed class Prediction(
 			&& ability.Ownership.SourceId.Value == state.SourceId
 			&& (state.SourceId != 0 || HasUnnamedSource(ability) == state.HasUnnamedSource));
 
-		// One a spawn granted that this client made and the server has yet to confirm here.
+		// One granted by a spawn this client made, whose id it may have yet to hear.
+		Match((state, ability) => ability.ServerNumber == 0
+			&& state.SourceKey is not null
+			&& state.SourceKey == KeyOf(ability));
+
+		// One from a source that has its id only on the server.
 		Match((state, ability) => ability.ServerNumber == 0
 			&& state.SourceId != 0
+			&& state.SourceKey is null
+			&& KeyOf(ability) is null
 			&& resolve(new NetworkEntityId(state.SourceId)) is null
 			&& HasUnnamedSource(ability));
 		return matches;
@@ -181,6 +188,11 @@ internal sealed class Prediction(
 					ability.ServerNumber = state.Number;
 				}
 			}
+		}
+
+		static SpawnKey? KeyOf(Ability ability)
+		{
+			return ability.SourceEntity?.EffectsManager.Spawn?.Key;
 		}
 
 		static bool HasUnnamedSource(Ability ability)

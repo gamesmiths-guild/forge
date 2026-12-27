@@ -210,6 +210,10 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	// from elsewhere arrives through ApplyServerEffect.
 	internal bool IsPredicted { get; set; }
 
+	// The spawn the owner came from, one the server and a client each make: what it grants before that client hears of
+	// its id is known by it.
+	internal PredictedSpawn? Spawn { get; set; }
+
 	// The server's lag compensation, on an entity it replicates: while a compensated hit is tested, an application's
 	// checks read the effects that count as the instigator saw them as they were.
 	internal LagCompensation? LagCompensation { get; set; }

@@ -233,6 +233,7 @@ public sealed class ReplicationServer
 		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
 		entity.Abilities.TracksPrediction =
 			sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
+		entity.EffectsManager.Spawn = spawnKey is SpawnKey key ? new PredictedSpawn(owner, key) : null;
 
 		var replicated = new ReplicatedEntity(
 			entity,
@@ -1216,12 +1217,12 @@ public sealed class ReplicationServer
 			WriteAfterTick(change.After, tick);
 			bool follows = before is not null && Follows(change.Values, before);
 			_entry.WriteBool(follows);
-			WriteAbilityChange(follows ? before! : [], change.Values);
+			WriteAbilityChange(follows ? before! : [], change.Values, tick);
 			before = change.Values;
 		}
 	}
 
-	private void WriteAbilityChange(AbilityState[] before, AbilityState[] abilities)
+	private void WriteAbilityChange(AbilityState[] before, AbilityState[] abilities, long tick)
 	{
 		AbilityState[] gone = Array.FindAll(before, x => !Array.Exists(abilities, y => y.Number == x.Number));
 		AbilityState[] changed = Array.FindAll(abilities, x => !Array.Exists(before, y => y == x));
@@ -1245,9 +1246,11 @@ public sealed class ReplicationServer
 				_entry.WriteBits((ulong)ability.Asset, _session.Registry.BitsFor(AssetKind.Ability));
 				_entry.WriteVarUInt(ability.SourceId);
 
-				if (ability.SourceId == 0)
+				_entry.WriteBool(ability.SourceId == 0 ? ability.HasUnnamedSource : ability.SourceKey is not null);
+
+				if (ability.SourceKey is SpawnKey key)
 				{
-					_entry.WriteBool(ability.HasUnnamedSource);
+					WriteSpawnKey(key, tick);
 				}
 			}
 
