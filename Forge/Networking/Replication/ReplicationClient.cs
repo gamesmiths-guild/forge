@@ -2652,12 +2652,6 @@ public sealed class ReplicationClient
 			// Taking one in can end another here that the server applied after it.
 			if (matches[i] is not { Handle.IsValid: true } match)
 			{
-				// One that stacks whoever applies it would take the server's as a stack.
-				if (server.Data.StackingData?.StackPolicy == StackPolicy.AggregateByTarget)
-				{
-					RemoveUnmatched(x => x.EffectData.Equals(server.Data));
-				}
-
 				matches[i] = TakeIn(entity, server, tick, fromOutside: false);
 				continue;
 			}
@@ -2674,7 +2668,13 @@ public sealed class ReplicationClient
 				server.ExecutionCount);
 		}
 
-		RemoveUnmatched(_ => true);
+		foreach (ActiveEffect effect in own)
+		{
+			if (!matches.Contains(effect) && effect.Handle.IsValid)
+			{
+				entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true);
+			}
+		}
 
 		static bool IsFrom(ActiveEffect effect, ServerEffect server)
 		{
@@ -2693,17 +2693,6 @@ public sealed class ReplicationClient
 						is ActiveEffect match)
 				{
 					matches[i] = match;
-				}
-			}
-		}
-
-		void RemoveUnmatched(Func<ActiveEffect, bool> isGoing)
-		{
-			foreach (ActiveEffect effect in own)
-			{
-				if (!matches.Contains(effect) && effect.Handle.IsValid && isGoing(effect))
-				{
-					entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true);
 				}
 			}
 		}

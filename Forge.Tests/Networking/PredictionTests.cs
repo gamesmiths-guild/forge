@@ -1487,6 +1487,78 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_effect_taken_in_does_not_stack_on_one_that_goes()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player first = rig.AddDummy();
+		rig.AddDummy();
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x.NetworkId == first.NetworkId);
+		IForgeEntity other = rig.Mirror.Entities.Single(x => x != player && x != mirrored);
+		ActiveEffectHandle going = rig.ServerPlayer.EffectsManager
+			.ApplyEffect(new Effect(rig.ServerAssets.Grudge, new EffectOwnership(first, first)))!;
+		rig.Idle(8);
+		long corrections = rig.Mirror.Corrections;
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Grudge, new EffectOwnership(other, other))),
+			x =>
+			{
+				x.EffectsManager.RemoveEffect(going);
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Grudge, new EffectOwnership(first, first)));
+			});
+
+		player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.Grudge)
+			.Effect!.Ownership.Source.Should().Be(mirrored);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_taken_in_does_not_stack_on_one_that_is_another_of_the_server_s()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player dummy = rig.AddDummy();
+		rig.Idle(10);
+
+		// The client misses the first one, which would stack with the one it has at the wrong level.
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Feud, new EffectOwnership(x, x))),
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Feud, new EffectOwnership(dummy, dummy)));
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Feud, new EffectOwnership(x, x), 2));
+			});
+
+		player.EffectsManager.GetActiveEffects().Where(x => x.Effect!.EffectData == rig.Assets.Feud)
+			.Select(x => x.Effect!.Level).Should().BeEquivalentTo([1, 2]);
+		rig.Mirror.Corrections.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_taken_in_is_not_kept_out_by_one_the_server_does_not_have()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Slow, new EffectOwnership(x, x))),
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurry, new EffectOwnership(x, x))));
+
+		player.EffectsManager.GetActiveEffects().Select(x => x.Effect!.EffectData).Should().Equal(rig.Assets.Hurry);
+		rig.Mirror.Corrections.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void Owners_the_client_does_not_have_stack_apart()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -2581,6 +2653,9 @@ public class PredictionTests
 		// Two seconds long: takes the slows away as it's applied.
 		public EffectData Cleanse { get; }
 
+		// Two seconds long: doesn't land on a slowed target.
+		public EffectData Hurry { get; }
+
 		// The last run of the keepsake that runs on.
 		public AbilityBehaviorContext? Held { get; set; }
 
@@ -2829,6 +2904,16 @@ public class PredictionTests
 					DurationType.HasDuration,
 					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
 				effectComponents: [new RemoveOtherEffectComponent([new EffectQuery(EffectDefinition: Slow)])]);
+			Hurry = new EffectData(
+				"Hurry",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
+				effectComponents:
+				[
+					new TargetTagRequirementsEffectComponent(
+						new TagRequirements(IgnoreTags: Container("state.slowed"))),
+				]);
 			Grudge = Stacking("Grudge", StackPolicy.AggregateBySource, null);
 			Feud = Stacking("Feud", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.DenyIfDifferent);
 			Mantle = Stacking("Mantle", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.AlwaysAllow);
@@ -2868,6 +2953,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://keepsake-loan", KeepsakeLoan);
 			Registry.Register(AssetKind.Effect, "uid://bequest", Bequest);
 			Registry.Register(AssetKind.Effect, "uid://cleanse", Cleanse);
+			Registry.Register(AssetKind.Effect, "uid://hurry", Hurry);
 			Registry.Register(AssetKind.Effect, "uid://grudge", Grudge);
 			Registry.Register(AssetKind.Effect, "uid://feud", Feud);
 			Registry.Register(AssetKind.Effect, "uid://mantle", Mantle);

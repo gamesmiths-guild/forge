@@ -1042,7 +1042,8 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			return null;
 		}
 
-		if (RefusesOutsideApplication() || !CanApply(effect))
+		// What the server says is active passed its checks there, and is an effect of its own, not another's stack.
+		if (RefusesOutsideApplication() || (!_applyingServerEffect && !CanApply(effect)))
 		{
 			return null;
 		}
@@ -1071,7 +1072,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			return null;
 		}
 
-		if (!effect.EffectData.StackingData.HasValue)
+		if (_applyingServerEffect || !effect.EffectData.StackingData.HasValue)
 		{
 			applied = true;
 			return ApplyNewEffect(effect, applicationContext).Handle;
