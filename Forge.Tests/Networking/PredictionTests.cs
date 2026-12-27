@@ -568,6 +568,31 @@ public class PredictionTests
 		}
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_starts_after_a_restore_on_the_server_starts_after_the_ticks_before_it()
+	{
+		var rig = new Rig(NetworkConditions.Perfect);
+		Player player = rig.JoinWithPlayer();
+		int runs = 0;
+		int slows = 0;
+		player.Abilities.OnAbilityActivated += _ => runs++;
+		player.EffectsManager.OnActiveEffectAdded += _ => slows++;
+		EntitySnapshot before = EntitySimulation.CaptureSnapshot(rig.ServerPlayer);
+		rig.Idle(10);
+
+		// The restore puts the entity's ticks back, and not the server's.
+		EntitySimulation.RestoreSnapshot(rig.ServerPlayer, before);
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Gift, 1, LevelComparison.None, rig.ServerPlayer);
+		Run(rig, rig.ServerAssets.Gift, rig.ServerPlayer);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Slow, new EffectOwnership(null, null)));
+		rig.Idle(10);
+
+		(runs, slows).Should().Be((1, 1));
+		rig.Mirror.LastCorrectionTicks.Should().BeLessThan(10, "nothing started before the restore");
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]

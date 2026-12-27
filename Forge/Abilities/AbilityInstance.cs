@@ -64,7 +64,7 @@ internal sealed class AbilityInstance
 		Target = target;
 		Handle = new AbilityInstanceHandle(this);
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
-		AfterTick = ability.Owner.EffectsManager.AdvancedTick;
+		AfterTick = ability.Owner.EffectsManager.LastTick;
 		Level = ability.Level;
 	}
 

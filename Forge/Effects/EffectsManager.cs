@@ -7,6 +7,7 @@ using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Stacking;
+using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
@@ -191,6 +192,27 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	internal long FirstTick { get; private set; } = -1;
 
 	internal bool IsAdvancing { get; set; }
+
+	// The clock of the server the owner replicates from, for an owner whose client predicts it.
+	internal SimulationClock? ServerClock { get; set; }
+
+	// The tick a change made now comes after: the one the owner advances through, or, from outside its ticks, the last
+	// one done.
+	internal long ChangeTick => IsAdvancing ? OnServer(Tick) : LastTick;
+
+	// The tick what starts now starts after: the last one done.
+	internal long LastTick
+	{
+		get
+		{
+			if (ServerClock is null)
+			{
+				return AdvancedTick;
+			}
+
+			return OnServer(IsAdvancing ? Tick - 1 : Math.Max(AdvancedTick, ServerClock.Tick - 1));
+		}
+	}
 
 	// Set while an effect that landed from outside the owner's ticks executes, so what it raises isn't taken for the
 	// owner's own doing.
@@ -1290,6 +1312,13 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		return _activeEffects.Where(x => query.Matches(x.Handle));
 	}
 
+	// None comes after the server's clock: an owner can carry ticks from ahead of it, or from an earlier session. A
+	// restore puts the owner's ticks back and not the server's, so what's outside a tick goes by the server's too.
+	private long OnServer(long tick)
+	{
+		return ServerClock is null ? tick : Math.Min(tick, ServerClock.Tick);
+	}
+
 	private ActiveEffect? FindStackableEffect(Effect effect)
 	{
 		return FilterEffectsByData(effect.EffectData).FirstOrDefault(x =>
@@ -1301,7 +1330,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	{
 		var activeEffect = new ActiveEffect(effect, Owner, applicationContext)
 		{
-			AfterTick = AdvancedTick,
+			AfterTick = LastTick,
 			IsFromOutside = _applyingServerEffect ? _serverEffectFromOutside : FromOutside,
 			ExecutesOnServer = _applyingServerEffect && _serverEffectFromOutside,
 			Visibility = VisibilityOf(effect.EffectData),

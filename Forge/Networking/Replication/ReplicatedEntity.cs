@@ -27,7 +27,6 @@ public sealed class ReplicatedEntity
 	private readonly Dictionary<ActiveEffect, ReplicatedEffect> _effectsByActive = [];
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
-	private readonly SimulationClock _clock;
 
 	/// <summary>
 	/// Gets the id the entity is known by on every machine.
@@ -187,7 +186,6 @@ public sealed class ReplicatedEntity
 		SpawnKey? spawnKey,
 		PredictionScope predictionScope)
 	{
-		_clock = clock;
 		PredictionScope = predictionScope;
 		Entity = entity;
 		Id = entity.NetworkId;
@@ -219,8 +217,9 @@ public sealed class ReplicatedEntity
 
 		if (entity.Abilities.TracksPrediction)
 		{
+			entity.EffectsManager.ServerClock = clock;
 			entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
-			entity.Abilities.OnStateChanged = () => NoteAbilityChange(ChangeTick());
+			entity.Abilities.OnStateChanged = () => NoteAbilityChange(entity.EffectsManager.ChangeTick);
 			NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
 			NoteAbilityChange(clock.Tick - 1);
 		}
@@ -229,6 +228,7 @@ public sealed class ReplicatedEntity
 	// Lets go of the entity's abilities.
 	internal void StopNotingChanges()
 	{
+		Entity.EffectsManager.ServerClock = null;
 		Entity.Abilities.BlockedAbilityTags.OnTagsChanged -= NoteBlockedChange;
 		Entity.Abilities.OnStateChanged = null;
 		Entity.Abilities.BeginSetup();
@@ -434,21 +434,9 @@ public sealed class ReplicatedEntity
 		return graph;
 	}
 
-	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
-	// tick made it too; one from outside lands after the tick the entity last advanced through, or the server's clock
-	// did, since a restore puts the entity's ticks back and not the server's. None comes after the server's clock: an
-	// entity can carry ticks from ahead of it, or from an earlier session.
-	private long ChangeTick()
-	{
-		EffectsManager effects = Entity.EffectsManager;
-		return Math.Min(
-			effects.IsAdvancing ? effects.Tick : Math.Max(effects.AdvancedTick, _clock.Tick - 1),
-			_clock.Tick);
-	}
-
 	private void NoteBlockedChange(TagContainer tags)
 	{
-		NoteBlockedChange(tags, ChangeTick());
+		NoteBlockedChange(tags, Entity.EffectsManager.ChangeTick);
 	}
 
 	private void NoteBlockedChange(TagContainer tags, long after)
