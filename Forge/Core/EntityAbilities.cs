@@ -1192,6 +1192,29 @@ public class EntityAbilities(IForgeEntity owner)
 			new EffectOwnership(null, sourceEntity));
 	}
 
+	private GrantKey? NextGrantKey(AbilityData abilityData)
+	{
+		if (Owner.EffectsManager.FromOutside)
+		{
+			return null;
+		}
+
+		long tick = Owner.EffectsManager.Tick;
+		int sequence = 0;
+
+		foreach (AbilityHandle handle in GrantOrder)
+		{
+			if (handle.Ability is { GrantKey: GrantKey other } ability
+				&& other.Tick == tick
+				&& ability.AbilityData == abilityData)
+			{
+				sequence = Math.Max(sequence, other.Sequence + 1);
+			}
+		}
+
+		return new GrantKey(tick, sequence);
+	}
+
 	private Ability Add(
 		AbilityData abilityData,
 		int level,
@@ -1203,6 +1226,7 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			Number = ++_lastNumber,
 			ServerNumber = serverNumber,
+			GrantKey = NextGrantKey(abilityData),
 
 			// Set before announcing the grant, so the handle already reports its settled inhibition state and an
 			// inhibited grant never reads as a change to an ability nobody has been told about yet.

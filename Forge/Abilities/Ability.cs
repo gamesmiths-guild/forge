@@ -125,6 +125,9 @@ internal sealed class Ability
 	// The number the server has it by, on the client predicting the entity, or 0 before that's known.
 	internal uint ServerNumber { get; set; }
 
+	// None for one granted from outside the entity's ticks.
+	internal GrantKey? GrantKey { get; init; }
+
 	// When the grant took hold of what the ability's trigger watches.
 	internal long HoldOrder { get; set; } = HoldSequence.Next();
 

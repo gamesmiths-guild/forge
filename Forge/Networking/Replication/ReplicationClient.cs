@@ -924,6 +924,24 @@ public sealed class ReplicationClient
 		return new SpawnKey(spawner, tick - (long)ago, ability, node, ReplicationCodec.ReadCount(reader, int.MaxValue));
 	}
 
+	private static GrantKey? ReadGrantKey(BitReader reader, long tick)
+	{
+		if (!reader.ReadBool())
+		{
+			return null;
+		}
+
+		ulong ago = reader.ReadVarUInt();
+
+		if (ago > (ulong)tick + 1)
+		{
+			throw new MalformedPacketException($"A grant {ago - 1} ticks before tick {tick} is not a grant's tick.");
+		}
+
+		long granted = ago == 0 ? -1 : tick - (long)ago + 1;
+		return new GrantKey(granted, ReplicationCodec.ReadCount(reader, int.MaxValue));
+	}
+
 	private void MarkPredicted(IForgeEntity entity, bool predicted)
 	{
 		// The server numbers the abilities of each entity by themselves, and a game can use one here for another later.
@@ -1401,6 +1419,8 @@ public sealed class ReplicationClient
 
 			uint source = ReplicationCodec.ReadEntityId(reader);
 			bool isTold = reader.ReadBool();
+			SpawnKey? sourceKey = source != 0 && isTold ? ReadSpawnKey(reader, tick) : null;
+			GrantKey? grantKey = sourceKey is null && (source != 0 || isTold) ? ReadGrantKey(reader, tick) : null;
 
 			// The server names a source it couldn't as it granted the ability.
 			_effectOwnersStale |= isNews;
@@ -1410,7 +1430,8 @@ public sealed class ReplicationClient
 				Asset = asset,
 				SourceId = source,
 				HasUnnamedSource = source == 0 && isTold,
-				SourceKey = source != 0 && isTold ? ReadSpawnKey(reader, tick) : null,
+				SourceKey = sourceKey,
+				GrantKey = grantKey,
 			};
 		}
 		else if (isNews && known is null)

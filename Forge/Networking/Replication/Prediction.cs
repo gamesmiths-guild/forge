@@ -157,20 +157,22 @@ internal sealed class Prediction(
 		Match((state, ability) => ability.ServerNumber == state.Number);
 		Match((state, ability) => ability.ServerNumber == 0
 			&& ability.Ownership.SourceId.Value == state.SourceId
-			&& (state.SourceId != 0 || HasUnnamedSource(ability) == state.HasUnnamedSource));
+			&& (state.SourceId != 0 || (!HasUnnamedSource(ability) && !state.HasUnnamedSource)));
 
 		// One granted by a spawn this client made, whose id it may have yet to hear.
 		Match((state, ability) => ability.ServerNumber == 0
 			&& state.SourceKey is not null
 			&& state.SourceKey == KeyOf(ability));
 
-		// One from a source that has its id only on the server.
+		// One from a source with no id here, nor on the server or only there, by the grant.
 		Match((state, ability) => ability.ServerNumber == 0
-			&& state.SourceId != 0
-			&& state.SourceKey is null
-			&& KeyOf(ability) is null
-			&& resolve(new NetworkEntityId(state.SourceId)) is null
-			&& HasUnnamedSource(ability));
+			&& HasUnnamedSource(ability)
+			&& state.GrantKey == ability.GrantKey
+			&& (state.HasUnnamedSource
+				|| (state.SourceId != 0
+					&& state.SourceKey is null
+					&& KeyOf(ability) is null
+					&& resolve(new NetworkEntityId(state.SourceId)) is null)));
 		return matches;
 
 		void Match(Func<AbilityState, Ability, bool> isSame)

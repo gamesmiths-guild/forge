@@ -1064,6 +1064,17 @@ public sealed class ReplicationServer
 		_entry.WriteVarUInt((ulong)key.Sequence);
 	}
 
+	private void WriteGrantKey(GrantKey? grantKey, long tick)
+	{
+		_entry.WriteBool(grantKey is not null);
+
+		if (grantKey is GrantKey key)
+		{
+			_entry.WriteVarUInt(key.Tick < 0 ? 0 : (ulong)Math.Max(tick - key.Tick, 0) + 1);
+			_entry.WriteVarUInt((ulong)key.Sequence);
+		}
+	}
+
 	private void WriteAttributes(EntityView view)
 	{
 		ReplicatedEntity entity = view.Entity;
@@ -1251,6 +1262,10 @@ public sealed class ReplicationServer
 				if (ability.SourceKey is SpawnKey key)
 				{
 					WriteSpawnKey(key, tick);
+				}
+				else if (ability.SourceId != 0 || ability.HasUnnamedSource)
+				{
+					WriteGrantKey(ability.GrantKey, tick);
 				}
 			}
 

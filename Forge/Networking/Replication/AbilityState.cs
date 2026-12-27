@@ -5,15 +5,16 @@ using Gamesmiths.Forge.Abilities;
 namespace Gamesmiths.Forge.Networking.Replication;
 
 // What the server tells an entity's owner of one of its abilities: a number of its own on that entity, its index in the
-// asset registry, the id of what granted it or whether that has none, the key of the owner's own spawn that did, its
-// level, whether it's inhibited and still runs, whether it goes once its run ends, and whether it waits to answer its
-// trigger's tag.
+// asset registry, the id of what granted it or whether that has none, the key of the owner's own spawn that did or,
+// from another source, of the grant, its level, whether it's inhibited and still runs, whether it goes once its run
+// ends, and whether it waits to answer its trigger's tag.
 internal readonly record struct AbilityState(
 	uint Number,
 	int Asset,
 	uint SourceId,
 	bool HasUnnamedSource,
 	SpawnKey? SourceKey,
+	GrantKey? GrantKey,
 	int Level,
 	bool IsInhibited,
 	bool RunsInhibited,
@@ -31,12 +32,16 @@ internal readonly record struct AbilityState(
 				? spawn.Key
 				: null;
 
+		// The entity itself is known to its owner by its id.
+		bool needsKey = sourceKey is null && ability.SourceEntity is not null && ability.SourceEntity != ability.Owner;
+
 		return new AbilityState(
 			ability.Number,
 			asset,
 			sourceId,
 			sourceId == 0 && ability.SourceEntity is not null,
 			sourceKey,
+			needsKey ? ability.GrantKey : null,
 			ability.Level,
 			ability.IsInhibited,
 			ability.IsInhibited && ability.IsActive,
@@ -51,6 +56,7 @@ internal readonly record struct AbilityState(
 			&& Asset == other.Asset
 			&& SourceId == other.SourceId
 			&& HasUnnamedSource == other.HasUnnamedSource
-			&& SourceKey == other.SourceKey;
+			&& SourceKey == other.SourceKey
+			&& GrantKey == other.GrantKey;
 	}
 }

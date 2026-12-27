@@ -456,6 +456,96 @@ public class PredictionTests
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void Abilities_from_the_setup_are_told_apart_after_the_server_clears_one(bool serverKnowsIds)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player[] items = [new(rig.Assets, rig.ClientCues), new(rig.Assets, rig.ClientCues)];
+		Player[] serverItems = [new(rig.ServerAssets, rig.ServerCues), new(rig.ServerAssets, rig.ServerCues)];
+
+		if (serverKnowsIds)
+		{
+			serverItems[0].NetworkId = new NetworkEntityId(9000);
+			serverItems[1].NetworkId = new NetworkEntityId(9001);
+		}
+
+		AbilityHandle[] handles = [];
+		rig.Assets.SetUp = x => handles = [.. items.Select(y => Grant(x, rig.Assets, y))];
+		rig.ServerAssets.SetUp = x =>
+		{
+			AbilityHandle[] granted = [.. serverItems.Select(y => Grant(x, rig.ServerAssets, y))];
+			x.Abilities.ClearAbility(granted[0]);
+		};
+
+		rig.JoinWithPlayer();
+		rig.Idle(15);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(10);
+
+		handles[0].IsValid.Should().BeFalse();
+		handles[1].IsValid.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		static AbilityHandle Grant(Player player, Assets assets, Player item)
+		{
+			return player.Abilities.GrantAbilityPermanently(assets.Strike, 1, LevelComparison.None, item);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_from_one_tick_is_not_taken_for_one_from_another()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player[] items = [new(rig.Assets, rig.ClientCues), new(rig.Assets, rig.ClientCues)];
+		var serverItem = new Player(rig.ServerAssets, rig.ServerCues);
+		rig.Idle(10);
+		player.Mover.Moving = () =>
+		{
+			if (player.Input!.WasPressed("right"))
+			{
+				Grant(player, rig.Assets, items[0]);
+			}
+
+			if (player.Input.WasPressed("spark"))
+			{
+				Grant(player, rig.Assets, items[1]);
+			}
+		};
+		rig.ServerPlayer.Mover.Moving = () =>
+		{
+			if (rig.ServerPlayer.Input!.WasPressed("spark"))
+			{
+				Grant(rig.ServerPlayer, rig.ServerAssets, serverItem);
+			}
+		};
+
+		// The packets in between are lost, so the first word of the tick that differed comes with the next one's.
+		rig.Press("right");
+		rig.Press("spark");
+		rig.LosesServerPackets = true;
+
+		for (int i = 0; i < 90 && Find(rig.ServerPlayer, rig.ServerAssets.Strike) is null; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.LosesServerPackets = false;
+		rig.Idle(20);
+
+		player.Abilities.TryGetAbility(rig.Assets.Strike, out _, items[0], exactSourceMatch: true).Should().BeFalse();
+		player.Abilities.TryGetAbility(rig.Assets.Strike, out _, items[1], exactSourceMatch: true).Should().BeTrue();
+
+		static void Grant(Player player, Assets assets, Player item)
+		{
+			player.Abilities.GrantAbilityPermanently(assets.Strike, 1, LevelComparison.None, item);
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void An_ability_has_the_source_the_server_names_later(bool isCorrected)
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -3880,6 +3970,8 @@ public class PredictionTests
 		// Hears of the sources a rally or a stacking effect goes on with.
 		public Action<IForgeEntity?>? Followed { get; set; }
 
+		public Action<Player>? SetUp { get; set; }
+
 		public Action? Watched { get; set; }
 
 		public Action? Calculating { get; set; }
@@ -4976,6 +5068,7 @@ public class PredictionTests
 			Abilities.GrantAbilityPermanently(assets.ServerVolley, 1, LevelComparison.None, this);
 			Abilities.GrantAbilityPermanently(assets.Volley, 1, LevelComparison.None, this);
 			Shots = new EntityShots(this) { Host = Wall };
+			assets.SetUp?.Invoke(this);
 
 			if (pulses)
 			{
