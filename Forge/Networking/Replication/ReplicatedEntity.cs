@@ -231,6 +231,7 @@ public sealed class ReplicatedEntity
 	{
 		Entity.Abilities.BlockedAbilityTags.OnTagsChanged -= NoteBlockedChange;
 		Entity.Abilities.OnStateChanged = null;
+		Entity.Abilities.BeginSetup();
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.

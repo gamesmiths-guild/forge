@@ -947,6 +947,11 @@ public sealed class ReplicationClient
 		entity.Abilities.TracksPrediction = predicted;
 		entity.EffectsManager.IsPredicted = predicted;
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
+
+		if (!predicted)
+		{
+			entity.Abilities.BeginSetup();
+		}
 	}
 
 	private void ReadBody(BitReader reader, Mirror? mirror, RemoteBody? body, long tick, long previousTick)

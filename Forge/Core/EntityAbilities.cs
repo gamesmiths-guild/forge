@@ -25,8 +25,10 @@ public class EntityAbilities(IForgeEntity owner)
 	// is what makes the walk non-re-entrant, which BufferGrantedAbilities enforces rather than leaves to trust.
 	private readonly List<AbilityHandle> _updateBuffer = [];
 
-	// What the current tick granted, or the setup, even if the entity had it already or it's gone since.
-	private readonly List<AbilityData> _grantedInTick = [];
+	// How often the setup and the current tick granted each ability, even if the entity had it already or it's gone
+	// since. The entity is being set up until a session holds it, and again once one lets go of it.
+	private readonly Dictionary<AbilityData, int> _grantedInSetup = [];
+	private readonly Dictionary<AbilityData, int> _grantedInTick = [];
 
 	// Behaviors whose instance ended while still showing something, waiting for the presentation pass to end it.
 	private readonly List<IAbilityBehavior> _retiredBehaviors = [];
@@ -714,6 +716,21 @@ public class EntityAbilities(IForgeEntity owner)
 		_grantedInTick.Clear();
 	}
 
+	// Begins another setup, which goes on from the abilities the entity keeps from the last one.
+	internal void BeginSetup()
+	{
+		_grantedInSetup.Clear();
+
+		foreach (AbilityHandle handle in GrantOrder)
+		{
+			if (handle.Ability is { GrantKey: { Tick: < 0 } key } ability)
+			{
+				_grantedInSetup[ability.AbilityData] =
+					Math.Max(_grantedInSetup.GetValueOrDefault(ability.AbilityData), key.Sequence + 1);
+			}
+		}
+	}
+
 	internal void RetireBehavior(IAbilityBehavior behavior)
 	{
 		_retiredBehaviors.Add(behavior);
@@ -1208,15 +1225,16 @@ public class EntityAbilities(IForgeEntity owner)
 	{
 		bool isFromOutside = Owner.EffectsManager.FromOutside;
 
-		// Until a session holds the entity, it's being set up, also when it's used again after an earlier one.
 		if (isFromOutside && (IsPredicted || OnStateChanged is not null))
 		{
 			return null;
 		}
 
-		int sequence = _grantedInTick.Count(x => x == abilityData);
-		_grantedInTick.Add(abilityData);
-		return new GrantKey(isFromOutside ? -1 : Owner.EffectsManager.Tick, sequence);
+		long tick = isFromOutside ? -1 : Owner.EffectsManager.Tick;
+		Dictionary<AbilityData, int> granted = tick < 0 ? _grantedInSetup : _grantedInTick;
+		int sequence = granted.GetValueOrDefault(abilityData);
+		granted[abilityData] = sequence + 1;
+		return new GrantKey(tick, sequence);
 	}
 
 	private Ability Add(
