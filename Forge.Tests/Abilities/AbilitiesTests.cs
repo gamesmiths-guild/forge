@@ -2044,6 +2044,97 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		abilityHandle.Level.Should().Be(3);
 	}
 
+	[Theory]
+	[Trait("Grant ability", null)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void An_ability_granted_at_another_level_costs_and_cools_down_as_that_level_does(bool isPermanent)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var source = new TestEntity(_tagsManager, _cuesManager);
+		var perLevel = new Curve([new CurveKey(1, 1), new CurveKey(2, 2)]);
+		AbilityData abilityData = CreateAbilityData(
+			"Fireball",
+			[new ScalableFloat(3f, perLevel)],
+			["simple.tag"],
+			"TestAttributeSet.Attribute90",
+			new ScalableFloat(-10, perLevel));
+		entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, entity);
+		AbilityHandle ability = Grant(1);
+		EntitySnapshot atLevelOne = EntitySimulation.CaptureSnapshot(entity);
+		Grant(2).Should().Be(ability);
+
+		ability.GetCostData()![0].Cost.Should().Be(-20);
+		ability.TryCommitAbility().Should().BeTrue();
+		TestUtils.TestAttribute(entity, "TestAttributeSet.Attribute90", [70, 70, 0, 0]);
+		ability.GetCooldownData()![0].TotalTime.Should().Be(6);
+
+		EntitySimulation.RestoreSnapshot(entity, atLevelOne);
+		ability.TryCommitAbility().Should().BeTrue();
+		TestUtils.TestAttribute(entity, "TestAttributeSet.Attribute90", [80, 80, 0, 0]);
+		ability.GetCooldownData()![0].TotalTime.Should().Be(3);
+
+		AbilityHandle Grant(int level)
+		{
+			return isPermanent
+				? entity.Abilities.GrantAbilityPermanently(abilityData, level, LevelComparison.Higher, source)
+				: SetupAbility(
+					entity,
+					abilityData,
+					new ScalableInt(level),
+					out _,
+					sourceEntity: source,
+					levelOverridePolicy: LevelComparison.Higher)!;
+		}
+	}
+
+	[Fact]
+	[Trait("Grant ability", null)]
+	public void An_ability_goes_to_its_new_level_whole_though_a_handler_throws()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var perLevel = new Curve([new CurveKey(1, 1), new CurveKey(2, 2)]);
+		var cooldown = new EffectData(
+			"Cooldown",
+			new DurationData(
+				DurationType.HasDuration,
+				new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(3f, perLevel))),
+			[
+				new Modifier(
+					"TestAttributeSet.Attribute2",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(1f, perLevel))),
+			],
+			snapshotLevel: false,
+			effectComponents:
+			[
+				new ModifierTagsEffectComponent(Tag.RequestTag(_tagsManager, "simple.tag").GetSingleTagContainer()!),
+			]);
+		var cost = new EffectData(
+			"Cost",
+			new DurationData(DurationType.Instant),
+			[
+				new Modifier(
+					"TestAttributeSet.Attribute90",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-10, perLevel))),
+			]);
+		var abilityData = new AbilityData("Fireball", cost, [cooldown]);
+		AbilityHandle ability = entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.None, null);
+		ability.TryCommitAbility().Should().BeTrue();
+		int announced = 0;
+		entity.Abilities.OnAbilityChanged += x => announced = x.Level;
+		entity.Attributes["TestAttributeSet.Attribute2"].OnValueChanged +=
+			(_, _) => throw new InvalidOperationException("handler");
+
+		entity.Invoking(x => x.Abilities.GrantAbilityPermanently(abilityData, 2, LevelComparison.Higher, null))
+			.Should().Throw<InvalidOperationException>().WithMessage("handler");
+
+		ability.Level.Should().Be(2);
+		ability.GetCostData()![0].Cost.Should().Be(-20);
+		announced.Should().Be(2);
+	}
+
 	[Fact]
 	[Trait("Grant ability", null)]
 	public void Abilities_with_different_sources_are_separate_instances()

@@ -108,7 +108,7 @@ internal sealed class Ability
 
 	internal AbilityData AbilityData { get; }
 
-	internal int Level { get; set; }
+	internal int Level { get; private set; }
 
 	// The ability's owner, and what granted it, which its costs and cooldowns come from too.
 	internal EffectOwnership Ownership { get; private set; }
@@ -221,6 +221,29 @@ internal sealed class Ability
 		}
 
 		Handle = new AbilityHandle(this);
+	}
+
+	// Goes on at another level, and so do its costs and cooldowns, each even if one before it throws: the first
+	// exception is handed back.
+	internal ExceptionDispatchInfo? SetLevel(int level)
+	{
+		Level = level;
+		ExceptionDispatchInfo? failure = null;
+		Effect[] cooldowns = _cooldownEffects ?? [];
+
+		foreach (Effect effect in _costEffect is null ? cooldowns : [.. cooldowns, _costEffect])
+		{
+			try
+			{
+				effect.SetLevel(level);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		return failure;
 	}
 
 	// Goes on with another entity as what granted it, and so do its costs and cooldowns, each even if one before it
@@ -437,6 +460,13 @@ internal sealed class Ability
 		}
 
 		Level = snapshot.Level;
+		_costEffect?.RestoreLevel(Level);
+
+		foreach (Effect cooldown in _cooldownEffects ?? [])
+		{
+			cooldown.RestoreLevel(Level);
+		}
+
 		IsInhibited = snapshot.IsInhibited;
 		_activeInstances.Clear();
 		_behaviors.Clear();

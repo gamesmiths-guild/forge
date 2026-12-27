@@ -511,10 +511,16 @@ public class Effect
 		Ownership = ownership;
 	}
 
+	// Puts the level back without raising OnLevelChanged.
+	internal void RestoreLevel(int level)
+	{
+		Level = level;
+	}
+
 	// Puts the level and set by caller values back without raising OnLevelChanged or OnSetByCallerFloatChanged.
 	internal void RestoreSnapshot(int level, KeyValuePair<Tag, float>[] dataTags)
 	{
-		Level = level;
+		RestoreLevel(level);
 		DataTag.Clear();
 
 		foreach (KeyValuePair<Tag, float> dataTag in dataTags)

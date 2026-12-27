@@ -834,12 +834,8 @@ public class EntityAbilities(IForgeEntity owner)
 				(levelOverridePolicy.HasFlag(LevelComparison.Lower) && abilityLevel < existingAbility.Level) ||
 				(levelOverridePolicy.HasFlag(LevelComparison.Equal) && abilityLevel == existingAbility.Level);
 
-			if (shouldOverride)
-			{
-				existingAbility.Level = abilityLevel;
-			}
-
-			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel);
+			ExceptionDispatchInfo? failure = shouldOverride ? existingAbility.SetLevel(abilityLevel) : null;
+			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel, failure);
 
 			return existingAbility.Handle;
 		}
@@ -884,12 +880,8 @@ public class EntityAbilities(IForgeEntity owner)
 				(levelOverridePolicy.HasFlag(LevelComparison.Lower) && abilityLevel < existingAbility.Level) ||
 				(levelOverridePolicy.HasFlag(LevelComparison.Equal) && abilityLevel == existingAbility.Level);
 
-			if (shouldOverride)
-			{
-				existingAbility.Level = abilityLevel;
-			}
-
-			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel);
+			ExceptionDispatchInfo? failure = shouldOverride ? existingAbility.SetLevel(abilityLevel) : null;
+			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel, failure);
 
 			return existingAbility.Handle;
 		}
@@ -1360,16 +1352,29 @@ public class EntityAbilities(IForgeEntity owner)
 		NotifyAbilityChanged(abilityToInhibit, wasInhibited, abilityToInhibit.Level);
 	}
 
-	private void NotifyAbilityChanged(Ability ability, bool wasInhibited, int previousLevel)
+	// What the change itself threw comes out after it's announced.
+	private void NotifyAbilityChanged(
+		Ability ability,
+		bool wasInhibited,
+		int previousLevel,
+		ExceptionDispatchInfo? failure = null)
 	{
 		// Announces a change only when one of the two observable pieces of ability state actually moved: the grant
-		// paths run unconditionally, and a repeat grant that overrides nothing must stay silent.
-		if (ability.IsInhibited == wasInhibited && ability.Level == previousLevel)
+		// paths run unconditionally, and a repeat grant that overrides nothing must stay silent. A handler of the new
+		// level can have taken the ability away.
+		if (ability.Handle.IsValid && (ability.IsInhibited != wasInhibited || ability.Level != previousLevel))
 		{
-			return;
+			try
+			{
+				OnAbilityChanged?.Invoke(ability.Handle);
+			}
+			catch (Exception) when (failure is not null)
+			{
+				failure.Throw();
+			}
 		}
 
-		OnAbilityChanged?.Invoke(ability.Handle);
+		failure?.Throw();
 	}
 
 	private bool CheckIsInhibited(Ability ability)
