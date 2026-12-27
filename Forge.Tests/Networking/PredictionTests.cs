@@ -1846,17 +1846,29 @@ public class PredictionTests
 			.Which.Should().BeNull();
 	}
 
-	[Fact]
+	[Theory]
 	[Trait("Networking", "Prediction")]
-	public void A_correction_goes_on_when_a_component_throws_as_its_effect_goes_to_another_owner()
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_correction_goes_on_when_a_component_throws_as_its_effect_goes_to_another_owner(bool failsAgain)
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		Player player = rig.JoinWithPlayer();
 		Player dummy = rig.AddDummy();
 		rig.Idle(10);
+		bool failing = false;
+		player.EffectsManager.OnActiveEffectChanged += _ =>
+		{
+			if (failing)
+			{
+				failing = false;
+				throw new InvalidOperationException("the rest fails too");
+			}
+		};
 		rig.Assets.Followed = _ =>
 		{
 			rig.Assets.Followed = null;
+			failing = failsAgain;
 			throw new InvalidOperationException("it fails");
 		};
 

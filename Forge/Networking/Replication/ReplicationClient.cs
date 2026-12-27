@@ -2351,8 +2351,7 @@ public sealed class ReplicationClient
 				if (prediction.State == PredictionState.InWorld
 					&& _byEntity.TryGetValue(prediction.Entity, out Mirror? mirror))
 				{
-					ExceptionDispatchInfo? settling = Settle(mirror, tick);
-					failure ??= settling;
+					Settle(mirror, tick, ref failure);
 				}
 			}
 
@@ -2545,8 +2544,8 @@ public sealed class ReplicationClient
 
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its
 	// base values and ranges, and the effects that came from outside, the ones gone going, as the runs it took in that
-	// the server ended do.
-	private ExceptionDispatchInfo? Settle(Mirror mirror, long tick)
+	// the server ended do. The first exception is kept, also when a later one stops it part way.
+	private void Settle(Mirror mirror, long tick, ref ExceptionDispatchInfo? failure)
 	{
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
@@ -2572,7 +2571,7 @@ public sealed class ReplicationClient
 			}
 		}
 
-		ExceptionDispatchInfo? failure = SettleOwnEffects(mirror, tick);
+		SettleOwnEffects(mirror, tick, ref failure);
 
 		foreach (KeyValuePair<uint, ActiveEffect> taken in prediction.Taken.ToArray())
 		{
@@ -2618,7 +2617,6 @@ public sealed class ReplicationClient
 		SettleTags(entity.Tags, prediction.Tags);
 		SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags);
 		prediction.SettleTriggers(tick);
-		return failure;
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
@@ -2653,9 +2651,8 @@ public sealed class ReplicationClient
 	// The effects the entity's own ticks applied that this client hears of, matched in the order they were applied with
 	// the server's by what they are and whose, and put as the server has them: one the server has and this client lacks
 	// is taken in, one this client predicted that the server never applied goes, and the rest take the server's state.
-	private ExceptionDispatchInfo? SettleOwnEffects(Mirror mirror, long tick)
+	private void SettleOwnEffects(Mirror mirror, long tick, ref ExceptionDispatchInfo? failure)
 	{
-		ExceptionDispatchInfo? failure = null;
 		Prediction prediction = mirror.Prediction!;
 		IForgeEntity entity = mirror.Entity;
 		var own = entity.EffectsManager.ActiveEffects
@@ -2701,8 +2698,6 @@ public sealed class ReplicationClient
 				entity.EffectsManager.RemoveEffect(effect.Handle, forceRemoval: true);
 			}
 		}
-
-		return failure;
 
 		static bool IsFrom(ActiveEffect effect, ServerEffect server)
 		{
