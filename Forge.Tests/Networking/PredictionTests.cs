@@ -1875,6 +1875,93 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_effect_a_handler_ends_as_the_server_s_state_changes_it_leaves_nothing_behind()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+		bool ends = false;
+		player.EffectsManager.OnActiveEffectChanged += x =>
+		{
+			if (ends && x.Effect!.EffectData == rig.Assets.Cloak && x.StackCount == 2)
+			{
+				ends = false;
+				player.EffectsManager.RemoveEffect(x);
+			}
+		};
+
+		EchoOnBoth(
+			rig,
+			player,
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Cloak, new EffectOwnership(null, null)));
+				ends = true;
+			},
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Cloak, new EffectOwnership(null, null)));
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Cloak, new EffectOwnership(null, null)));
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Slow, new EffectOwnership(null, null)));
+			});
+		ends.Should().BeFalse("the server's two stacks ended the one here");
+		rig.Idle(60);
+
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_goes_on_when_a_calculator_throws_as_an_effect_reads_its_source_again()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Awe, source);
+		rig.Idle(12);
+		long corrections = rig.Mirror.Corrections;
+		bool throws = true;
+		rig.Assets.Calculating = () =>
+		{
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("the calculator fails");
+			}
+		};
+
+		Apply(rig, rig.ServerAssets.Slow);
+		rig.Invoking(x => x.Idle(12)).Should().Throw<InvalidOperationException>().WithMessage("the calculator fails");
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the correction was made whole");
+		player.EffectsManager.GetActiveEffects().Select(x => x.Effect!.EffectData)
+			.Should().Equal(rig.Assets.Awe, rig.Assets.Slow);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_keeps_a_duration_read_from_a_source_that_changed_since()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		Lend(rig, rig.ServerAssets.Homage, source);
+		rig.Idle(12);
+		ActiveEffectHandle homage = player.EffectsManager.GetActiveEffects().Single();
+		homage.TotalDuration.Should().Be(9);
+		long corrections = rig.Mirror.Corrections;
+
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		Apply(rig, rig.ServerAssets.Slow);
+		rig.Idle(12);
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections, "the slow came as a surprise");
+		player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.Homage)
+			.TotalDuration.Should().Be(8);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_effect_from_outside_that_ends_as_it_goes_to_another_source_is_taken_in_again()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -3212,6 +3299,17 @@ public class PredictionTests
 
 		public Action? Watched { get; set; }
 
+		public Action? Calculating { get; set; }
+
+		// Two seconds, up to three stacks: +10 to the morale each, held back by the state.slowed tag.
+		public EffectData Cloak { get; }
+
+		// Adds what a calculator reads of its source's health to the target's morale.
+		public EffectData Awe { get; }
+
+		// Lasts a tenth of its source's health, in seconds.
+		public EffectData Homage { get; }
+
 		// The last run of the keepsake that runs on.
 		public AbilityBehaviorContext? Held { get; set; }
 
@@ -3487,6 +3585,57 @@ public class PredictionTests
 								new ScalableFloat(0)))),
 				],
 				effectComponents: [new FollowingComponent(this)]);
+			var health = new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source, false);
+			Cloak = new EffectData(
+				"Cloak",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))),
+				[Flat(Morale, 10)],
+				stackingData: new StackingData(
+					new ScalableInt(3),
+					new ScalableInt(1),
+					StackPolicy.AggregateByTarget,
+					StackLevelPolicy.SegregateLevels,
+					StackMagnitudePolicy.Sum,
+					StackOverflowPolicy.DenyApplication,
+					StackExpirationPolicy.ClearEntireStack,
+					ApplicationRefreshPolicy: StackApplicationRefreshPolicy.NeverRefresh),
+				effectComponents:
+				[
+					new TargetTagRequirementsEffectComponent(
+						ongoingTagRequirements: new TagRequirements(IgnoreTags: Container("state.slowed"))),
+				]);
+			Awe = new EffectData(
+				"Awe",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.CustomCalculatorClass,
+							customCalculationBasedFloat: new CustomCalculationBasedFloat(
+								new CheerCalculator(
+									health,
+									AttributeCalculationType.CurrentValue,
+									() => Calculating?.Invoke()),
+								new ScalableFloat(1),
+								new ScalableFloat(0),
+								new ScalableFloat(0)))),
+				]);
+			Homage = new EffectData(
+				"Homage",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(
+						MagnitudeCalculationType.AttributeBased,
+						attributeBasedFloat: new AttributeBasedFloat(
+							health,
+							AttributeCalculationType.CurrentValue,
+							new ScalableFloat(0.1f),
+							new ScalableFloat(0),
+							new ScalableFloat(0)))));
 			Grudge = Stacking("Grudge", StackPolicy.AggregateBySource, null);
 			Feud = Stacking("Feud", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.DenyIfDifferent);
 			Mantle = Stacking(
@@ -3523,6 +3672,9 @@ public class PredictionTests
 			Registry.Register(AssetKind.Scene, "uid://player", "Player");
 			Registry.Register(AssetKind.Effect, "uid://lesson", Lesson);
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
+			Registry.Register(AssetKind.Effect, "uid://cloak", Cloak);
+			Registry.Register(AssetKind.Effect, "uid://awe", Awe);
+			Registry.Register(AssetKind.Effect, "uid://homage", Homage);
 			Registry.Register(AssetKind.Effect, "uid://hurt", Hurt);
 			Registry.Register(AssetKind.Effect, "uid://dashing", Dashing);
 			Registry.Register(AssetKind.Effect, "uid://burning", Burning);
@@ -3869,10 +4021,16 @@ public class PredictionTests
 
 		private readonly AttributeCalculationType _later;
 
-		public CheerCalculator(AttributeCaptureDefinition health, AttributeCalculationType later)
+		private readonly Action? _calculating;
+
+		public CheerCalculator(
+			AttributeCaptureDefinition health,
+			AttributeCalculationType later,
+			Action? calculating = null)
 		{
 			_health = health;
 			_later = later;
+			_calculating = calculating;
 			AttributesToCapture.Add(health);
 		}
 
@@ -3881,6 +4039,7 @@ public class PredictionTests
 			IForgeEntity target,
 			EffectEvaluatedData? effectEvaluatedData)
 		{
+			_calculating?.Invoke();
 			return CaptureAttributeMagnitude(
 				_health,
 				effect,

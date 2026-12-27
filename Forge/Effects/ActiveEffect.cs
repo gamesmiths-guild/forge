@@ -391,7 +391,8 @@ internal sealed class ActiveEffect
 			NextPeriodicTick = EffectEvaluatedData.Period;
 		}
 
-		if (stackingData.ExecuteOnSuccessfulApplication == true && !IsInhibited)
+		// A handler of the change can have ended the effect.
+		if (stackingData.ExecuteOnSuccessfulApplication == true && Handle.IsValid && !IsInhibited)
 		{
 			try
 			{
@@ -508,6 +509,12 @@ internal sealed class ActiveEffect
 			{
 				failure = ExceptionDispatchInfo.Capture(exception);
 			}
+
+			// A handler of the change can end it, and the server's effect is taken in again.
+			if (!Handle.IsValid)
+			{
+				return failure;
+			}
 		}
 
 		try
@@ -562,17 +569,17 @@ internal sealed class ActiveEffect
 			return null;
 		}
 
-		EffectEvaluatedData now = EffectEvaluatedData.Copy();
-		now.ReEvaluate(Effect, StackCount);
-
-		if (!ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
-		{
-			return null;
-		}
-
 		try
 		{
-			ReapplyEffect(Effect);
+			EffectEvaluatedData now = EffectEvaluatedData.Copy();
+			now.ReEvaluate(Effect, StackCount);
+
+			if (Math.Abs(now.Duration - EffectEvaluatedData.Duration) > Epsilon
+				|| ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
+			{
+				UpdateEffectEvaluation();
+			}
+
 			return null;
 		}
 		catch (Exception exception)

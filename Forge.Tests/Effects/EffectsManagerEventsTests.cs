@@ -105,6 +105,45 @@ public class EffectsManagerEventsTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 	}
 
 	[Fact]
+	[Trait("Stacking", null)]
+	public void An_effect_a_component_ends_as_another_owner_adds_a_stack_does_not_execute()
+	{
+		TestEntity target = CreateEntity();
+		TestEntity other = CreateEntity();
+		var data = new EffectData(
+			"Poison",
+			new DurationData(DurationType.Infinite),
+			[
+				new Modifier(
+					"TestAttributeSet.Attribute1",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
+			],
+			stackingData: new StackingData(
+				new ScalableInt(3),
+				new ScalableInt(1),
+				StackPolicy.AggregateByTarget,
+				StackLevelPolicy.SegregateLevels,
+				StackMagnitudePolicy.Sum,
+				StackOverflowPolicy.AllowApplication,
+				StackExpirationPolicy.ClearEntireStack,
+				StackOwnerDenialPolicy.AlwaysAllow,
+				StackOwnerOverridePolicy.Override,
+				StackOwnerOverrideStackCountPolicy.IncreaseStacks,
+				ApplicationResetPeriodPolicy: StackApplicationResetPeriodPolicy.NeverReset,
+				ExecuteOnSuccessfulApplication: true),
+			periodicData: new PeriodicData(new ScalableFloat(1), false, PeriodInhibitionRemovedPolicy.NeverReset),
+			effectComponents: [new LoyalComponent()]);
+		ActiveEffectHandle handle = target.EffectsManager.ApplyEffect(
+			new Effect(data, new EffectOwnership(target, target)))!;
+
+		target.EffectsManager.ApplyEffect(new Effect(data, new EffectOwnership(other, other)));
+
+		handle.IsValid.Should().BeFalse("it ends as it goes to another");
+		target.Attributes["TestAttributeSet.Attribute1"].BaseValue.Should().Be(1);
+	}
+
+	[Fact]
 	[Trait("Lifecycle", null)]
 	public void An_instant_effect_reports_applied_and_executed_but_never_added()
 	{
@@ -458,6 +497,15 @@ public class EffectsManagerEventsTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 				Entries.Add("StackDenied");
 				StackDenials.Add((effect, handle));
 			};
+		}
+	}
+
+	// Ends its effect as it goes to another owner.
+	private sealed class LoyalComponent : IEffectComponent
+	{
+		public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+		{
+			target.EffectsManager.RemoveEffect(activeEffectEvaluatedData.ActiveEffectHandle);
 		}
 	}
 
