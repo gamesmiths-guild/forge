@@ -569,6 +569,48 @@ public class SpawnPredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_shot_its_host_took_away_is_from_the_server_s_shot_once_it_arrives()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		GrantWithShot(rig.ServerAssets, rig.ServerPlayer, () => rig.ServerBolts[0]);
+		GrantWithShot(rig.Assets, rig.ClientPlayer!, () => rig.ClientBolts[0]);
+
+		// A packet holds one entry, so the server's word of the ability comes before its spawn of the shot.
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		EntityAbilities abilities = rig.ClientPlayer!.Abilities;
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? fade, bolt, exactSourceMatch: true)
+			.Should().BeTrue();
+
+		while (rig.Limbo.Count == 0)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Mirror.ForgetPredicted(bolt).Should().BeTrue();
+		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
+		rig.Idle(15);
+
+		Bolt made = rig.ClientBolts.Should().HaveCount(2).And.Subject.Last();
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? found, made, exactSourceMatch: true)
+			.Should().BeTrue();
+		found.Should().Be(fade);
+
+		static void GrantWithShot(Assets assets, Player player, Func<Bolt> shot)
+		{
+			Action<GraphContext, int> shoot = assets.Shoot!;
+			assets.Shoot = (context, node) =>
+			{
+				shoot(context, node);
+				player.Abilities.GrantAbilityPermanently(assets.Fade, 1, LevelComparison.None, shot());
+			};
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_bound_shot_its_host_took_away_is_let_go_and_the_server_s_word_of_it_finds_nothing()
 	{
 		var rig = new Rig(NetworkConditions.Good);

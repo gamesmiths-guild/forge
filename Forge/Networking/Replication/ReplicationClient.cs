@@ -2777,8 +2777,16 @@ public sealed class ReplicationClient
 		{
 			AbilityState state = server[i];
 
-			// A handler that hears of one before it can take it away, and one that hears of the grant too.
-			if (matches[i] is not { Handle.IsValid: true } ability)
+			// A handler that hears of one before it can take it away or grant it, and one that hears of the grant can
+			// take it away again.
+			if (matches[i] is not { Handle.IsValid: true })
+			{
+				matches = Match();
+			}
+
+			Ability? ability = matches[i];
+
+			if (ability is null)
 			{
 				Attempt(
 					() => abilities.GrantForServer(

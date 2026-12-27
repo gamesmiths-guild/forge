@@ -385,6 +385,35 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections);
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_a_handler_grants_as_the_owner_takes_in_the_server_s_is_granted_once()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantRiposteAfterStrike(rig.ServerPlayer, rig.ServerAssets);
+		GrantRiposteAfterStrike(player, rig.Assets);
+		var granted = new List<AbilityHandle>();
+		player.Abilities.OnAbilityGranted += granted.Add;
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Strike, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(30);
+
+		granted.Should().BeEquivalentTo([Find(player, rig.Assets.Strike), Find(player, rig.Assets.Riposte)]);
+
+		static void GrantRiposteAfterStrike(Player player, Assets assets)
+		{
+			player.Abilities.OnAbilityGranted += x =>
+			{
+				if (x == Find(player, assets.Strike))
+				{
+					player.Abilities.GrantAbilityPermanently(assets.Riposte, 1, LevelComparison.None, player);
+				}
+			};
+		}
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]

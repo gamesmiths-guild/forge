@@ -225,16 +225,18 @@ internal sealed class Prediction(
 		return AbilityChanges.Count > 0 ? AbilityChanges.At(tick) : [];
 	}
 
-	// The ability's ownership, with the source the server names for it by now when it couldn't as it was granted.
+	// The ability's ownership, with the source the server names for it when the one it has here has no id, unless
+	// that's a spawn this client still predicts, which gets the server's id as the server confirms it.
 	public EffectOwnership OwnershipOf(Ability ability)
 	{
-		if (ability.SourceEntity is null
+		if (ability.SourceEntity is null or { NetworkId.IsValid: false, EffectsManager.IsPredicted: false }
 			&& ability.ServerNumber != 0
 			&& AbilityChanges.Count > 0
 			&& Array.Find(AbilityChanges[^1].Value, x => x.Number == ability.ServerNumber) is { SourceId: not 0 } state)
 		{
 			return ability.Ownership with
 			{
+				Source = null,
 				MissingSource = new NetworkEntityId(state.SourceId),
 				HasUnnamedSource = false,
 			};
