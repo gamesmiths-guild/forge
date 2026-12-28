@@ -419,7 +419,8 @@ public sealed class ReplicatedEntity
 	}
 
 	// Looks at the runs the entity's owner has too, whatever their behavior: one seen for the first time gets a
-	// record, and one that was there and isn't any more is marked ended.
+	// record, and one that was there and isn't any more is marked ended. It does so as each tick is over, so the owner
+	// hears of every run that outlasts a tick.
 	internal void CaptureRuns(long tick)
 	{
 		_runs.Clear();

@@ -372,7 +372,17 @@ public sealed class ReplicationServer
 	/// </remarks>
 	public void Send(long tick)
 	{
-		if (tick < 0 || (LastSendTick >= 0 && tick - LastSendTick < SendInterval))
+		if (tick < 0)
+		{
+			return;
+		}
+
+		foreach (ReplicatedEntity entity in _entityList)
+		{
+			entity.CaptureRuns(tick);
+		}
+
+		if (LastSendTick >= 0 && tick - LastSendTick < SendInterval)
 		{
 			return;
 		}
@@ -397,7 +407,6 @@ public sealed class ReplicationServer
 
 			entity.CaptureEffects(tick, this, _session.Clock);
 			entity.CaptureGraphs(tick, this);
-			entity.CaptureRuns(tick);
 			ExpireEvents(entity, oldestEvent);
 			entity.PredictionChecksum = null;
 
@@ -1758,7 +1767,8 @@ public sealed class ReplicationServer
 		return maxEvent;
 	}
 
-	// Writes, for the owner, the starts and the ends it hasn't heard of. A run that ended goes as its end alone.
+	// Writes, for the owner, the starts and the ends it hasn't heard of. A run that ended goes with its start until the
+	// owner has that too.
 	private void WriteRuns(EntityView view, long tick)
 	{
 		int changed = RunsChanged(view);
@@ -1784,8 +1794,10 @@ public sealed class ReplicationServer
 			if (run.EndedStamp is not null)
 			{
 				_entry.WriteVarInt(tick - run.EndedAfterTick);
+				_entry.WriteBool(run.StartedStamp > view.Acked);
 			}
-			else
+
+			if (run.StartedStamp > view.Acked)
 			{
 				_entry.WriteBool(run.IsFromOutside);
 				_entry.WriteVarUInt(run.AbilityNumber);

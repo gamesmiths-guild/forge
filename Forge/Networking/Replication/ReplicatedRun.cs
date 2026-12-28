@@ -30,10 +30,10 @@ internal sealed class ReplicatedRun(uint id, AbilityInstance run, long tick)
 	// The tick before the first that updated the run.
 	public long AfterTick { get; } = run.AfterTick;
 
-	// The send it was first seen at.
+	// The tick it was first seen as over.
 	public long StartedStamp { get; } = tick;
 
-	// The send it was seen gone at, which it's kept from until the owner has heard.
+	// The tick it was seen gone as over, which it's kept from until the owner has heard.
 	public long? EndedStamp { get; private set; }
 
 	// The tick it ended after, or in.

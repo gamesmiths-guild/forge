@@ -33,10 +33,9 @@ internal sealed class Prediction(
 {
 	private readonly List<uint> _forgotten = [];
 
-	// The runs a check found here that the server never had, each with the tick it was checked at.
-	private readonly List<RefusedRun> _refused = [];
-
 	private readonly HashSet<uint> _unmatched = [];
+
+	private readonly List<AbilityInstance> _past = [];
 
 	public IForgeEntity Entity { get; } = entity;
 
@@ -113,6 +112,10 @@ internal sealed class Prediction(
 
 	// When each can next start again, kept until a tick agrees.
 	public Dictionary<uint, RunRetry> RunRetries { get; } = [];
+
+	// The last tick whose runs the server has told: one here that started before it and isn't among them, the server
+	// never had.
+	public long RunsHeardTo { get; set; } = -1;
 
 	public QuantizedBody? Body { get; set; }
 
@@ -313,26 +316,81 @@ internal sealed class Prediction(
 		}
 	}
 
-	// Remembers the runs a check left without one of the server's. Returns whether any run here has to end.
-	public bool NoteWrongRuns(List<AbilityInstance> unmatched, long tick)
+	// Matches those that are over here already, which the tick that started them still had.
+	public void MatchPastRuns(Func<NetworkEntityId, IForgeEntity?> resolve)
 	{
-		foreach (AbilityInstance run in unmatched)
+		_past.Clear();
+
+		foreach (uint id in _unmatched)
 		{
-			if (!IsRefused(run))
+			if (TakenRuns.ContainsKey(id))
 			{
-				_refused.Add(new RefusedRun(run.ServerAbilityNumber, run.AfterTick, tick));
+				_unmatched.Remove(id);
+				continue;
+			}
+
+			long started = Math.Max(Runs[id].AfterTick, JoinTick) + 1;
+
+			if (!History.Holds(started))
+			{
+				continue;
+			}
+
+			foreach (GrantedAbilitySnapshot granted in History.SnapshotAt(started).Abilities.Abilities)
+			{
+				foreach (Ability.InstanceSnapshot run in granted.State.ActiveInstances)
+				{
+					if (!run.Instance.IsActive
+						&& !_past.Contains(run.Instance)
+						&& !TakenRuns.ContainsValue(run.Instance))
+					{
+						_past.Add(run.Instance);
+					}
+				}
 			}
 		}
+
+		for (int doubt = 0; doubt <= 2; doubt++)
+		{
+			MatchOwnRuns(_past, resolve, doubt);
+		}
+	}
+
+	// The first tick after which a run started or ended here otherwise than on the server, or null if none did. The
+	// ticks since run again, for what else here went by it.
+	public long? FirstWrongRun(List<AbilityInstance> unmatched, long oldest)
+	{
+		long? first = unmatched.Count > 0 ? unmatched.Min(x => x.AfterTick + 1) : null;
 
 		foreach (KeyValuePair<uint, ServerRun> run in Runs)
 		{
-			if (HasToEnd(run.Key, tick))
+			long started = Math.Max(run.Value.AfterTick, JoinTick);
+			long? wrong = null;
+
+			if (!TakenRuns.TryGetValue(run.Key, out AbilityInstance? here))
 			{
-				return true;
+				wrong = run.Value.End is RunEnd missed && missed.AfterTick <= Math.Max(started, oldest)
+					? null
+					: started;
+			}
+			else if (run.Value.End is RunEnd end)
+			{
+				wrong = here.IsActive || (here.EndedAfterTick > end.AfterTick && end.AfterTick >= oldest)
+					? end.AfterTick
+					: null;
+			}
+			else if (EndedRuns.Contains(run.Key))
+			{
+				wrong = started;
+			}
+
+			if (wrong is long at && !(first <= at))
+			{
+				first = at;
 			}
 		}
 
-		return unmatched.Count > 0;
+		return first;
 	}
 
 	// The runs here that have to have ended by the tick: the server's had, or the server never had it.
@@ -341,18 +399,8 @@ internal sealed class Prediction(
 		return
 		[
 			.. Runs.Keys.Where(x => HasToEnd(x, tick)).Select(x => TakenRuns[x]),
-			.. unmatched.Where(x => x.AfterTick < tick && IsRefused(x)),
+			.. unmatched.Where(x => x.AfterTick < tick),
 		];
-	}
-
-	// The ticks a run here has to have ended by.
-	public IEnumerable<long> RunEnds()
-	{
-		return Runs.Values
-			.Where(x => x.End is not null)
-			.Select(x => x.End!.Value.AfterTick)
-			.Concat(_refused.Select(x => x.AfterTick + 1))
-			.Distinct();
 	}
 
 	public void EndRun(uint id, long afterTick, long heardAt)
@@ -383,14 +431,6 @@ internal sealed class Prediction(
 			StartedRuns.Remove(id);
 			EndedRuns.Remove(id);
 			RunRetries.Remove(id);
-		}
-
-		for (int i = _refused.Count - 1; i >= 0; i--)
-		{
-			if (_refused[i].CheckedAt < oldest)
-			{
-				_refused.RemoveAt(i);
-			}
 		}
 	}
 
@@ -426,7 +466,7 @@ internal sealed class Prediction(
 	{
 		ServerRun server = Runs[id];
 
-		if (server.End is not null)
+		if (server.End?.AfterTick <= Math.Max(Math.Max(server.AfterTick, JoinTick), from))
 		{
 			return false;
 		}
@@ -552,19 +592,6 @@ internal sealed class Prediction(
 			&& here.IsActive;
 	}
 
-	private bool IsRefused(AbilityInstance run)
-	{
-		foreach (RefusedRun refused in _refused)
-		{
-			if (refused.Ability == run.ServerAbilityNumber && refused.AfterTick == run.AfterTick)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
 	public readonly record struct ServerAttribute(int CurrentValue, int BaseValue, int Min, int Max);
 
 	// A run the server has, and the tick it started after. A target with no id there is 0.
@@ -582,6 +609,4 @@ internal sealed class Prediction(
 
 	// The tick a run ended after, or in, and the tick of the packet that said so.
 	public readonly record struct RunEnd(long AfterTick, long HeardAt);
-
-	private readonly record struct RefusedRun(uint Ability, long AfterTick, long CheckedAt);
 }

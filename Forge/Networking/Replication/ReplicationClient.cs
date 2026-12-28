@@ -870,23 +870,25 @@ public sealed class ReplicationClient
 		for (int i = 0; i < count; i++)
 		{
 			uint id = ReplicationCodec.ReadUInt(reader);
+			long? endedAfter = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
 
-			if (reader.ReadBool())
+			if (endedAfter is null || reader.ReadBool())
 			{
-				long endedAfter = tick - reader.ReadVarInt();
-				prediction?.EndRun(id, endedAfter, tick);
-				continue;
+				var run = new Prediction.ServerRun(
+					reader.ReadBool(),
+					ReplicationCodec.ReadUInt(reader),
+					reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
+					ReplicationCodec.ReadInt(reader),
+					reader.ReadFloat(),
+					tick - reader.ReadVarInt());
+
+				prediction?.Runs.TryAdd(id, run);
 			}
 
-			var run = new Prediction.ServerRun(
-				reader.ReadBool(),
-				ReplicationCodec.ReadUInt(reader),
-				reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
-				ReplicationCodec.ReadInt(reader),
-				reader.ReadFloat(),
-				tick - reader.ReadVarInt());
-
-			prediction?.Runs[id] = run;
+			if (endedAfter is long after)
+			{
+				prediction?.EndRun(id, after, tick);
+			}
 		}
 	}
 
@@ -2439,16 +2441,13 @@ public sealed class ReplicationClient
 
 			prediction.ForgetRunsBefore(floor);
 			prediction.MatchRuns(_runs, _resolve);
-			correct |= prediction.NoteWrongRuns(_runs, tick);
+			prediction.MatchPastRuns(_resolve);
+			prediction.RunsHeardTo = tick;
 
-			foreach (KeyValuePair<uint, Prediction.ServerRun> run in prediction.Runs)
+			if (prediction.FirstWrongRun(_runs, floor) is long wrong)
 			{
-				if (run.Value.End is null
-					&& (!prediction.TakenRuns.ContainsKey(run.Key) || prediction.EndedRuns.Contains(run.Key)))
-				{
-					from = Math.Min(from, Math.Max(run.Value.AfterTick, prediction.JoinTick));
-					correct = true;
-				}
+				from = Math.Min(from, wrong);
+				correct = true;
 			}
 		}
 
@@ -2598,9 +2597,8 @@ public sealed class ReplicationClient
 							ArrivalKind.Run,
 							index,
 							x.Key)))
-					.Concat(prediction.RunEnds()
-						.Where(x => x <= tick)
-						.Select(x => new Arrival(Math.Max(x, from), ArrivalKind.RunEnds, index, 0)))
+					.Concat(Enumerable.Range(0, (int)Math.Max(Math.Min(prediction.RunsHeardTo, tick) - from + 1, 0))
+						.Select(x => new Arrival(from + x, ArrivalKind.RunEnds, index, 0)))
 					.Concat(Enumerable.Range(0, prediction.BlockedChanges.Count)
 						.Where(x => x + 1 == prediction.BlockedChanges.Count
 							|| prediction.BlockedChanges[x + 1].After > from)
@@ -2938,6 +2936,10 @@ public sealed class ReplicationClient
 			prediction.TakenRuns[id] = run;
 			prediction.StartedRuns.Add(id);
 		}
+		else if (server.End is not null)
+		{
+			prediction.Runs.Remove(id);
+		}
 	}
 
 	// The ability a run the server started is of. One granted in the tick that started the run is granted now, before
@@ -3158,7 +3160,7 @@ public sealed class ReplicationClient
 			failure ??= settling;
 		}
 
-		EndRuns(prediction, tick, ref failure, isChecked: true);
+		EndRuns(prediction, tick, ref failure);
 
 		prediction.NoteEndedRuns(tick);
 		SettleAbilities(prediction, tick, ref failure);
@@ -3170,13 +3172,8 @@ public sealed class ReplicationClient
 		SettleValues(mirror, ref failure);
 	}
 
-	// Ends the runs that the server had ended by the tick, and the ones it never had: those known by then, or, at the
-	// tick a packet checks, every one.
-	private void EndRuns(
-		Prediction prediction,
-		long tick,
-		ref ExceptionDispatchInfo? failure,
-		bool isChecked = false)
+	// Ends the runs that the server had ended by the tick, and the ones it never had.
+	private void EndRuns(Prediction prediction, long tick, ref ExceptionDispatchInfo? failure)
 	{
 		_runs.Clear();
 
@@ -3189,11 +3186,6 @@ public sealed class ReplicationClient
 		}
 
 		prediction.MatchRuns(_runs, _resolve);
-
-		if (isChecked)
-		{
-			prediction.NoteWrongRuns(_runs, tick);
-		}
 
 		foreach (AbilityInstance run in prediction.WrongRuns(_runs, tick))
 		{

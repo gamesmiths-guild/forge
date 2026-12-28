@@ -769,6 +769,188 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + 1);
 	}
 
+	// A run of another ability, which counts the ticks the first one lasts, went on in the ticks the client learns of
+	// the end after.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(2, 1, 9, false)]
+	[InlineData(2, 2, 9, false)]
+	[InlineData(6, 1, 9, false)]
+	[InlineData(6, 2, 9, false)]
+	[InlineData(6, 3, 9, false)]
+	[InlineData(6, 4, 9, false)]
+	[InlineData(6, 1, 2, false)]
+	[InlineData(6, 2, 2, false)]
+	[InlineData(6, 3, 2, false)]
+	[InlineData(6, 4, 2, false)]
+	[InlineData(6, 5, 2, false)]
+	[InlineData(6, 6, 2, false)]
+	[InlineData(2, 1, 3, true)]
+	[InlineData(2, 2, 3, true)]
+	public void What_watches_a_run_the_server_ends_sees_it_end_as_it_did_there(
+		int interval,
+		int wait,
+		int length,
+		bool isStartLost)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Hold);
+		GrantOnBoth(rig, player, x => x.Lookout);
+		rig.Idle(20);
+		rig.Press("chant");
+		rig.Idle(20 + wait);
+		rig.Server.Replication!.SendInterval = interval;
+		AbilityHandle here = Find(player, rig.Assets.Hold)!;
+		AbilityHandle there = Find(rig.ServerPlayer, rig.ServerAssets.Hold)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.LosesServerPackets = isStartLost;
+		rig.Press("right");
+
+		for (int i = 0; i < 20 && !there.IsActive; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Idle(length - 1);
+		there.Cancel();
+		rig.Idle(interval);
+		rig.LosesServerPackets = false;
+		rig.Idle(40);
+
+		here.IsActive.Should().BeFalse();
+		rig.ServerAssets.Watcher!.Watched.Should().Be(length);
+		rig.Assets.Watcher!.Watched.Should().Be(length);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(2, 1)]
+	[InlineData(2, 2)]
+	[InlineData(2, 5)]
+	[InlineData(6, 1)]
+	[InlineData(6, 2)]
+	[InlineData(6, 9)]
+	public void What_watches_a_run_only_the_server_starts_sees_it_too(int interval, int length)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Hold);
+		GrantOnBoth(rig, player, x => x.Lookout);
+		rig.Idle(20);
+		rig.Press("chant");
+		rig.Idle(21);
+		rig.Server.Replication!.SendInterval = interval;
+		AbilityHandle there = Find(rig.ServerPlayer, rig.ServerAssets.Hold)!;
+		long corrections = rig.Mirror.Corrections;
+
+		there.TryActivate(out _).Should().BeTrue();
+		rig.Idle(length);
+		there.Cancel();
+		rig.Idle(40);
+
+		Find(player, rig.Assets.Hold)!.IsActive.Should().BeFalse();
+		rig.ServerAssets.Watcher!.Watched.Should().Be(length);
+		rig.Assets.Watcher!.Watched.Should().Be(length);
+		rig.Mirror.Corrections.Should().BeLessThanOrEqualTo(corrections + 2);
+	}
+
+	// It has seen the tick that started it.
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_watches_a_run_the_server_refused_sees_no_more_of_it_than_its_first_tick()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		GrantOnBoth(rig, player, x => x.Lookout);
+		rig.Idle(20);
+		rig.Press("chant");
+		rig.Idle(20);
+		rig.LosesServerPackets = true;
+
+		EchoOnBoth(rig, player, x => Find(x, rig.Assets.Charge)!.TryActivate(out _), _ => { });
+		rig.LosesServerPackets = false;
+		rig.Idle(20);
+
+		Find(player, rig.Assets.Charge)!.IsActive.Should().BeFalse();
+		rig.ServerAssets.Watcher!.Watched.Should().Be(0);
+		rig.Assets.Watcher!.Watched.Should().Be(1);
+	}
+
+	// The press does nothing here at first, with the run the server started still on, and one packet tells of the ends
+	// of both.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(0)]
+	[InlineData(1)]
+	[InlineData(2)]
+	[InlineData(3)]
+	[InlineData(4)]
+	public void What_watches_a_run_a_correction_starts_sees_it_end_as_it_did_there(int wait)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Hold);
+		GrantOnBoth(rig, player, x => x.Lookout);
+		rig.Idle(20);
+		rig.Press("chant");
+		rig.Idle(20);
+		rig.Server.Replication!.SendInterval = 5;
+		AbilityHandle there = Find(rig.ServerPlayer, rig.ServerAssets.Hold)!;
+		there.TryActivate(out _).Should().BeTrue();
+		rig.Idle(20 + wait);
+		Find(player, rig.Assets.Hold)!.IsActive.Should().BeTrue();
+		rig.Press("right");
+		rig.Idle(7);
+		there.Cancel();
+		rig.Idle(1);
+		there.IsActive.Should().BeTrue();
+		there.Cancel();
+		rig.Idle(40);
+
+		Find(player, rig.Assets.Hold)!.IsActive.Should().BeFalse();
+		rig.Assets.Watcher!.Watched.Should().Be(rig.ServerAssets.Watcher!.Watched);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_watches_a_run_that_was_over_here_later_than_there_sees_it_end_as_it_did_there()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Toll);
+		GrantOnBoth(rig, player, x => x.Lookout);
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x => Find(x, rig.Assets.Toll)!.TryActivate(out _);
+		rig.ServerAssets.OnEcho = x => Find(x, rig.ServerAssets.Toll)!.TryActivate(out _);
+		rig.Idle(20);
+		rig.Press("chant");
+		rig.Idle(20);
+		AbilityHandle there = Find(rig.ServerPlayer, rig.ServerAssets.Toll)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+
+		for (int i = 0; i < 20 && !there.IsActive; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Idle(2);
+		there.Cancel();
+		rig.Idle(TollBehavior.Ticks + 2);
+		Find(player, rig.Assets.Toll)!.IsActive.Should().BeFalse();
+		rig.Assets.Watcher!.Watched.Should().Be(TollBehavior.Ticks - 1, "it ended in the last one");
+		rig.LosesServerPackets = false;
+		rig.Idle(30);
+
+		rig.ServerAssets.Watcher!.Watched.Should().Be(3);
+		rig.Assets.Watcher.Watched.Should().Be(3);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_gets_the_target_the_server_s_has_once_the_owner_hears_of_it()
@@ -6742,6 +6924,14 @@ public class PredictionTests
 		// Held until something ends it: a coded behavior's.
 		public AbilityData Hold { get; }
 
+		// Ends by itself.
+		public AbilityData Toll { get; }
+
+		// Counts the ticks a run of Hold, Toll or Charge lasts.
+		public AbilityData Lookout { get; }
+
+		public LookoutBehavior? Watcher { get; set; }
+
 		// The runs of the charge, ended ones too.
 		public List<AbilityBehaviorContext> Charges { get; } = [];
 
@@ -7032,6 +7222,11 @@ public class PredictionTests
 				"Hold",
 				behaviorFactory: () => new HoldBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("right"));
+			Toll = new AbilityData("Toll", behaviorFactory: () => new TollBehavior());
+			Lookout = new AbilityData(
+				"Lookout",
+				behaviorFactory: () => new LookoutBehavior(this),
+				inputBinding: AbilityInputBinding.ForAction("chant"));
 			KeepsakeLoan = LoanOf("Keepsake loan", ripple, Hold);
 			Graph watch = Watch();
 			Sally = new AbilityData(
@@ -7270,6 +7465,8 @@ public class PredictionTests
 
 			Registry.Register(AssetKind.Ability, "uid://ripple", ripple);
 			Registry.Register(AssetKind.Ability, "uid://hold", Hold);
+			Registry.Register(AssetKind.Ability, "uid://lookout", Lookout);
+			Registry.Register(AssetKind.Ability, "uid://toll", Toll);
 			Registry.Register(AssetKind.Ability, "uid://stance", Stance);
 			Registry.Register(AssetKind.Ability, "uid://vow", Vow);
 			Registry.Register(AssetKind.Ability, "uid://echo", Echo);
@@ -7798,6 +7995,48 @@ public class PredictionTests
 
 		public override void OnEnded(AbilityBehaviorContext context)
 		{
+		}
+	}
+
+	private sealed class TollBehavior : RollbackBehavior<ShootContext>
+	{
+		public const int Ticks = 8;
+
+		public override void OnEnded(AbilityBehaviorContext context)
+		{
+		}
+
+		public override void OnFixedUpdate(double deltaTime)
+		{
+			if (++Context.Ticks == Ticks)
+			{
+				Context.Ability!.InstanceHandle.End();
+			}
+		}
+	}
+
+	private sealed class LookoutBehavior(Assets assets) : RollbackBehavior<ShootContext>
+	{
+		public int Watched => Context.Ticks;
+
+		public override void OnStarted(AbilityBehaviorContext context)
+		{
+			base.OnStarted(context);
+			assets.Watcher = this;
+		}
+
+		public override void OnEnded(AbilityBehaviorContext context)
+		{
+		}
+
+		public override void OnFixedUpdate(double deltaTime)
+		{
+			var owner = (Player)Context.Ability!.Owner;
+
+			if (new[] { assets.Hold, assets.Toll, assets.Charge }.Any(x => Find(owner, x)?.IsActive == true))
+			{
+				Context.Ticks++;
+			}
 		}
 	}
 
