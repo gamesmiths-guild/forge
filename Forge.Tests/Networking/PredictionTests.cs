@@ -679,6 +679,83 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
+	[InlineData("region")]
+	[InlineData("ability")]
+	[InlineData("between ticks")]
+	public void A_roll_only_the_server_makes_leaves_the_player_its_own(string where)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Server.Replication!.SendInterval = 1;
+		var rolls = new List<double>();
+		var rollsThere = new List<double>();
+		int alone = 0;
+
+		if (where == "ability")
+		{
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+				new AbilityData(
+					"Order",
+					behaviorFactory: () => new EchoBehavior(rig.ServerAssets),
+					inputBinding: AbilityInputBinding.ForAction("right"),
+					serverOnly: true),
+				1,
+				LevelComparison.None,
+				rig.ServerPlayer);
+			rig.ServerAssets.OnEcho = RollAlone;
+		}
+
+		GrantScheme(player, rig.Assets, "start", _ => { });
+		GrantScheme(rig.ServerPlayer, rig.ServerAssets, "start", x =>
+		{
+			if (where == "region")
+			{
+				RollAlone(x);
+			}
+		});
+		GrantRoll(player, rolls);
+		GrantRoll(rig.ServerPlayer, rollsThere);
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+
+		if (where == "between ticks")
+		{
+			ulong before = EntitySimulation.Checksum(rig.ServerPlayer);
+			RollAlone(rig.ServerPlayer);
+			EntitySimulation.Checksum(rig.ServerPlayer).Should().NotBe(before, "a replay has to make the roll too");
+		}
+
+		rig.Idle(30);
+
+		alone.Should().Be(1);
+		rollsThere.Should().ContainSingle();
+		rolls.Should().Equal(rollsThere);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		void RollAlone(Player player)
+		{
+			player.Random!.NextDouble();
+			alone++;
+		}
+
+		// Bound to right after the rest, it rolls in the same tick on both.
+		static void GrantRoll(Player player, List<double> rolls)
+		{
+			player.Abilities.GrantAbilityPermanently(
+				new AbilityData(
+					"Roll",
+					behaviorFactory: () => new RollBehavior(rolls),
+					inputBinding: AbilityInputBinding.ForAction("right")),
+				1,
+				LevelComparison.None,
+				player);
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
 	[InlineData(false, "effect")]
 	[InlineData(true, "effect")]
 	[InlineData(false, "graph")]
@@ -6017,6 +6094,21 @@ public class PredictionTests
 		{
 			base.OnStarted(context);
 			assets.OnEcho?.Invoke((Player)context.Owner);
+			context.InstanceHandle.End();
+		}
+
+		public override void OnEnded(AbilityBehaviorContext context)
+		{
+		}
+	}
+
+	// Rolls as it starts, and notes what it got the first time.
+	private sealed class RollBehavior(List<double> rolls) : RollbackBehavior<ShootContext>
+	{
+		public override void OnStarted(AbilityBehaviorContext context)
+		{
+			base.OnStarted(context);
+			rolls.Add(((Player)context.Owner).Random!.NextDouble());
 			context.InstanceHandle.End();
 		}
 

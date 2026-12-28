@@ -102,7 +102,7 @@ A coded behavior predicts as a graph does when it takes part in rollback, as a [
 - **Spawns through the server:** an entity a client may predict through [Spawning](spawning.md), a projectile through [Shots](shots.md).
 - **Input from the entity,** its `Input`, which carries the tick's frame on both machines, never a device.
 - **Time in fixed steps,** counted in `OnFixedUpdate`, never the frame's.
-- **Randomness from the entity's seeded `Random`,** which the server and the owner start alike each tick.
+- **Randomness from the entity's seeded `Random`,** which the server and the owner start alike each tick. What only the server runs, as a `ServerOnly` ability or another entity's hit, draws from a sequence of its own, so it leaves the owner's rolls alone.
 - **Its state in its context,** so a restore puts it back.
 
 ## Limits

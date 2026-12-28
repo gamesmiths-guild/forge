@@ -142,6 +142,8 @@ public class Hero : IForgeEntity
 | `RandomBranchNode` and the random resolvers | `GraphContext.Random`, when set. |
 | `ChanceToApplyEffectComponent` | The target's `Random`, when it has one. |
 
+On a networked entity that a client predicts, what draws from outside the entity's own tick, or in what only the server runs, draws from a sequence of its own. The client doesn't make those rolls, so they don't change the ones it makes with the server.
+
 Without one, each falls back to the provider it was constructed with. For a standalone `GraphProcessor`, set `GraphContext.Random` yourself.
 
 Give an entity the same seed on every machine that simulates it.

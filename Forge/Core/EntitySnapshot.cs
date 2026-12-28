@@ -42,7 +42,7 @@ public sealed class EntitySnapshot
 
 	internal EntityInputSnapshot? Input { get; }
 
-	internal DeterministicRandom.State? Random { get; }
+	internal DeterministicRandom.Snapshot? Random { get; }
 
 	internal BodyState? Body { get; }
 
@@ -163,14 +163,10 @@ public sealed class EntitySnapshot
 			writer.Close();
 		}
 
-		if (Random is DeterministicRandom.State random)
+		if (Random is DeterministicRandom.Snapshot random)
 		{
-			writer.Open("Random");
-			writer.Write("S0", unchecked((long)random.S0));
-			writer.Write("S1", unchecked((long)random.S1));
-			writer.Write("S2", unchecked((long)random.S2));
-			writer.Write("S3", unchecked((long)random.S3));
-			writer.Close();
+			WriteRandom(writer, "Random", random.State);
+			WriteRandom(writer, "Outside random", random.Outside);
 		}
 
 		if (Body is BodyState body)
@@ -364,6 +360,16 @@ public sealed class EntitySnapshot
 		writer.Close();
 	}
 
+	private static void WriteRandom(IStateWriter writer, string name, DeterministicRandom.State state)
+	{
+		writer.Open(name);
+		writer.Write("S0", unchecked((long)state.S0));
+		writer.Write("S1", unchecked((long)state.S1));
+		writer.Write("S2", unchecked((long)state.S2));
+		writer.Write("S3", unchecked((long)state.S3));
+		writer.Close();
+	}
+
 	private void WritePredicted(IStateWriter writer, PredictionScope scope)
 	{
 		writer.OpenSet("Effects");
@@ -432,14 +438,10 @@ public sealed class EntitySnapshot
 
 		writer.Close();
 
-		if (Random is DeterministicRandom.State random)
+		// Only the server draws from the other sequence.
+		if (Random is DeterministicRandom.Snapshot random)
 		{
-			writer.Open("Random");
-			writer.Write("S0", unchecked((long)random.S0));
-			writer.Write("S1", unchecked((long)random.S1));
-			writer.Write("S2", unchecked((long)random.S2));
-			writer.Write("S3", unchecked((long)random.S3));
-			writer.Close();
+			WriteRandom(writer, "Random", random.State);
 		}
 	}
 }

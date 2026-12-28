@@ -83,7 +83,12 @@ public static class EntitySimulation
 	/// <param name="tick">The number of the tick being simulated.</param>
 	public static void BeginTick(IForgeEntity entity, long tick)
 	{
-		entity.Random?.BeginTick(tick);
+		if (entity.Random is DeterministicRandom random)
+		{
+			random.Effects = entity.EffectsManager;
+			random.BeginTick(tick);
+		}
+
 		entity.Input?.BeginTick(tick);
 		entity.EffectsManager.BeginTick(tick);
 	}
