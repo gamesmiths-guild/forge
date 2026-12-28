@@ -1676,12 +1676,13 @@ public sealed class ReplicationServer
 			}
 		}
 
-		// The attributes it read can differ from what the client has, or be gone by now.
+		// The attributes it read can differ from what the client has, or be gone by now, and an owner can have no id.
 		bool kept = forOwner && effect.KeptStamp > acked;
 		_entry.WriteBool(kept);
 
 		if (kept)
 		{
+			_entry.WriteVarUInt((ulong)effect.Handovers);
 			_entry.WriteVarUInt((ulong)effect.KeptAttributes.Count);
 
 			for (int i = 0; i < effect.KeptAttributes.Count; i++)

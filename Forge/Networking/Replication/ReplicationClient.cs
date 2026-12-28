@@ -1664,9 +1664,9 @@ public sealed class ReplicationClient
 			}
 
 			EffectState? state = reader.ReadBool() ? ReadEffectState(reader, tagCount, tick) : null;
-			bool kept = reader.ReadBool();
+			int? handovers = reader.ReadBool() ? ReplicationCodec.ReadCount(reader, int.MaxValue) : null;
 
-			if (kept)
+			if (handovers is not null)
 			{
 				ReadKeptAttributes(reader);
 			}
@@ -1684,7 +1684,7 @@ public sealed class ReplicationClient
 					knowsContext,
 					afterTick,
 					state,
-					kept,
+					handovers,
 					clock,
 					executionCount);
 			}
@@ -2323,7 +2323,7 @@ public sealed class ReplicationClient
 		bool knowsContext,
 		long? afterTick,
 		EffectState? state,
-		bool kept,
+		int? handovers,
 		EffectClock? clock,
 		int? executionCount)
 	{
@@ -2358,8 +2358,9 @@ public sealed class ReplicationClient
 			effect.KeptSetByCallers = [.. _keptSetByCallers];
 		}
 
-		if (kept)
+		if (handovers is int handedOver)
 		{
+			effect.Handovers = handedOver;
 			effect.KeptAttributes = KeptAttributes(effect.Data);
 		}
 
@@ -3374,7 +3375,8 @@ public sealed class ReplicationClient
 
 			matches[i]?.FollowServer(server);
 
-			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
+			if (matches[i] is ActiveEffect handed
+				&& (!IsFrom(handed, server) || handed.Handovers != server.Handovers))
 			{
 				ExceptionDispatchInfo? following =
 					handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));

@@ -63,6 +63,9 @@ internal sealed class ActiveEffect
 
 	internal int ExecutionCount { get; private set; }
 
+	// How many times a stack handed the effect to another owner.
+	internal int Handovers { get; private set; }
+
 	internal int StackCount { get; private set; }
 
 	internal bool IsExpired => EffectData.DurationData.DurationType ==
@@ -390,6 +393,7 @@ internal sealed class ActiveEffect
 		}
 
 		bool changesOwner = evaluatedEffect != Effect;
+		Handovers += changesOwner ? 1 : 0;
 
 		try
 		{
@@ -645,6 +649,7 @@ internal sealed class ActiveEffect
 		}
 
 		ExecutionCount = executionCount;
+		Handovers = server.Handovers;
 		return failure;
 	}
 
@@ -725,6 +730,7 @@ internal sealed class ActiveEffect
 			NextPeriodicTick,
 			_internalTime,
 			ExecutionCount,
+			Handovers,
 			StackCount,
 			IsInhibited,
 			EffectEvaluatedData.Copy(),
@@ -746,6 +752,7 @@ internal sealed class ActiveEffect
 		NextPeriodicTick = snapshot.NextPeriodicTick;
 		_internalTime = snapshot.InternalTime;
 		ExecutionCount = snapshot.ExecutionCount;
+		Handovers = snapshot.Handovers;
 		StackCount = snapshot.StackCount;
 		IsInhibited = snapshot.IsInhibited;
 		AppliedCues = snapshot.AppliedCues;

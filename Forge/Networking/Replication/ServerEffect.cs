@@ -52,6 +52,9 @@ internal sealed class ServerEffect(
 
 	public uint SourceId { get; set; }
 
+	// How many times a stack handed it to another owner, since one that isn't networked has no id to tell it by.
+	public int Handovers { get; set; }
+
 	public int ExecutionCount { get; set; }
 
 	public KeyValuePair<Tag, float>[] SetByCallers { get; set; } = [];
@@ -68,6 +71,7 @@ internal sealed class ServerEffect(
 		return EffectLevel == other.EffectLevel
 			&& OwnerId == other.OwnerId
 			&& SourceId == other.SourceId
+			&& (OwnerId != 0 || Handovers == other.Handovers)
 			&& SetByCallers.Length == other.SetByCallers.Length
 			&& Array.TrueForAll(SetByCallers, x => Array.IndexOf(other.SetByCallers, x) >= 0);
 	}

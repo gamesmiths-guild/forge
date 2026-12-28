@@ -13,6 +13,7 @@ internal sealed record ActiveEffectSnapshot(
 	double NextPeriodicTick,
 	double InternalTime,
 	int ExecutionCount,
+	int Handovers,
 	int StackCount,
 	bool IsInhibited,
 	EffectEvaluatedData EffectEvaluatedData,

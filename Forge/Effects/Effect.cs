@@ -330,7 +330,9 @@ public class Effect
 	// it says nothing of yet has the effect as it is here, whose owner and source never change there.
 	internal bool IsAnotherOnServer(ActiveEffect application, ServerEffect server)
 	{
-		bool isHandedOver = Ownership.OwnerId.Value != server.OwnerId || Ownership.SourceId.Value != server.SourceId;
+		bool isHandedOver = Ownership.OwnerId.Value != server.OwnerId
+			|| Ownership.SourceId.Value != server.SourceId
+			|| application.Handovers != server.Handovers;
 
 		for (ActiveEffect? other = _firstApplication; other is not null; other = other.NextApplication)
 		{

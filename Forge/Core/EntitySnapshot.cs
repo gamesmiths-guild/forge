@@ -424,6 +424,7 @@ public sealed class EntitySnapshot
 			writer.Write("Inhibited", effect.IsInhibited ? 1 : 0);
 			writer.Write("Owner", ownership.OwnerId.Value);
 			writer.Write("Source", ownership.SourceId.Value);
+			writer.Write("Handovers", effect.Handovers);
 
 			if (entry.Key.EffectData.PeriodicData.HasValue)
 			{

@@ -6630,6 +6630,49 @@ public class PredictionTests
 		}
 	}
 
+	// Neither owner is networked, so the server has no id to tell them apart by.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true, false, 10)]
+	[InlineData(true, true, 90)]
+	[InlineData(false, false, 10)]
+	public void An_effect_that_only_the_server_hands_over_leaves_its_former_owner(
+		bool snapshot,
+		bool hasSource,
+		int morale)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		var one = new Player(rig.Assets, player.CuesManager);
+		var serverOne = new Player(rig.ServerAssets, rig.ServerCues);
+		var other = new Player(rig.ServerAssets, rig.ServerCues);
+		other.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		EchoOnBoth(
+			rig,
+			player,
+			x => Pass(rig.Assets, x, one, one),
+			x => Pass(rig.ServerAssets, x, serverOne, serverOne));
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+
+		rig.InServerTick(() => Pass(rig.ServerAssets, rig.ServerPlayer, other, hasSource ? other : null));
+		rig.Idle(20);
+		one.EffectsManager.ApplyEffect(new Effect(rig.Assets.Hurt, new EffectOwnership(null, null)));
+		player.Attributes[Morale].CurrentValue.Should().Be(morale);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(20);
+
+		rig.ServerPlayer.Attributes[Morale].CurrentValue.Should().Be(morale);
+		player.Attributes[Morale].CurrentValue.Should().Be(morale);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		void Pass(Assets assets, Player target, Player owner, Player? source)
+		{
+			var effect = new Effect(snapshot ? assets.Legacy : assets.Tribute, new EffectOwnership(owner, source));
+			effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), 10);
+			target.EffectsManager.ApplyEffect(effect);
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void An_effect_from_outside_that_ends_as_its_source_returns_is_there_in_the_ticks_since()
@@ -8369,6 +8412,9 @@ public class PredictionTests
 		// new owner's stack takes it over.
 		public EffectData Legacy { get; }
 
+		// The same, but it follows the health.
+		public EffectData Tribute { get; }
+
 		// For good: +10 to the morale for each level, and what the caller sets for state.marked.
 		public EffectData Oath { get; }
 
@@ -8957,27 +9003,33 @@ public class PredictionTests
 						MagnitudeCalculationType.ScalableFloat,
 						new ScalableFloat(1, new Curve([new CurveKey(1, 1), new CurveKey(2, 2)])))));
 
-			Legacy = Stacking(
-				"Legacy",
-				StackPolicy.AggregateByTarget,
-				StackOwnerDenialPolicy.AlwaysAllow,
-				new Modifier(
-					Morale,
-					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(
-						MagnitudeCalculationType.AttributeBased,
-						attributeBasedFloat: new AttributeBasedFloat(
-							new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source),
-							AttributeCalculationType.CurrentValue,
-							new ScalableFloat(1),
-							new ScalableFloat(0),
-							new ScalableFloat(0)))),
-				new Modifier(
-					Morale,
-					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(
-						MagnitudeCalculationType.SetByCaller,
-						setByCallerFloat: new SetByCallerFloat(Tag("state.marked")))));
+			Legacy = Inheriting("Legacy", snapshot: true);
+			Tribute = Inheriting("Tribute", snapshot: false);
+
+			EffectData Inheriting(string name, bool snapshot)
+			{
+				return Stacking(
+					name,
+					StackPolicy.AggregateByTarget,
+					StackOwnerDenialPolicy.AlwaysAllow,
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.AttributeBased,
+							attributeBasedFloat: new AttributeBasedFloat(
+								new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source, snapshot),
+								AttributeCalculationType.CurrentValue,
+								new ScalableFloat(1),
+								new ScalableFloat(0),
+								new ScalableFloat(0)))),
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.SetByCaller,
+							setByCallerFloat: new SetByCallerFloat(Tag("state.marked")))));
+			}
 
 			Heirloom = new EffectData(
 				"Heirloom",
@@ -9043,6 +9095,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://feud", Feud);
 			Registry.Register(AssetKind.Effect, "uid://mantle", Mantle);
 			Registry.Register(AssetKind.Effect, "uid://legacy", Legacy);
+			Registry.Register(AssetKind.Effect, "uid://tribute", Tribute);
 			Registry.Register(AssetKind.Effect, "uid://oath", Oath);
 			Registry.Register(AssetKind.Effect, "uid://bleed", Bleed);
 
