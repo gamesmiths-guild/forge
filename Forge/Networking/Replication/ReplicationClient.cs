@@ -870,37 +870,6 @@ public sealed class ReplicationClient
 		return floor;
 	}
 
-	// The runs the server has of the abilities this client predicts: each known from its start until the server says it
-	// ended.
-	private static void ReadRuns(BitReader reader, Prediction? prediction, long tick)
-	{
-		int count = ReplicationCodec.ReadCount(reader);
-
-		for (int i = 0; i < count; i++)
-		{
-			uint id = ReplicationCodec.ReadUInt(reader);
-			long? endedAfter = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
-
-			if (endedAfter is null || reader.ReadBool())
-			{
-				var run = new Prediction.ServerRun(
-					reader.ReadBool(),
-					ReplicationCodec.ReadUInt(reader),
-					reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
-					ReplicationCodec.ReadInt(reader),
-					reader.ReadFloat(),
-					tick - reader.ReadVarInt());
-
-				prediction?.StartRun(id, run);
-			}
-
-			if (endedAfter is long after)
-			{
-				prediction?.EndRun(id, after, tick);
-			}
-		}
-	}
-
 	// Takes a step of a correction, which goes on with the next even if a handler of the user's throws in it. The first
 	// exception is kept.
 	private static void Attempt(Action step, ref ExceptionDispatchInfo? failure)
@@ -1734,6 +1703,53 @@ public sealed class ReplicationClient
 		return registry.TryGet(AssetKind.Effect, index, out EffectData data)
 			? data
 			: throw new MalformedPacketException($"The registry has no effect {index}.");
+	}
+
+	// The runs the server has of the abilities this client predicts: each known from its start until the server says it
+	// ended.
+	private void ReadRuns(BitReader reader, Prediction? prediction, long tick)
+	{
+		int count = ReplicationCodec.ReadCount(reader);
+
+		for (int i = 0; i < count; i++)
+		{
+			uint id = ReplicationCodec.ReadUInt(reader);
+			long? endedAfter = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
+
+			if (endedAfter is null || reader.ReadBool())
+			{
+				var run = new Prediction.ServerRun(
+					reader.ReadBool(),
+					ReplicationCodec.ReadUInt(reader),
+					reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
+					ReplicationCodec.ReadInt(reader),
+					reader.ReadFloat(),
+					tick - reader.ReadVarInt(),
+					ReadActivationData(reader));
+
+				prediction?.StartRun(id, run);
+			}
+
+			if (endedAfter is long after)
+			{
+				prediction?.EndRun(id, after, tick);
+			}
+		}
+	}
+
+	private IServerActivation? ReadActivationData(BitReader reader)
+	{
+		if (!reader.ReadBool())
+		{
+			return null;
+		}
+
+		NetworkAssetRegistry registry = _session.Registry;
+		int index = (int)reader.ReadBits(registry.BitsFor(AssetKind.ActivationData));
+
+		return registry.TryGet(AssetKind.ActivationData, index, out ActivationDataCodec codec)
+			? codec.Read(reader)
+			: throw new MalformedPacketException($"The registry has no activation data {index}.");
 	}
 
 	// The custom data the effect was applied with, and whether that's known: the server can have some it can't send.
@@ -3038,6 +3054,7 @@ public sealed class ReplicationClient
 				_resolve(new NetworkEntityId(server.TargetId ?? 0)),
 				server.Level,
 				server.Magnitude,
+				server.Activation,
 				ref raising),
 			ref failure);
 		failure ??= raising;

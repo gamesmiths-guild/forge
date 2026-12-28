@@ -1006,6 +1006,8 @@ handle.TryActivate<HitLocationData>(
 
 When using this overload, Forge automatically creates an `AbilityBehaviorContext<TData>` instance.
 
+In a networked game, [say how the data travels](networking/prediction.md#activation-data), so a run the server starts reaches the player's client with it.
+
 ### AbilityBehaviorContext<TData>
 
 When activated with typed data, the behavior receives an `AbilityBehaviorContext<TData>`, which provides:

@@ -665,6 +665,7 @@ internal sealed class Prediction(
 	{
 		int order = one.Doubt.CompareTo(other.Doubt);
 		order = order != 0 ? order : one.Distance.CompareTo(other.Distance);
+		order = order != 0 ? order : one.HasOtherData.CompareTo(other.HasOtherData);
 		order = order != 0 ? order : one.Id.CompareTo(other.Id);
 		return order != 0 ? order : one.Index.CompareTo(other.Index);
 	}
@@ -688,7 +689,8 @@ internal sealed class Prediction(
 	}
 
 	// The surest first, so that a target only one machine has an id for goes with one the other lacks, and then the
-	// nearest in magnitude, as either machine can have some the other doesn't.
+	// nearest in magnitude, and of those as near one with the same data, as either machine can have some the other
+	// doesn't.
 	private void MatchWithPast(List<AbilityInstance> here, Func<NetworkEntityId, IForgeEntity?> resolve)
 	{
 		_unmatched.Clear();
@@ -765,14 +767,16 @@ internal sealed class Prediction(
 			}
 
 			float distance = Math.Abs(here[i].Magnitude - run.Magnitude);
+			bool hasOtherData = !Equals(here[i].Context?.UntypedData, run.Activation?.Data);
 
 			// Once the tick it started in is forgotten, so can be a nearer one that's over.
-			if (distance > 0 && here[i].AfterTick + 1 < History.OldestTick)
+			if ((distance > 0 || (hasOtherData && run.Activation is not null))
+				&& here[i].AfterTick + 1 < History.OldestTick)
 			{
 				continue;
 			}
 
-			if (doubt == 0 && distance <= 0)
+			if (doubt == 0 && distance <= 0 && !hasOtherData)
 			{
 				TakenRuns[id] = here[i];
 				_matched.Add(here[i]);
@@ -780,7 +784,7 @@ internal sealed class Prediction(
 				return;
 			}
 
-			_matches.Add(new RunMatch(doubt, distance, id, i));
+			_matches.Add(new RunMatch(doubt, distance, hasOtherData, id, i));
 		}
 	}
 
@@ -801,6 +805,7 @@ internal sealed class Prediction(
 		int Level,
 		float Magnitude,
 		long AfterTick,
+		IServerActivation? Activation,
 		RunEnd? End = null);
 
 	// The first tick whose check can have a run start again, and how long the next one waits after that.
@@ -810,5 +815,5 @@ internal sealed class Prediction(
 	public readonly record struct RunEnd(long AfterTick, long HeardAt);
 
 	// A run of the server's and one here that can be it, by its place in the list.
-	private readonly record struct RunMatch(int Doubt, float Distance, uint Id, int Index);
+	private readonly record struct RunMatch(int Doubt, float Distance, bool HasOtherData, uint Id, int Index);
 }

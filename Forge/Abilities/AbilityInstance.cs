@@ -78,6 +78,9 @@ internal sealed class AbilityInstance
 	// What the instance was started with.
 	internal float Magnitude { get; }
 
+	// What its behavior was started with, or null when it has none.
+	internal AbilityBehaviorContext? Context { get; set; }
+
 	internal AbilityInstance(Ability ability, IForgeEntity? target, float magnitude)
 	{
 		_ability = ability;

@@ -6,7 +6,7 @@ namespace Gamesmiths.Forge.Networking.Replication;
 
 // A run of an ability an entity's owner predicts. The owner runs it too, so it hears only of its start and its end: it
 // takes in one it didn't start itself, and ends one the server doesn't have.
-internal sealed class ReplicatedRun(uint id, AbilityInstance run, long tick)
+internal sealed class ReplicatedRun(uint id, AbilityInstance run, int dataCodec, long tick)
 {
 	public uint Id { get; } = id;
 
@@ -26,6 +26,12 @@ internal sealed class ReplicatedRun(uint id, AbilityInstance run, long tick)
 	public int Level { get; } = run.Level;
 
 	public float Magnitude { get; } = run.Magnitude;
+
+	// What its behavior started with, or null when it has none.
+	public AbilityBehaviorContext? Context { get; } = run.Context;
+
+	// The index of the codec its activation data travels by, in the registry's ActivationData kind, or -1.
+	public int DataCodec { get; set; } = dataCodec;
 
 	// The tick before the first that updated the run.
 	public long AfterTick { get; } = run.AfterTick;

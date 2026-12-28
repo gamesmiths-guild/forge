@@ -70,6 +70,7 @@ public sealed class ReplicationServer
 	private readonly List<ushort> _tagScratch = [];
 	private readonly List<ushort> _entryTags = [];
 	private readonly Dictionary<Type, int> _contextCodecs = [];
+	private readonly Dictionary<Type, int> _dataCodecs = [];
 	private readonly HashSet<EffectData> _effectsNotListed = [];
 	private readonly HashSet<AbilityData> _abilitiesNotListed = [];
 	private readonly SpawnKeys _spawnKeys = new();
@@ -179,6 +180,14 @@ public sealed class ReplicationServer
 			if (session.Registry.TryGet(AssetKind.EffectContext, i, out EffectContextCodec codec))
 			{
 				_contextCodecs[codec.ContextType] = i;
+			}
+		}
+
+		for (int i = 0; i < session.Registry.Count(AssetKind.ActivationData); i++)
+		{
+			if (session.Registry.TryGet(AssetKind.ActivationData, i, out ActivationDataCodec codec))
+			{
+				_dataCodecs[codec.DataType] = i;
 			}
 		}
 	}
@@ -380,7 +389,7 @@ public sealed class ReplicationServer
 
 		foreach (ReplicatedEntity entity in _entityList)
 		{
-			entity.CaptureRuns(tick);
+			entity.CaptureRuns(tick, this);
 
 			if (_clients.TryGetValue(entity.Owner, out ClientState? owner))
 			{
@@ -489,6 +498,14 @@ public sealed class ReplicationServer
 				: -1;
 
 		return new ReplicatedEffect(instance, activeEffect, assetIndex, visibility, contextCodec);
+	}
+
+	// What a run its owner has too is on the wire, seen for the first time.
+	internal ReplicatedRun DescribeRun(uint id, AbilityInstance run, long tick)
+	{
+		Type? dataType = run.Context?.DataType ?? run.Context?.UntypedData?.GetType();
+		int dataCodec = dataType is not null && _dataCodecs.TryGetValue(dataType, out int codec) ? codec : -1;
+		return new ReplicatedRun(id, run, dataCodec, tick);
 	}
 
 	// What a graph run seen for the first time is on the wire: the ability it runs for and that activation's context.
@@ -1888,7 +1905,32 @@ public sealed class ReplicationServer
 				_entry.WriteVarInt(run.Level);
 				_entry.WriteFloat(run.Magnitude);
 				WriteAfterTick(run.AfterTick, tick);
+				WriteActivationData(run);
 			}
+		}
+	}
+
+	private void WriteActivationData(ReplicatedRun run)
+	{
+		_entry.WriteBool(run.DataCodec >= 0);
+
+		if (run.DataCodec < 0)
+		{
+			return;
+		}
+
+		NetworkAssetRegistry registry = _session.Registry;
+		_entry.WriteBits((ulong)run.DataCodec, registry.BitsFor(AssetKind.ActivationData));
+
+		try
+		{
+			registry.Get<ActivationDataCodec>(AssetKind.ActivationData, run.DataCodec).Write(_entry, run.Context!);
+		}
+		catch
+		{
+			// As for an effect's data: the entity's entry goes without it from the next send.
+			run.DataCodec = -1;
+			throw;
 		}
 	}
 
