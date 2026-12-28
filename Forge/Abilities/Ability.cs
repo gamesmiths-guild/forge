@@ -615,12 +615,6 @@ internal sealed class Ability
 		}
 	}
 
-	// What the instance's behavior was started with, or 0 when it has none.
-	internal float MagnitudeOf(AbilityInstance instance)
-	{
-		return _behaviors.TryGetValue(instance, out BehaviorBinding binding) ? binding.Context.Magnitude : 0;
-	}
-
 	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
 		IAbilityBehavior? behavior = CreateBehavior(instance);
@@ -1342,7 +1336,7 @@ internal sealed class Ability
 
 		try
 		{
-			AbilityInstance? instance = BeginRun(abilityTarget, startedByServer, out failureFlags);
+			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, startedByServer, out failureFlags);
 
 			if (instance?.IsActive == true)
 			{
@@ -1372,7 +1366,7 @@ internal sealed class Ability
 
 		try
 		{
-			AbilityInstance? instance = BeginRun(abilityTarget, false, out failureFlags);
+			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, false, out failureFlags);
 
 			if (instance?.IsActive == true)
 			{
@@ -1394,6 +1388,7 @@ internal sealed class Ability
 	// takes the ability or starts it first refuses the run, and one that cancels it ends it once it has its tags.
 	private AbilityInstance? BeginRun(
 		IForgeEntity? abilityTarget,
+		float magnitude,
 		bool startedByServer,
 		out AbilityActivationFailures failureFlags)
 	{
@@ -1421,7 +1416,7 @@ internal sealed class Ability
 				return null;
 			}
 
-			instance = new AbilityInstance(this, abilityTarget);
+			instance = new AbilityInstance(this, abilityTarget, magnitude);
 
 			if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
 			{

@@ -286,8 +286,8 @@ internal sealed class Prediction(
 
 	// Finds this machine's run for each of the server's among the ones a tick left here, and leaves the list with those
 	// the server never had. One the entity's own ticks started is the one of the same ability at the same target that
-	// started after the same tick, or before the entity joined on both. Where either machine has no id for its target,
-	// it can be the other's, and one the client doesn't have can be none here.
+	// started after the same tick, or before the entity joined on both, with the nearest magnitude. Where either
+	// machine has no id for its target, it can be the other's, and one the client doesn't have can be none here.
 	public void MatchRuns(List<AbilityInstance> here, Func<NetworkEntityId, IForgeEntity?> resolve)
 	{
 		_unmatched.Clear();
@@ -609,27 +609,50 @@ internal sealed class Prediction(
 		};
 	}
 
+	// The nearest in magnitude first, as either machine can have some the other doesn't.
 	private void MatchOwnRuns(
 		List<AbilityInstance> here,
 		Func<NetworkEntityId, IForgeEntity?> resolve,
 		int doubt)
 	{
-		foreach (uint id in _unmatched)
+		while (true)
 		{
-			ServerRun run = Runs[id];
+			uint nearest = 0;
+			int nearestHere = -1;
+			float least = 0;
 
-			for (int i = 0; i < here.Count && !run.IsFromOutside; i++)
+			foreach (uint id in _unmatched)
 			{
-				if (here[i].ServerAbilityNumber == run.AbilityNumber
-					&& Math.Max(here[i].AfterTick, JoinTick) == Math.Max(run.AfterTick, JoinTick)
-					&& DoubtOfTarget(run.TargetId, here[i], resolve) == doubt)
+				ServerRun run = Runs[id];
+
+				for (int i = 0; i < here.Count && !run.IsFromOutside; i++)
 				{
-					TakenRuns[id] = here[i];
-					here.RemoveAt(i);
-					_unmatched.Remove(id);
-					break;
+					if (here[i].ServerAbilityNumber != run.AbilityNumber
+						|| Math.Max(here[i].AfterTick, JoinTick) != Math.Max(run.AfterTick, JoinTick)
+						|| DoubtOfTarget(run.TargetId, here[i], resolve) != doubt)
+					{
+						continue;
+					}
+
+					float distance = Math.Abs(here[i].Magnitude - run.Magnitude);
+
+					if (nearestHere < 0 || distance < least)
+					{
+						nearest = id;
+						nearestHere = i;
+						least = distance;
+					}
 				}
 			}
+
+			if (nearestHere < 0)
+			{
+				return;
+			}
+
+			TakenRuns[nearest] = here[nearestHere];
+			here.RemoveAt(nearestHere);
+			_unmatched.Remove(nearest);
 		}
 	}
 

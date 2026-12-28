@@ -1018,6 +1018,91 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + (isRefused ? 1 : 0));
 	}
 
+	// The server's magnitudes against 1, 2 and 3 here, started in one tick: the first or the second refused, in another
+	// order, slightly off, and one never started here.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(new[] { 2f, 3 }, new[] { 2f, 3 }, 1)]
+	[InlineData(new[] { 1f, 3 }, new[] { 1f, 3 }, 1)]
+	[InlineData(new[] { 3f, 1, 2 }, new[] { 1f, 2, 3 }, 0)]
+	[InlineData(new[] { 2.01f, 2.99f }, new[] { 2f, 3 }, 1)]
+	[InlineData(new[] { 9f, 1, 2, 3 }, new[] { 1f, 2, 3, 9 }, 1)]
+	public void A_run_is_the_server_s_with_the_nearest_magnitude(float[] server, float[] kept, int corrections)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		long before = rig.Mirror.Corrections;
+
+		EchoOnBoth(rig, player, x => Start(x, rig.Assets, [1, 2, 3]), x => Start(x, rig.ServerAssets, server));
+		rig.Idle(60);
+
+		rig.Assets.Charges.Where(x => x.InstanceHandle.IsActive).Select(x => x.Magnitude).Order()
+			.Should().Equal(kept);
+		rig.Mirror.Corrections.Should().Be(before + corrections);
+
+		rig.ServerAssets.Charges[0].InstanceHandle.End();
+		rig.Idle(60);
+
+		rig.Assets.Charges.Count(x => x.InstanceHandle.IsActive).Should().Be(server.Length - 1);
+		rig.Assets.Charges.Where(x => x.InstanceHandle.IsActive)
+			.Should().NotContain(x => Math.Abs(x.Magnitude - server[0]) < 0.5f);
+
+		static void Start(Player player, Assets assets, float[] magnitudes)
+		{
+			foreach (float magnitude in magnitudes)
+			{
+				Find(player, assets.Charge)!.TryActivate(out _, magnitude: magnitude);
+			}
+		}
+	}
+
+	// In another order on the server, and all over here before the owner hears of any.
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_that_is_over_is_still_the_server_s_with_the_nearest_magnitude()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x => Act(x, rig.Assets, [2, 9]);
+		rig.ServerAssets.OnEcho = x => Act(x, rig.ServerAssets, [9, 2]);
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+		rig.Idle(10);
+		rig.Press("right");
+		rig.Idle(10);
+		rig.Press("right");
+		rig.Idle(20);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+
+		rig.ServerAssets.Charges.Should().HaveCount(2).And.NotContain(x => x.InstanceHandle.IsActive);
+		rig.Assets.Charges.Should().HaveCount(2).And.NotContain(x => x.InstanceHandle.IsActive);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		// The first press starts both, the second ends the one of 2, and the third the other.
+		static void Act(Player player, Assets assets, float[] magnitudes)
+		{
+			if (assets.Charges.Count == 0)
+			{
+				foreach (float magnitude in magnitudes)
+				{
+					Find(player, assets.Charge)!.TryActivate(out _, magnitude: magnitude);
+				}
+
+				return;
+			}
+
+			assets.Charges.Where(x => x.InstanceHandle.IsActive).MinBy(x => x.Magnitude)!.InstanceHandle.End();
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_gets_the_target_the_server_s_has_once_the_owner_hears_of_it()

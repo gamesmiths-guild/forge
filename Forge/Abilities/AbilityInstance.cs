@@ -74,9 +74,10 @@ internal sealed class AbilityInstance
 	// The server's number for the ability, on the client predicting the owner.
 	internal uint ServerAbilityNumber => _ability.ServerNumber;
 
-	internal float Magnitude => _ability.MagnitudeOf(this);
+	// What the instance was started with.
+	internal float Magnitude { get; }
 
-	internal AbilityInstance(Ability ability, IForgeEntity? target)
+	internal AbilityInstance(Ability ability, IForgeEntity? target, float magnitude)
 	{
 		_ability = ability;
 		Target = target;
@@ -85,6 +86,7 @@ internal sealed class AbilityInstance
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
 		AfterTick = ability.Owner.EffectsManager.ChangeTick;
 		Level = ability.Level;
+		Magnitude = magnitude;
 	}
 
 	internal void BeginUpdate()
