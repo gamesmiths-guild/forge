@@ -6016,6 +6016,48 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
+	[InlineData(0)]
+	[InlineData(1)]
+	[InlineData(2)]
+	[InlineData(3)]
+	public void A_periodic_effect_the_owner_lacked_goes_on_at_the_ticks_the_server_executes_it(int wait)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10 + wait);
+		rig.Server.Replication!.SendInterval = 4;
+
+		EchoOnBoth(rig, player, _ => { }, x => x.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Bleed, new EffectOwnership(x, x))));
+
+		player.EffectsManager.GetActiveEffects().Should().Contain(x => x.Effect!.EffectData == rig.Assets.Bleed);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(60);
+
+		player.Attributes[Health].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Health].CurrentValue);
+		rig.Mirror.Corrections.Should().Be(corrections, "it executes in the same ticks as the server's");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Stacks_that_end_within_a_tick_go_on_ending_as_the_servers_do()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+
+		EchoOnBoth(rig, player, _ => { }, x => x.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Embers, new EffectOwnership(x, x))));
+
+		player.EffectsManager.GetActiveEffects().Should().Contain(x => x.Effect!.EffectData == rig.Assets.Embers);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(90);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "each stack ends in the same tick as the server's");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
 	[InlineData(true)]
 	[InlineData(false)]
 	public void An_effect_goes_on_with_the_attributes_the_server_took_a_snapshot_of(bool isPredicted)
@@ -6441,6 +6483,8 @@ public class PredictionTests
 
 		rig.ServerPlayer.Abilities.BlockedAbilityTags.AllTags.HasTag(serverDash).Should().BeFalse();
 		long pressed = rig.Client.Clock.Tick;
+		int dashes = 0;
+		player.Abilities.OnAbilityEnded += _ => dashes++;
 		rig.Press("dash");
 
 		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeFalse("the owner still has the block");
@@ -6460,10 +6504,10 @@ public class PredictionTests
 		}
 
 		rig.Mirror.Corrections.Should().Be(corrections + 1);
-		player.Tags.AllTags.HasTag(rig.Assets.Tag("state.dashing")).Should().BeTrue(
-			"the replay meets the press without the block, as the server did");
 
 		rig.Idle(60);
+
+		dashes.Should().Be(1, "the replay meets the press without the block, as the server did");
 
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "the owner's dash went as the server's did");
 	}
@@ -7486,6 +7530,9 @@ public class PredictionTests
 		// Two seconds long: each owner has a stack of its own.
 		public EffectData Grudge { get; }
 
+		// Loses a stack every six and a half ticks or so.
+		public EffectData Embers { get; }
+
 		// Two seconds long: only the first owner can stack it.
 		public EffectData Feud { get; }
 
@@ -7998,6 +8045,17 @@ public class PredictionTests
 							new ScalableFloat(0),
 							new ScalableFloat(0)))));
 			Grudge = Stacking("Grudge", StackPolicy.AggregateBySource, null);
+			Embers = new EffectData(
+				"Embers",
+				new DurationData(
+					DurationType.HasDuration,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(0.11f))),
+				stackingData: Grudge.StackingData!.Value with
+				{
+					StackLimit = new ScalableInt(20),
+					InitialStack = new ScalableInt(20),
+					ExpirationPolicy = StackExpirationPolicy.RemoveSingleStackAndRefreshDuration,
+				});
 			Feud = Stacking("Feud", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.DenyIfDifferent);
 			Oath = new EffectData(
 				"Oath",
@@ -8095,6 +8153,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://rally", Rally);
 			Registry.Register(AssetKind.Effect, "uid://focus", Focus);
 			Registry.Register(AssetKind.Effect, "uid://grudge", Grudge);
+			Registry.Register(AssetKind.Effect, "uid://embers", Embers);
 			Registry.Register(AssetKind.Effect, "uid://feud", Feud);
 			Registry.Register(AssetKind.Effect, "uid://mantle", Mantle);
 			Registry.Register(AssetKind.Effect, "uid://oath", Oath);

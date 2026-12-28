@@ -20,8 +20,6 @@ namespace Gamesmiths.Forge.Effects;
 /// </summary>
 internal sealed class ActiveEffect
 {
-	private const double Epsilon = 0.00001;
-
 	private readonly HashSet<Tag> _nonSnapshotSetByCallerTags;
 
 	private readonly List<EntityAttributes> _attributeDependencies = [];
@@ -61,7 +59,10 @@ internal sealed class ActiveEffect
 
 	internal bool IsExpired => EffectData.DurationData.DurationType ==
 		DurationType.HasDuration &&
-		RemainingDuration <= 0;
+		SteppedTime.HasPassed(0, RemainingDuration);
+
+	// How long until the next of its periodic executions.
+	internal double UntilNextExecution => NextPeriodicTick - _internalTime;
 
 	// What each of the effect's cues was last applied or updated with, or null while its persistent cues aren't
 	// applied: the application didn't fire them. Replaced rather than changed, so a snapshot can share it.
@@ -448,7 +449,7 @@ internal sealed class ActiveEffect
 					EffectData.StackingData.Value.ExpirationPolicy ==
 					StackExpirationPolicy.RemoveSingleStackAndRefreshDuration)
 				{
-					while (StackCount >= 1 && RemainingDuration <= Epsilon)
+					while (StackCount >= 1 && IsExpired)
 					{
 						RemoveStack(EffectRemovalReason.Expired);
 
@@ -509,12 +510,13 @@ internal sealed class ActiveEffect
 		own.AttachApplication(this);
 	}
 
-	// Puts the effect as the server says it is, on the client predicting its target. A level, set by caller values or
-	// a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed applies. It
-	// takes all of it even if a handler throws, and the first exception is handed back.
+	// Puts the effect as the server says a tick left it, on the client predicting its target. A level, set by caller
+	// values or a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed
+	// applies. It takes all of it even if a handler throws, and the first exception is handed back.
 	internal ExceptionDispatchInfo? TakeServerState(
 		ServerEffect server,
-		double? remainingDuration,
+		long tick,
+		double fixedDeltaTime,
 		int executionCount)
 	{
 		ExceptionDispatchInfo? failure = null;
@@ -557,9 +559,16 @@ internal sealed class ActiveEffect
 			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
-		if (remainingDuration is double remaining)
+		if (server.IsTimed)
 		{
-			RemainingDuration = remaining;
+			RemainingDuration = Math.Max(((server.EndTick - tick) * fixedDeltaTime) - server.EndEarly, 0);
+		}
+
+		// Before the tick it's known for, its clock is the one it started with here.
+		if (server.NextTick is long next && tick >= server.ClockTick)
+		{
+			double until = ((next - tick) * fixedDeltaTime) - server.NextEarly;
+			NextPeriodicTick = _internalTime + SteppedTime.UntilNext(until, EffectEvaluatedData.Period);
 		}
 
 		ExecutionCount = executionCount;
@@ -607,7 +616,7 @@ internal sealed class ActiveEffect
 			EffectEvaluatedData now = EffectEvaluatedData.Copy();
 			now.ReEvaluate(Effect, StackCount);
 
-			if (Math.Abs(now.Duration - EffectEvaluatedData.Duration) > Epsilon
+			if (!SteppedTime.AreSame(EffectEvaluatedData.Duration, now.Duration)
 				|| ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
 			{
 				UpdateEffectEvaluation();
@@ -822,17 +831,14 @@ internal sealed class ActiveEffect
 		{
 			float updatedDuration = EffectEvaluatedData.Duration;
 
-			durationChanged = previousDuration > updatedDuration + Epsilon
-				|| previousDuration < updatedDuration - Epsilon;
+			durationChanged = !SteppedTime.AreSame(previousDuration, updatedDuration);
 
 			if (durationChanged)
 			{
 				RemainingDuration += updatedDuration - previousDuration;
 			}
 
-			if (RemainingDuration <= 0
-				&& EffectData.DurationData.DurationType == DurationType.HasDuration
-				&& StackCount == 1)
+			if (IsExpired && StackCount == 1)
 			{
 				Unapply();
 				EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this);
@@ -927,7 +933,7 @@ internal sealed class ActiveEffect
 
 		if (EffectData.PeriodicData.HasValue)
 		{
-			while (_internalTime >= NextPeriodicTick - Epsilon)
+			while (SteppedTime.HasPassed(_internalTime, NextPeriodicTick))
 			{
 				if (!IsInhibited)
 				{
@@ -1184,15 +1190,12 @@ internal sealed class ActiveEffect
 
 		float updatedDuration = EffectEvaluatedData.EvaluateDuration(EffectData.DurationData);
 
-		if (EffectEvaluatedData.Duration > updatedDuration + Epsilon
-			|| EffectEvaluatedData.Duration < updatedDuration - Epsilon)
+		if (!SteppedTime.AreSame(EffectEvaluatedData.Duration, updatedDuration))
 		{
 			RemainingDuration += updatedDuration - EffectEvaluatedData.Duration;
 		}
 
-		if (RemainingDuration <= 0
-			&& EffectData.DurationData.DurationType == DurationType.HasDuration
-			&& StackCount == 1)
+		if (IsExpired && StackCount == 1)
 		{
 			Unapply();
 			EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this);

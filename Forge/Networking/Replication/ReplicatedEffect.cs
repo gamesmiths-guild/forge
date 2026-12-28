@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Tags;
@@ -16,14 +17,13 @@ internal sealed class ReplicatedEffect(
 	EffectVisibility visibility,
 	int contextCodec)
 {
-	// A duration is a sum of fixed steps with their rounding errors, and it mustn't look a tick longer for them.
-	private const double TickTolerance = 1e-6;
-
 	private readonly List<KeyValuePair<ushort, float>> _setByCallers = [];
 	private readonly List<KeyValuePair<ushort, float>> _keptSetByCallers = [];
 	private readonly List<KeptAttribute> _keptAttributes = [];
 	private readonly List<KeptAttribute> _attributeScratch = [];
 	private readonly List<KeyValuePair<ushort, float>> _scratch = [];
+
+	private float _period;
 
 	public uint Instance { get; } = instance;
 
@@ -45,6 +45,8 @@ internal sealed class ReplicatedEffect(
 
 	public long KeptStamp { get; private set; } = -1;
 
+	public long ClockStamp { get; private set; } = -1;
+
 	public long SeenAt { get; private set; }
 
 	public int Level { get; private set; }
@@ -61,6 +63,15 @@ internal sealed class ReplicatedEffect(
 
 	public long EndTick { get; private set; }
 
+	// How long before that tick's end it ends, for a duration that isn't a whole number of ticks. A refresh counts
+	// from there.
+	public float EndEarly { get; private set; }
+
+	// The tick a periodic effect next executes in, and how long before that tick's end it's due.
+	public long? NextTick { get; private set; }
+
+	public float NextEarly { get; private set; }
+
 	public uint OwnerId { get; private set; }
 
 	public uint SourceId { get; private set; }
@@ -75,7 +86,8 @@ internal sealed class ReplicatedEffect(
 	// What it keeps of the attributes it took a snapshot of, which its target's owner hears of.
 	public IReadOnlyList<KeptAttribute> KeptAttributes => _keptAttributes;
 
-	public long LastChange => Math.Max(Math.Max(StateStamp, ExecutionStamp), KeptStamp);
+	public long LastChange =>
+		Math.Max(Math.Max(StateStamp, ExecutionStamp), Math.Max(KeptStamp, ClockStamp));
 
 	// Stamps what changed since the last look with this send's tick.
 	public void Capture(long tick, SimulationClock clock, TagsManager tagsManager)
@@ -92,7 +104,7 @@ internal sealed class ReplicatedEffect(
 		uint ownerId = ownership.OwnerId.Value;
 		uint sourceId = ownership.SourceId.Value;
 		long endTick = IsTimed
-			? tick + (long)Math.Ceiling(clock.TicksIn(Active.RemainingDuration) - TickTolerance)
+			? tick + SteppedTime.TicksIn(Active.RemainingDuration, clock.TickRate)
 			: 0;
 
 		Dictionary<Tag, float> effectValues = evaluated.Effect.DataTag;
@@ -136,6 +148,11 @@ internal sealed class ReplicatedEffect(
 			KeptStamp = tick;
 		}
 
+		if (CaptureClock(tick, clock, evaluated.Period))
+		{
+			ClockStamp = tick;
+		}
+
 		if (ExecutionCount != Active.ExecutionCount)
 		{
 			ExecutionCount = Active.ExecutionCount;
@@ -146,6 +163,37 @@ internal sealed class ReplicatedEffect(
 	private static bool SameFloat(float first, float second)
 	{
 		return BitConverter.SingleToInt32Bits(first) == BitConverter.SingleToInt32Bits(second);
+	}
+
+	// Takes when the effect ends within its last tick and when it next executes, and returns whether either isn't what
+	// follows from the known ones as it runs.
+	private bool CaptureClock(long tick, SimulationClock clock, float period)
+	{
+		bool changed = false;
+
+		if (IsTimed)
+		{
+			double early = ((EndTick - tick) * clock.FixedDeltaTime) - Active.RemainingDuration;
+			changed = !SteppedTime.AreSame(early, EndEarly);
+			EndEarly = changed ? (float)early : EndEarly;
+		}
+
+		if (Active.EffectData.PeriodicData.HasValue)
+		{
+			double until = Active.UntilNextExecution;
+
+			changed |= NextTick is not long known
+				|| !SameFloat(period, _period)
+				|| !SteppedTime.AreSame(
+					until,
+					SteppedTime.UntilNext(((known - tick) * clock.FixedDeltaTime) - NextEarly, period));
+
+			NextTick = tick + SteppedTime.TicksIn(until, clock.TickRate);
+			NextEarly = (float)(((NextTick.Value - tick) * clock.FixedDeltaTime) - until);
+			_period = period;
+		}
+
+		return changed;
 	}
 
 	private bool CaptureKeptAttributes(EffectEvaluatedData evaluated)

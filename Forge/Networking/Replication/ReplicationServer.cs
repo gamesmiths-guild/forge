@@ -1623,6 +1623,22 @@ public sealed class ReplicationServer
 			}
 		}
 
+		// Its owner goes on with it from here, tick for tick.
+		bool clock = forOwner && effect.ClockStamp > acked;
+		_entry.WriteBool(clock);
+
+		if (clock)
+		{
+			_entry.WriteFloat(effect.EndEarly);
+			_entry.WriteBool(effect.NextTick is not null);
+
+			if (effect.NextTick is long next)
+			{
+				_entry.WriteVarInt(next - tick);
+				_entry.WriteFloat(effect.NextEarly);
+			}
+		}
+
 		bool executions = effect.ExecutionStamp > acked;
 		_entry.WriteBool(executions);
 

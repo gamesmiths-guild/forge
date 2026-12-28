@@ -1647,6 +1647,7 @@ public sealed class ReplicationClient
 				ReadKeptAttributes(reader);
 			}
 
+			EffectClock? clock = reader.ReadBool() ? ReadEffectClock(reader, tick) : null;
 			int? executionCount = reader.ReadBool() ? ReplicationCodec.ReadCount(reader, int.MaxValue) : null;
 
 			if (mirror?.Prediction is Prediction prediction)
@@ -1660,6 +1661,7 @@ public sealed class ReplicationClient
 					afterTick,
 					state,
 					kept,
+					clock,
 					executionCount);
 			}
 			else if (mirror is not null)
@@ -1727,6 +1729,22 @@ public sealed class ReplicationClient
 			endTick,
 			ownerId,
 			sourceId);
+	}
+
+	private EffectClock ReadEffectClock(BitReader reader, long tick)
+	{
+		float endEarly = ReadEarly(reader);
+		long? next = reader.ReadBool() ? tick + reader.ReadVarInt() : null;
+		return new EffectClock(tick, endEarly, next, next is null ? 0 : ReadEarly(reader));
+	}
+
+	private float ReadEarly(BitReader reader)
+	{
+		float early = reader.ReadFloat();
+
+		return Math.Abs(early) <= _session.Clock.FixedDeltaTime
+			? early
+			: throw new MalformedPacketException($"{early} seconds are no part of a tick.");
 	}
 
 	private void ReadKeptAttributes(BitReader reader)
@@ -2235,6 +2253,7 @@ public sealed class ReplicationClient
 		long? afterTick,
 		EffectState? state,
 		bool kept,
+		EffectClock? clock,
 		int? executionCount)
 	{
 		if (!prediction.Effects.TryGetValue(instance, out ServerEffect? effect))
@@ -2271,6 +2290,14 @@ public sealed class ReplicationClient
 		if (kept)
 		{
 			effect.KeptAttributes = KeptAttributes(effect.Data);
+		}
+
+		if (clock is EffectClock time)
+		{
+			effect.EndEarly = time.EndEarly;
+			effect.NextTick = time.NextTick;
+			effect.NextEarly = time.NextEarly;
+			effect.ClockTick = time.Tick;
 		}
 
 		if (executionCount is int count)
@@ -2907,7 +2934,8 @@ public sealed class ReplicationClient
 		taken?.FollowServer(server);
 		ExceptionDispatchInfo? settling = taken?.TakeServerState(
 			server,
-			server.IsTimed ? Math.Max(server.EndTick - after, 0) * _session.Clock.FixedDeltaTime : null,
+			after,
+			_session.Clock.FixedDeltaTime,
 			taken.ExecutionCount);
 		failure ??= settling;
 
@@ -3164,7 +3192,8 @@ public sealed class ReplicationClient
 
 			ExceptionDispatchInfo? settling = taken.Value.TakeServerState(
 				server,
-				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
+				tick,
+				_session.Clock.FixedDeltaTime,
 				server.ExecutionCount);
 			failure ??= settling;
 		}
@@ -3269,7 +3298,8 @@ public sealed class ReplicationClient
 
 			ExceptionDispatchInfo? settling = match.TakeServerState(
 				server,
-				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
+				tick,
+				_session.Clock.FixedDeltaTime,
 				server.ExecutionCount);
 			failure ??= settling;
 		}
@@ -3910,6 +3940,9 @@ public sealed class ReplicationClient
 
 	// An action clients run, executed on the server after the activation numbered.
 	private readonly record struct GraphAction(uint Sequence, int Action, ulong AfterActivation);
+
+	// When an effect ends within its last tick and next executes, as of a tick.
+	private readonly record struct EffectClock(long Tick, float EndEarly, long? NextTick, float NextEarly);
 
 	private readonly record struct EffectState(
 		int Level,

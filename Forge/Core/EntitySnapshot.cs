@@ -425,10 +425,9 @@ public sealed class EntitySnapshot
 			writer.Write("Owner", ownership.OwnerId.Value);
 			writer.Write("Source", ownership.SourceId.Value);
 
-			// One the client made from the server's word starts its periods where it was made.
-			if (!entry.Key.IsFromOutside)
+			if (entry.Key.EffectData.PeriodicData.HasValue)
 			{
-				writer.Write("Next periodic tick", scope.Ticks(effect.NextPeriodicTick));
+				writer.Write("Next execution", scope.Ticks(effect.NextPeriodicTick - effect.InternalTime));
 			}
 
 			writer.OpenSet("Set by caller");

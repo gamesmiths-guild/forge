@@ -16,10 +16,6 @@ internal sealed class PredictionScope(
 	Func<AbilityData, int> abilityIndex,
 	int tickRate)
 {
-	// A time this close above a whole number of ticks is that number: a time is a sum of fixed steps with their
-	// rounding errors.
-	private const double TickTolerance = 1e-6;
-
 	// Looked up once for each ability: every check asks for all of them.
 	private readonly ConditionalWeakTable<Ability, object> _abilityIndices = [];
 
@@ -47,6 +43,6 @@ internal sealed class PredictionScope(
 
 	public long Ticks(double seconds)
 	{
-		return (long)Math.Ceiling((seconds * tickRate) - TickTolerance);
+		return SteppedTime.TicksIn(seconds, tickRate);
 	}
 }

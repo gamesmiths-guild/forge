@@ -217,7 +217,7 @@ public abstract class IterationNode<T>(bool restartOnRetrigger = false) : StateN
 		IterationNodeContext nodeContext = graphContext.GetNodeContext<T>(NodeID);
 		nodeContext.ElapsedTime += deltaTime;
 
-		while (nodeContext.ElapsedTime >= interval)
+		while (SteppedTime.HasPassed(nodeContext.ElapsedTime, interval))
 		{
 			nodeContext.ElapsedTime -= interval;
 
