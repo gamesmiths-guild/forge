@@ -403,6 +403,15 @@ internal sealed class Prediction(
 		];
 	}
 
+	// The server says how a run started until it knows the client has heard, and again once its target has an id.
+	public void StartRun(uint id, in ServerRun run)
+	{
+		if (!Runs.TryAdd(id, run))
+		{
+			Runs[id] = Runs[id] with { TargetId = run.TargetId };
+		}
+	}
+
 	public void EndRun(uint id, long afterTick, long heardAt)
 	{
 		if (Runs.TryGetValue(id, out ServerRun run) && run.End is null)

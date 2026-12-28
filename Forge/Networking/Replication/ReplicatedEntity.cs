@@ -435,8 +435,15 @@ public sealed class ReplicatedEntity
 
 		foreach (ReplicatedRun run in Runs)
 		{
+			if (run.EndedStamp is not null)
+			{
+				continue;
+			}
+
+			run.FollowTarget(tick);
+
 			// What's left is new, one that ended and is back after a restore too.
-			if (run.EndedStamp is null && !_runs.Remove(run.Run))
+			if (!_runs.Remove(run.Run))
 			{
 				run.End(tick);
 			}

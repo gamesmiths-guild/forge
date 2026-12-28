@@ -975,6 +975,31 @@ public class PredictionTests
 			.Which.Target!.NetworkId.Should().Be(target.NetworkId);
 	}
 
+	// Before the owner hears of the run, and after.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(0)]
+	[InlineData(1)]
+	[InlineData(30)]
+	public void A_run_gets_the_target_whose_id_the_server_s_has_only_later(int wait)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		rig.Server.Replication!.SendInterval = 4;
+		var target = new Player(rig.ServerAssets, rig.ServerCues);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Charge)!.TryActivate(out _, target).Should().BeTrue();
+		rig.Idle(wait);
+		target.NetworkId = rig.Server.Replication.AllocateId();
+		rig.Server.Replication.Register(target, 0, PeerId.None);
+		rig.Idle(60);
+
+		rig.Assets.Charges.Should().ContainSingle(x => x.InstanceHandle.IsActive)
+			.Which.Target!.NetworkId.Should().Be(target.NetworkId);
+	}
+
 	// As one the owner spawned does, once the server's spawn arrives.
 	[Theory]
 	[Trait("Networking", "Prediction")]

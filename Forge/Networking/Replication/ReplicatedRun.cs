@@ -21,7 +21,7 @@ internal sealed class ReplicatedRun(uint id, AbilityInstance run, long tick)
 	public bool HasTarget { get; } = run.Target is not null;
 
 	// None for a target that isn't networked.
-	public uint TargetId { get; } = run.Target?.NetworkId.Value ?? 0;
+	public uint TargetId { get; private set; } = run.TargetId;
 
 	public int Level { get; } = run.Level;
 
@@ -30,14 +30,23 @@ internal sealed class ReplicatedRun(uint id, AbilityInstance run, long tick)
 	// The tick before the first that updated the run.
 	public long AfterTick { get; } = run.AfterTick;
 
-	// The tick it was first seen as over.
-	public long StartedStamp { get; } = tick;
+	// The tick that first ended with it, or with an id for its target, which the owner then hears of as a start again.
+	public long StartedStamp { get; private set; } = tick;
 
 	// The tick it was seen gone as over, which it's kept from until the owner has heard.
 	public long? EndedStamp { get; private set; }
 
 	// The tick it ended after, or in.
 	public long EndedAfterTick { get; private set; }
+
+	public void FollowTarget(long tick)
+	{
+		if (TargetId != Run.TargetId)
+		{
+			TargetId = Run.TargetId;
+			StartedStamp = tick;
+		}
+	}
 
 	public void End(long tick)
 	{

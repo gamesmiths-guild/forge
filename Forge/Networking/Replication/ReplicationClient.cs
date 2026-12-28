@@ -882,7 +882,7 @@ public sealed class ReplicationClient
 					reader.ReadFloat(),
 					tick - reader.ReadVarInt());
 
-				prediction?.Runs.TryAdd(id, run);
+				prediction?.StartRun(id, run);
 			}
 
 			if (endedAfter is long after)
