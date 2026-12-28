@@ -346,13 +346,15 @@ public class PredictionTests
 		rig.LosesClientPackets = true;
 		rig.Press("chant");
 		here.IsActive.Should().BeFalse();
-		rig.Idle(12);
+		rig.Idle(20);
+
+		here.IsActive.Should().BeTrue("the press never arrived, and the server said so without a checksum");
 		rig.LosesClientPackets = false;
 		int ends = 0;
 		player.Abilities.OnAbilityEnded += x => ends += x.Ability == here ? 1 : 0;
 		rig.Idle(30);
 
-		here.IsActive.Should().BeTrue("the press never arrived");
+		here.IsActive.Should().BeTrue();
 		ends.Should().Be(0, "no tick ran the press again");
 	}
 
@@ -396,11 +398,13 @@ public class PredictionTests
 		Rig first = Lose();
 		long corrections = first.Mirror.Corrections;
 
-		while (first.Mirror.Corrections == corrections)
+		while (first.Mirror.Corrections == corrections && steps < 60)
 		{
 			first.Idle(1);
 			steps++;
 		}
+
+		first.Mirror.Corrections.Should().Be(corrections + 1);
 
 		Rig rig = Lose();
 		rig.Idle(steps - 1);
@@ -424,6 +428,22 @@ public class PredictionTests
 			rig.Press("chant");
 			return rig;
 		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_entity_that_joins_while_input_is_lost_runs_with_what_the_server_holds()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer(holding: "right");
+		rig.Hold("right", 20, holdsOn: true);
+		rig.LosesClientPackets = true;
+		rig.AddPet(holding: "right");
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Hold("right", 20);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "both hold it all along");
 	}
 
 	[Fact]
@@ -9654,7 +9674,8 @@ public class PredictionTests
 			return ClientPlayer;
 		}
 
-		public void Hold(string action, int ticks)
+		// The next hold is the same press if this one holds on.
+		public void Hold(string action, int ticks, bool holdsOn = false)
 		{
 			for (int i = 0; i < ticks; i++)
 			{
@@ -9664,7 +9685,10 @@ public class PredictionTests
 				Step();
 			}
 
-			_frame = default;
+			if (!holdsOn)
+			{
+				_frame = default;
+			}
 		}
 
 		// One step in which the client raises an input event, which the server lets clients raise.
@@ -9702,12 +9726,21 @@ public class PredictionTests
 			Step(waits: true);
 		}
 
-		public (Player Here, Player There) AddPet()
+		public (Player Here, Player There) AddPet(string? holding = null)
 		{
 			NetworkEntityId id = Server.Replication!.AllocateId();
 			ServerPet = new Player(ServerAssets, ServerCues) { NetworkId = id, Random = Seeded(id) };
 			Server.Replication.Register(ServerPet, 0, Server.Peers[0].Id);
-			Idle(60);
+
+			if (holding is null)
+			{
+				Idle(60);
+			}
+			else
+			{
+				Hold(holding, 60, holdsOn: true);
+			}
+
 			return (ClientPet!, ServerPet);
 		}
 

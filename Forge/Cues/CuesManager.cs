@@ -380,6 +380,7 @@ public sealed class CuesManager
 		}
 
 		KeepNetChange(_correctionStart);
+		_correctionShown = null;
 
 		if (!_correctionDeferred)
 		{

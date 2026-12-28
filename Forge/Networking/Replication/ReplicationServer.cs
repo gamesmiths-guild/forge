@@ -66,7 +66,7 @@ public sealed class ReplicationServer
 	private readonly BitWriter _packet = new();
 	private readonly BitWriter _entry = new();
 	private readonly List<EntityView> _candidates = [];
-	private readonly List<TickRange> _missed = [];
+	private readonly List<MissedInput> _missed = [];
 	private readonly List<ushort> _tagScratch = [];
 	private readonly List<ushort> _entryTags = [];
 	private readonly Dictionary<Type, int> _contextCodecs = [];
@@ -1097,14 +1097,14 @@ public sealed class ReplicationServer
 	{
 		_missed.Clear();
 
-		foreach (TickRange missed in client.Peer.Input.MissedTicks)
+		foreach (MissedInput missed in client.Peer.Input.MissedTicks)
 		{
 			long first = Math.Max(missed.First, view.Acked + 1);
 			long last = Math.Min(missed.Last, tick);
 
 			if (first <= last)
 			{
-				_missed.Add(new TickRange(first, last));
+				_missed.Add(missed with { First = first, Last = last });
 			}
 		}
 
@@ -1117,10 +1117,11 @@ public sealed class ReplicationServer
 
 		_entry.WriteVarUInt((ulong)_missed.Count);
 
-		foreach (TickRange missed in _missed)
+		foreach (MissedInput missed in _missed)
 		{
 			_entry.WriteVarUInt((ulong)(tick - missed.Last));
 			_entry.WriteVarUInt((ulong)(missed.Last - missed.First));
+			InputCodec.WriteFrame(_entry, missed.Held, default, _session.Actions);
 		}
 	}
 

@@ -95,7 +95,7 @@ internal sealed class Prediction(
 	// did since the last check.
 	public long? LostEffectAfter { get; set; }
 
-	// The tick before the first whose input was put as the server ran it, if one was since the last check.
+	// The tick before the first whose input was put as the server ran it, if one was since the last correction.
 	public long? InputRewrittenAfter { get; set; }
 
 	// The effects the server says are on the entity, by instance, for the ones it heard of.
@@ -131,7 +131,7 @@ internal sealed class Prediction(
 	public ulong Checksum { get; set; }
 
 	// The ticks the server ran without this client's input, heard of since the last check, oldest first.
-	public List<TickRange> MissedInput { get; } = [];
+	public List<MissedInput> MissedInput { get; } = [];
 
 	// The tick of the last packet read with the entity's state, or -1 before any.
 	public long StateTick { get; set; } = -1;
@@ -234,30 +234,25 @@ internal sealed class Prediction(
 		}
 	}
 
-	// Has the ticks the server ran without this client's input run again as they did there: with what was held before,
-	// and no presses or releases. Returns the first that ran otherwise here, if any.
-	public long? TakeMissedInput(long floor)
+	// Has the ticks the server ran without this client's input run again as they did there, with the frame the server
+	// held, and notes the first that ran otherwise here.
+	public void TakeMissedInput(long floor)
 	{
-		long? first = null;
-
-		foreach (TickRange missed in MissedInput)
+		foreach (MissedInput missed in MissedInput)
 		{
-			for (long tick = Math.Max(missed.First, Math.Max(JoinTick, History.OldestTick!.Value) + 1);
+			for (long tick = Math.Max(missed.First, Math.Max(JoinTick, floor) + 1);
 				tick <= missed.Last && History.Holds(tick);
 				tick++)
 			{
-				InputFrame held = History.InputAt(tick - 1).WithoutEdges();
-
-				if (History.InputAt(tick) != held)
+				if (History.InputAt(tick) != missed.Held)
 				{
-					History.RewriteInput(tick, held);
-					first ??= tick > floor ? tick : null;
+					History.RewriteInput(tick, missed.Held);
+					InputRewrittenAfter = Math.Min(InputRewrittenAfter ?? tick, tick - 1);
 				}
 			}
 		}
 
 		MissedInput.Clear();
-		return first;
 	}
 
 	public void NoteBlocked(ServerChanges<HashSet<Tag>>.Change change)

@@ -965,7 +965,11 @@ public sealed class ReplicationClient
 				: at;
 	}
 
-	private static void ReadMissedInput(BitReader reader, Prediction? prediction, long tick)
+	private static void ReadMissedInput(
+		BitReader reader,
+		Prediction? prediction,
+		InputActionSet actions,
+		long tick)
 	{
 		if (!reader.ReadBool())
 		{
@@ -978,7 +982,8 @@ public sealed class ReplicationClient
 		{
 			long last = tick - ReplicationCodec.ReadUInt(reader);
 			long first = last - ReplicationCodec.ReadUInt(reader);
-			prediction?.MissedInput.Add(new TickRange(first, last));
+			InputFrame held = InputCodec.ReadFrame(reader, default, actions);
+			prediction?.MissedInput.Add(new MissedInput(first, last, held));
 		}
 	}
 
@@ -1407,7 +1412,7 @@ public sealed class ReplicationClient
 			return;
 		}
 
-		ReadMissedInput(reader, mirror?.Prediction, tick);
+		ReadMissedInput(reader, mirror?.Prediction, _session.Actions, tick);
 
 		if (!reader.ReadBool())
 		{
@@ -2427,20 +2432,20 @@ public sealed class ReplicationClient
 			}
 		}
 
-		foreach (Prediction prediction in checks)
+		// Checked by the packet or not: a correction runs the ticks of them all.
+		foreach (Prediction prediction in timeline.Members)
 		{
-			if (prediction.TakeMissedInput(floor) is long missed)
-			{
-				long after = missed - 1;
-				prediction.InputRewrittenAfter = Math.Min(prediction.InputRewrittenAfter ?? after, after);
-			}
+			prediction.TakeMissedInput(floor);
 
 			if (prediction.InputRewrittenAfter is long rewritten)
 			{
 				from = Math.Min(from, rewritten);
 				correct = true;
 			}
+		}
 
+		foreach (Prediction prediction in checks)
+		{
 			if (prediction.LostEffectAfter is long lost)
 			{
 				from = Math.Min(from, lost);
@@ -2545,6 +2550,10 @@ public sealed class ReplicationClient
 		{
 			prediction.ChangesCheckFrom = long.MaxValue;
 			prediction.LostEffectAfter = null;
+		}
+
+		foreach (Prediction prediction in timeline.Members)
+		{
 			prediction.InputRewrittenAfter = null;
 		}
 

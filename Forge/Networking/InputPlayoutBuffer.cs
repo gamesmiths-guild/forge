@@ -106,7 +106,7 @@ public sealed class InputPlayoutBuffer(
 
 	// The ticks taken without the client's command, oldest first, while they're recent enough for it to run them again.
 	// The list itself, so walking it every send allocates nothing.
-	internal List<TickRange> MissedTicks { get; } = [];
+	internal List<MissedInput> MissedTicks { get; } = [];
 
 	/// <summary>
 	/// Takes a packet an <see cref="InputWindow"/> wrote, keeping the first copy of each tick not yet taken.
@@ -235,7 +235,7 @@ public sealed class InputPlayoutBuffer(
 		}
 		else
 		{
-			MissedTicks.Add(new TickRange(tick, tick));
+			MissedTicks.Add(new MissedInput(tick, tick, _lastFrame));
 		}
 	}
 
