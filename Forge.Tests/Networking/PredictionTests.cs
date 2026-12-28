@@ -446,11 +446,13 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections, "both hold it all along");
 	}
 
-	[Fact]
+	[Theory]
 	[Trait("Networking", "Prediction")]
-	public void An_entity_that_joins_runs_the_ticks_it_missed_with_what_its_owner_sent()
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_entity_that_joins_runs_the_ticks_it_missed_with_what_its_owner_sent(bool fillsTheWindow)
 	{
-		var rig = new Rig(NetworkConditions.Good);
+		var rig = new Rig(NetworkConditions.Good) { FillsTheWindow = fillsTheWindow };
 		rig.JoinWithPlayer(holding: "right");
 		rig.Hold("right", 20, holdsOn: true);
 		long corrections = rig.Mirror.Corrections;
@@ -458,6 +460,41 @@ public class PredictionTests
 		rig.AddPet(holding: "right");
 
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "it only joins");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_entity_the_host_gives_none_of_the_client_s_input_runs_with_none(bool joinsFirst)
+	{
+		var rig = new Rig(NetworkConditions.Good) { MovesPlayerAlone = true };
+		rig.JoinWithPlayer(holding: "right");
+		float farthest = 0;
+		rig.Mirror.Spawned += _ => Follow();
+		rig.Mirror.Replayed += _ => Follow();
+
+		if (joinsFirst)
+		{
+			rig.AddPet(holding: "right");
+			rig.LosesClientPackets = true;
+			rig.Hold("right", 20, holdsOn: true);
+			rig.LosesClientPackets = false;
+			rig.Hold("right", 30);
+		}
+		else
+		{
+			rig.Hold("right", 20, holdsOn: true);
+			rig.AddPet(holding: "right");
+		}
+
+		rig.ClientPet.Should().NotBeNull();
+		farthest.Should().Be(0);
+
+		void Follow()
+		{
+			farthest = Math.Max(farthest, rig.ClientPet?.Position.X ?? 0);
+		}
 	}
 
 	[Fact]
@@ -9713,6 +9750,12 @@ public class PredictionTests
 		// Whether the client leaves the events its player raises out of what it sends.
 		public bool KeepsEvents { get; set; }
 
+		// Whether the host puts each command in the window itself, before it sends.
+		public bool FillsTheWindow { get; init; }
+
+		// Whether the host hands the client's input to the player itself, and none to the pet.
+		public bool MovesPlayerAlone { get; init; }
+
 		// Whether what the client sends is lost, on top of the link's conditions.
 		public bool LosesClientPackets
 		{
@@ -9935,7 +9978,11 @@ public class PredictionTests
 			}
 
 			ClientPlayer?.Input!.Submit(_frame);
-			ClientPet?.Input!.Submit(_frame);
+
+			if (!MovesPlayerAlone)
+			{
+				ClientPet?.Input!.Submit(_frame);
+			}
 
 			for (int i = 0; i < step.Ticks; i++)
 			{
@@ -9946,10 +9993,18 @@ public class PredictionTests
 					player.Remember(tick);
 					InputFrame current = player.Input!.Current;
 					IEnumerable<Tag> events = KeepsEvents ? [] : current.Events;
-					Client.SendInput(new InputCommand(
+					var command = new InputCommand(
 						tick,
 						current,
-						[.. events.Select(x => InputCommand.EventIndex(Assets.Tags, x))]));
+						[.. events.Select(x => InputCommand.EventIndex(Assets.Tags, x))]);
+
+					if (FillsTheWindow)
+					{
+						Client.Input.Add(command);
+						command = new InputCommand(tick, default);
+					}
+
+					Client.SendInput(command);
 				}
 
 				Client.Clock.Advance();
@@ -9968,7 +10023,10 @@ public class PredictionTests
 				// The send went out without the checksum.
 			}
 
-			Server.TakeInput(Server.Clock.Tick, _inputEvents);
+			if (!MovesPlayerAlone)
+			{
+				Server.TakeInput(Server.Clock.Tick, _inputEvents);
+			}
 
 			if (_serverPress is not null)
 			{
@@ -9978,6 +10036,12 @@ public class PredictionTests
 
 			if (ServerPlayer is not null)
 			{
+				if (MovesPlayerAlone)
+				{
+					Server.Peers[0].Input.Take(Server.Clock.Tick, out InputCommand taken);
+					ServerPlayer.Input!.Submit(taken.Frame);
+				}
+
 				EntitySimulation.Tick(ServerPlayer, Server.Clock.Tick, TickLength);
 				ServerPlayer.Remember(Server.Clock.Tick);
 			}

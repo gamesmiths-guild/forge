@@ -1002,7 +1002,14 @@ public sealed class ReplicationClient
 
 	private void ReadMissedInput(BitReader reader, bool isPredicted, long tick)
 	{
-		if (!reader.ReadBool())
+		bool isGiven = reader.ReadBool();
+
+		if (isPredicted)
+		{
+			_input.IsGiven = isGiven;
+		}
+
+		if (!isGiven || !reader.ReadBool())
 		{
 			return;
 		}

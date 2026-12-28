@@ -232,6 +232,9 @@ public sealed class NetworkSession
 	/// </summary>
 	public long MalformedPackets { get; private set; }
 
+	// Whether TakeInput hands the clients' input to their entities, rather than the host itself.
+	internal bool GivesInput { get; private set; }
+
 	/// <summary>
 	/// Initializes a new instance of the <see cref="NetworkSession"/> class over a transport. Whether it's the server
 	/// or a client follows the transport.
@@ -367,7 +370,8 @@ public sealed class NetworkSession
 			return;
 		}
 
-		Mirror?.NoteSent(in command);
+		// The window's own, which the host can have put there itself.
+		Mirror?.NoteSent(Input.Commands[^1]);
 		_writer.Clear();
 		Input.Write(_writer);
 		Transport.Send(PeerId.Server, Protocol.InputChannel, reliable: false, _writer.WrittenBytes);
@@ -390,6 +394,7 @@ public sealed class NetworkSession
 			throw new InvalidOperationException("Only the server takes input.");
 		}
 
+		GivesInput = true;
 		ExceptionDispatchInfo? failure = null;
 
 		foreach (NetworkPeer peer in _readyPeers)

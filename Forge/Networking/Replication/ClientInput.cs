@@ -15,6 +15,10 @@ internal sealed class ClientInput(int capacity, TagsManager tagsManager)
 	// The ticks the server ran without this client's input, heard of since the last check, oldest first.
 	public List<MissedInput> Missed { get; } = [];
 
+	// Whether the server gives this client's input to every entity it owns. When its host hands the input out itself,
+	// only the host knows which entities run with it.
+	public bool IsGiven { get; set; }
+
 	// Notes the command as the server reads it, with its own events in place of the frame's. The first sent for a tick
 	// stands, as it does there, and so does what the server said it ran the tick with.
 	public void NoteSent(in InputCommand command)
@@ -56,7 +60,7 @@ internal sealed class ClientInput(int capacity, TagsManager tagsManager)
 	// The tick's frame. One nothing is known of yet holds the frame before it, as the server does.
 	public InputFrame? At(long tick)
 	{
-		for (long at = tick; at > tick - capacity; at--)
+		for (long at = tick; IsGiven && at > tick - capacity; at--)
 		{
 			Entry entry = _entries[Slot(at)];
 
@@ -73,6 +77,7 @@ internal sealed class ClientInput(int capacity, TagsManager tagsManager)
 	{
 		Array.Clear(_entries);
 		Missed.Clear();
+		IsGiven = false;
 	}
 
 	private int Slot(long tick)

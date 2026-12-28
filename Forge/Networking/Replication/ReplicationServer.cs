@@ -1097,6 +1097,12 @@ public sealed class ReplicationServer
 	private void WriteMissedInput(ClientState client, EntityView view, long tick)
 	{
 		_missed.Clear();
+		_entry.WriteBool(_session.GivesInput);
+
+		if (!_session.GivesInput)
+		{
+			return;
+		}
 
 		if (view.Entity.Entity.Input is null)
 		{
