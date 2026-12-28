@@ -848,9 +848,55 @@ public class PredictionTests
 		static void Once(Player player, AbilityData ability)
 		{
 			player.Abilities.TryGrantAbilityAndActivateOnce(
-				ability, 1, LevelComparison.None, out _, out AbilityHandle? handle, sourceEntity: player);
-			handle?.Cancel();
+				ability, 1, LevelComparison.None, out _, out AbilityHandle? handle, sourceEntity: player)
+				.Should().BeTrue();
+			handle!.Cancel();
 		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_starts_though_a_handler_throws_as_its_ability_is_granted()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantScheme(player, rig.Assets, "start", _ => { });
+		GrantScheme(rig.ServerPlayer, rig.ServerAssets, "start", x =>
+		{
+			x.Abilities.GrantAbilityPermanently(rig.ServerAssets.Trinket, 1, LevelComparison.None, x);
+			Run(rig, rig.ServerAssets.Trinket, x);
+		});
+		rig.Idle(10);
+		player.Abilities.OnAbilityGranted += _ => throw new InvalidOperationException("the handler fails");
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Invoking(x =>
+		{
+			x.Press("right");
+			x.Idle(24);
+		}).Should().Throw<InvalidOperationException>().WithMessage("the handler fails");
+
+		Find(player, rig.Assets.Trinket)!.IsActive.Should().BeTrue();
+		rig.Idle(12);
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "nothing was left to put right");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_permanent_grant_from_the_server_is_permanent_as_it_s_announced()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+		bool? revoked = null;
+		player.Abilities.OnAbilityGranted += x => revoked ??= player.Abilities.RevokeAbility(x);
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Trinket, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(24);
+
+		revoked.Should().BeTrue();
+		Find(player, rig.Assets.Trinket).Should().NotBeNull("the server still grants it");
 	}
 
 	[Fact]

@@ -963,10 +963,12 @@ public class EntityAbilities(IForgeEntity owner)
 		uint serverNumber,
 		int level,
 		bool isInhibited,
+		bool isPermanent,
 		EffectOwnership grantedBy,
 		long? grantTick = null)
 	{
-		var grantSource = new ServerGrantSource(isInhibited, standsIn: true);
+		IAbilityGrantSource grantSource =
+			isPermanent ? new PermanentGrantSource() : new ServerGrantSource(isInhibited, standsIn: true);
 		Add(abilityData, level, grantSource, grantedBy, grantKey: null, serverNumber, grantTick);
 	}
 

@@ -2762,10 +2762,11 @@ public sealed class ReplicationClient
 	{
 		Prediction.ServerRun server = prediction.Runs[id];
 		prediction.TakenRuns.Remove(id);
+		Ability? ability = AbilityFor(prediction, server.AbilityNumber, ref failure);
 		AbilityInstance? run = null;
 		ExceptionDispatchInfo? raising = null;
 		Attempt(
-			() => run = AbilityFor(prediction, server.AbilityNumber)?.ActivateForServer(
+			() => run = ability?.ActivateForServer(
 				_resolve(new NetworkEntityId(server.TargetId)),
 				server.Level,
 				server.Magnitude,
@@ -2780,8 +2781,9 @@ public sealed class ReplicationClient
 	}
 
 	// The ability a run the server started is of. One granted in the tick that started the run is granted now, before
-	// that tick runs here, so the run goes through it as on the server.
-	private Ability? AbilityFor(Prediction prediction, uint serverNumber)
+	// that tick runs here, so the run goes through it as on the server. A handler that throws as it hears of the grant
+	// doesn't keep the run from starting.
+	private Ability? AbilityFor(Prediction prediction, uint serverNumber, ref ExceptionDispatchInfo? failure)
 	{
 		if (prediction.AbilityOf(serverNumber) is Ability ability)
 		{
@@ -2797,7 +2799,7 @@ public sealed class ReplicationClient
 
 		if (MatchHere(prediction.Entity.Abilities, [state])[0] is null)
 		{
-			Grant(prediction.Entity.Abilities, state, grant.After);
+			Attempt(() => Grant(prediction.Entity.Abilities, state, grant.After), ref failure);
 		}
 
 		return prediction.AbilityOf(serverNumber);
@@ -2810,6 +2812,7 @@ public sealed class ReplicationClient
 			state.Number,
 			state.Level,
 			state.IsInhibited,
+			state.Grants.IsPermanent,
 			Ownership(0, state.SourceId) with { HasUnnamedSource = state.HasUnnamedSource },
 			grantTick);
 	}
