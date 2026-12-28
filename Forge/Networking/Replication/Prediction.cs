@@ -767,7 +767,9 @@ internal sealed class Prediction(
 			}
 
 			float distance = Math.Abs(here[i].Magnitude - run.Magnitude);
-			bool hasOtherData = !Equals(here[i].Context?.UntypedData, run.Activation?.Data);
+			bool hasOtherData = run.Activation is null
+				? here[i].Context?.UntypedData is not null
+				: !run.Activation.HasDataOf(here[i].Context);
 
 			// Once the tick it started in is forgotten, so can be a nearer one that's over.
 			if ((distance > 0 || (hasOtherData && run.Activation is not null))

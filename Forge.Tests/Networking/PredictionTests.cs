@@ -1743,6 +1743,29 @@ public class PredictionTests
 		}
 	}
 
+	// Its data is of a class without an equality of its own, and arrives rounded.
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_heard_of_late_is_the_server_s_with_the_same_data()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		rig.LosesServerPackets = true;
+		EchoOnBoth(rig, player, x => Start(x, rig.Assets), x => Start(x, rig.ServerAssets));
+		rig.Idle(200);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+
+		rig.Assets.Charges.Should().ContainSingle().Which.InstanceHandle.IsActive.Should().BeTrue();
+
+		static void Start(Player player, Assets assets)
+		{
+			Find(player, assets.Charge)!.TryActivate(new Parcel(2.3f), out _).Should().BeTrue();
+		}
+	}
+
 	// The server's magnitudes against 1, 2 and 3 here, started in one tick: the first or the second refused, in another
 	// order, slightly off, and one never started here.
 	[Theory]
@@ -9079,6 +9102,12 @@ public class PredictionTests
 					static reader => new BlowData((int)reader.ReadVarInt(), reader.ReadString())));
 			Registry.Register(
 				AssetKind.ActivationData,
+				"parcel",
+				ActivationDataCodec.For(
+					static (writer, parcel) => writer.WriteQuantized(parcel.Weight, 0.5f),
+					static reader => new Parcel(reader.ReadQuantized(0.5f))));
+			Registry.Register(
+				AssetKind.ActivationData,
 				"unwritable",
 				ActivationDataCodec.For(
 					static (_, _) => throw new InvalidOperationException("This data can't be written."),
@@ -9599,6 +9628,11 @@ public class PredictionTests
 	}
 
 	private sealed record BlowData(int Force, string From);
+
+	private sealed class Parcel(float weight)
+	{
+		public float Weight { get; } = weight;
+	}
 
 	private sealed record UnsentData(int Value);
 

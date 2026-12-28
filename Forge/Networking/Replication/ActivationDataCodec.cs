@@ -43,7 +43,7 @@ public sealed class ActivationDataCodec
 			(writer, context) => write(
 				writer,
 				context is AbilityBehaviorContext<TData> typed ? typed.Data : (TData)context.UntypedData!),
-			(reader, isTyped) => new ServerActivation<TData>(read(reader), isTyped));
+			(reader, isTyped) => new ServerActivation<TData>(read(reader), isTyped, write));
 	}
 
 	internal void Write(BitWriter writer, AbilityBehaviorContext context)
