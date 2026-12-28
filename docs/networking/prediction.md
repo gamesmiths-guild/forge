@@ -116,7 +116,6 @@ A coded behavior predicts as a graph does when it takes part in rollback, as a [
 - The owner tells grants of one ability from different sources apart by the source's `NetworkId`, by the spawn it predicts that is the source, or by the tick or setup that granted them and their order in it. Without an id or such a spawn, it has to guess when one tick or setup grants several on the server and only some of them on the owner's machine, or when your code grants them on both outside the entity's ticks. Give such sources the same `NetworkId` on both.
 - An effect whose magnitude reads an entity the owner doesn't have goes on with what it last read there, and reads zero if it never did, as it does for an attribute the owner doesn't have. The rest of the magnitude is worked out as always. Where the result differs from the server's, a correction gives the owner the server's value: one for each change to what it reads. Keep the source in range, or have the magnitude take a snapshot, whose value the server sends.
 - An effect applied to a new entity before its first tick by something other than its setup reaches the owner only if the owner hears of it, through the first correction.
-- A run the server ended from a branch only it took, as an event listener's, ends on the owner only when its own run does.
 - A body that was put right goes on from the server's body as sent, rounded to the session's body precision.
 
 ## The wire

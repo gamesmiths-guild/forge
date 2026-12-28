@@ -282,8 +282,9 @@ internal sealed class Prediction(
 	}
 
 	// Finds this machine's run for each of the server's among the ones a tick left here, and leaves the list with those
-	// the server never had. One the entity's own ticks started is the one of the same ability that started after the
-	// same tick, or before the entity joined on both.
+	// the server never had. One the entity's own ticks started is the one of the same ability at the same target that
+	// started after the same tick, or before the entity joined on both. Where either machine has no id for its target,
+	// it can be the other's.
 	public void MatchRuns(List<AbilityInstance> here)
 	{
 		_unmatched.Clear();
@@ -296,21 +297,8 @@ internal sealed class Prediction(
 			}
 		}
 
-		foreach (uint id in _unmatched)
-		{
-			ServerRun run = Runs[id];
-
-			for (int i = 0; i < here.Count && !run.IsFromOutside; i++)
-			{
-				if (here[i].ServerAbilityNumber == run.AbilityNumber
-					&& Math.Max(here[i].AfterTick, JoinTick) == Math.Max(run.AfterTick, JoinTick))
-				{
-					TakenRuns[id] = here[i];
-					here.RemoveAt(i);
-					break;
-				}
-			}
-		}
+		MatchOwnRuns(here, knowsTargets: true);
+		MatchOwnRuns(here, knowsTargets: false);
 	}
 
 	// Remembers the runs a check left without one of the server's. Returns whether any run here has to end.
@@ -498,6 +486,28 @@ internal sealed class Prediction(
 			&& JoinTick <= tick
 			&& (LeaveTick is null || tick < LeaveTick)
 			&& History.Holds(tick);
+	}
+
+	private void MatchOwnRuns(List<AbilityInstance> here, bool knowsTargets)
+	{
+		foreach (uint id in _unmatched)
+		{
+			ServerRun run = Runs[id];
+
+			for (int i = 0; i < here.Count && !run.IsFromOutside; i++)
+			{
+				if (here[i].ServerAbilityNumber == run.AbilityNumber
+					&& Math.Max(here[i].AfterTick, JoinTick) == Math.Max(run.AfterTick, JoinTick)
+					&& (here[i].TargetId == run.TargetId
+						|| (!knowsTargets && (here[i].TargetId == 0 || run.TargetId == 0))))
+				{
+					TakenRuns[id] = here[i];
+					here.RemoveAt(i);
+					_unmatched.Remove(id);
+					break;
+				}
+			}
+		}
 	}
 
 	private bool HasToEnd(uint id, long tick)

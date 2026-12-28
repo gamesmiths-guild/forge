@@ -42,6 +42,9 @@ internal sealed class AbilityInstance
 
 	internal IForgeEntity? Target { get; }
 
+	// The target's id as the instance began: none for a target that isn't networked, or not yet.
+	internal uint TargetId { get; }
+
 	internal AbilityInstanceHandle Handle { get; }
 
 	// Whether the activation came from outside the owner's own tick: from another entity, the host between ticks or
@@ -73,6 +76,7 @@ internal sealed class AbilityInstance
 	{
 		_ability = ability;
 		Target = target;
+		TargetId = target?.NetworkId.Value ?? 0;
 		Handle = new AbilityInstanceHandle(this);
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
 		AfterTick = ability.Owner.EffectsManager.ChangeTick;

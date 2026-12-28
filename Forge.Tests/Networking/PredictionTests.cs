@@ -326,6 +326,109 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
+	[InlineData("A", "B")]
+	[InlineData("A B", "B")]
+	[InlineData("B A", "A B")]
+	[InlineData("A", "A B")]
+	public void A_run_here_is_the_server_s_only_with_the_target_it_has_there(string here, string there)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player[] targets = [rig.AddDummy(), rig.AddDummy()];
+		rig.Idle(20);
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => Start(x, rig.Assets, here, y => rig.Mirror.Entities.Single(z => z.NetworkId == y)),
+			x => Start(x, rig.ServerAssets, there, y => targets.Single(z => z.NetworkId == y)));
+
+		Targets(rig.ServerAssets).Should().BeEquivalentTo(Named(there));
+		Targets(rig.Assets).Should().BeEquivalentTo(Named(there));
+		rig.Mirror.Corrections.Should().BeLessThanOrEqualTo(corrections + 1);
+
+		void Start(Player owner, Assets assets, string names, Func<NetworkEntityId, IForgeEntity> find)
+		{
+			foreach (NetworkEntityId id in Named(names))
+			{
+				Find(owner, assets.Charge)!.TryActivate(out _, find(id)).Should().BeTrue();
+			}
+		}
+
+		NetworkEntityId[] Named(string names)
+		{
+			return [.. names.Split(' ').Select(x => targets[x == "A" ? 0 : 1].NetworkId)];
+		}
+
+		static NetworkEntityId[] Targets(Assets assets)
+		{
+			return
+			[
+				.. assets.Charges
+					.Where(x => x.InstanceHandle.IsActive)
+					.Select(x => x.Target!.NetworkId)
+					.Distinct(),
+			];
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_at_a_target_the_server_has_no_id_for_is_the_one_here()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.AddDummy();
+		rig.Idle(20);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		var trap = new Player(rig.ServerAssets, rig.ServerCues);
+		GrantOnBoth(rig, player, x => x.Charge);
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => Find(x, rig.Assets.Charge)!.TryActivate(out _, mirrored),
+			x => Find(x, rig.ServerAssets.Charge)!.TryActivate(out _, trap));
+
+		AbilityBehaviorContext run = rig.Assets.Charges.Should().ContainSingle().Subject;
+		run.InstanceHandle.IsActive.Should().BeTrue();
+		run.Target.Should().Be(mirrored);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_ends_before_its_owner_hears_it_started_ends_here_too()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Hold,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Hold)!;
+		long corrections = rig.Mirror.Corrections;
+
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+		rig.Idle(10);
+		ability.IsActive.Should().BeTrue();
+		ability.Cancel();
+		rig.Idle(10);
+		here.IsActive.Should().BeTrue();
+		rig.LosesServerPackets = false;
+		rig.Idle(30);
+
+		here.IsActive.Should().BeFalse();
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
 	[InlineData(true, 5)]
 	[InlineData(false, 5)]
 	[InlineData(true, 200)]
@@ -6063,6 +6166,15 @@ public class PredictionTests
 		// Held until something ends it: a coded behavior's.
 		public AbilityData Hold { get; }
 
+		// The runs of the charge, ended ones too.
+		public List<AbilityBehaviorContext> Charges { get; } = [];
+
+		// Sparks its level at every event.blow.
+		public AbilityData Sally { get; }
+
+		// Several at once, each held until something ends it.
+		public AbilityData Charge { get; }
+
 		// Held the same way by its graph, for a minute.
 		public AbilityData Vow { get; }
 
@@ -6345,6 +6457,15 @@ public class PredictionTests
 				behaviorFactory: () => new HoldBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("right"));
 			KeepsakeLoan = LoanOf("Keepsake loan", ripple, Hold);
+			Graph watch = Watch();
+			Sally = new AbilityData(
+				"Sally",
+				behaviorFactory: () => new GraphAbilityBehavior(watch),
+				inputBinding: AbilityInputBinding.ForAction("right"));
+			Charge = new AbilityData(
+				"Charge",
+				instancingPolicy: AbilityInstancingPolicy.PerExecution,
+				behaviorFactory: () => new HoldBehavior(this));
 
 			Echo = new AbilityData(
 				"Echo",
@@ -6598,6 +6719,8 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://shoot", Shoot);
 			Registry.Register(AssetKind.Ability, "uid://server-volley", ServerVolley);
 			Registry.Register(AssetKind.Ability, "uid://volley", Volley);
+			Registry.Register(AssetKind.Ability, "uid://charge", Charge);
+			Registry.Register(AssetKind.Ability, "uid://sally", Sally);
 			Registry.Register(AssetKind.Projectile, "uid://ball", Ball);
 			Registry.Seal();
 		}
@@ -6802,6 +6925,28 @@ public class PredictionTests
 			graph.AddConnection(new Connection(
 				forGood.OutputPorts[ActionNode.OutputPort],
 				start.InputPorts[ConditionNode.InputPort]));
+			return graph;
+		}
+
+		private Graph Watch()
+		{
+			var graph = new Graph();
+			var listener = new EventListenerNode();
+			var spark = new CountedSparkNode(Log);
+			graph.AddNode(listener);
+			graph.AddNode(spark);
+			graph.VariableDefinitions.DefineObjectVariable("blow", Tag("event.blow"));
+			graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+			graph.VariableDefinitions.DefineProperty("level", new AbilityLevelResolver());
+			listener.BindInput(EventListenerNode.EventTagInput, "blow");
+			listener.BindInput(EventListenerNode.ListenOnInput, "owner");
+			spark.BindInput(CountedSparkNode.CountInput, "level");
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				listener.InputPorts[StateNode<EventListenerNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				listener.OutputPorts[EventListenerNode.OnEventPort],
+				spark.InputPorts[ActionNode.InputPort]));
 			return graph;
 		}
 
@@ -7051,6 +7196,7 @@ public class PredictionTests
 		{
 			base.OnStarted(context);
 			assets.Held = context;
+			assets.Charges.Add(context);
 		}
 
 		public override void OnEnded(AbilityBehaviorContext context)
@@ -7252,6 +7398,11 @@ public class PredictionTests
 
 		protected override void Execute(GraphContext graphContext)
 		{
+			if (graphContext.IsCorrecting)
+			{
+				return;
+			}
+
 			graphContext.TryResolve(InputProperties[CountInput].BoundName, out int count);
 			log.Add($"spark {count}");
 		}
