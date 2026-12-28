@@ -821,6 +821,7 @@ public sealed class ReplicationServer
 
 		return graph.CreatedStamp > view.Acked
 			|| graph.StatesStamp > view.Acked
+			|| graph.LevelChanged(view.Acked)
 			|| graph.ValuesChanged(view.Acked)
 			|| events;
 	}
@@ -1715,12 +1716,20 @@ public sealed class ReplicationServer
 			}
 		}
 
-		// A run that ended still sends its values with the actions it brings: they read them. An owner's copy of a run
-		// it predicts gets them all with each action, since it hears nothing of the run between them.
+		// A run that ended still sends its level and values with the actions it brings: they read them. An owner's copy
+		// of a run it predicts gets them all with each action, since it hears nothing of the run between them.
 		long valuesAcked = outside ? -1 : acked;
 		bool values = brings
 			&& (!outside || created || events > 0)
 			&& graph.ValuesChanged(valuesAcked);
+		bool level = !created && brings && (outside ? events > 0 : graph.LevelChanged(acked));
+		_entry.WriteBool(level);
+
+		if (level)
+		{
+			_entry.WriteVarInt(graph.Level);
+		}
+
 		_entry.WriteBool(values);
 
 		if (values)

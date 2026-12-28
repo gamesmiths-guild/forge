@@ -1911,6 +1911,8 @@ public sealed class ReplicationClient
 				ReadGraphStates(reader);
 			}
 
+			int? level = reader.ReadBool() ? ReplicationCodec.ReadInt(reader) : null;
+
 			if (reader.ReadBool())
 			{
 				ReadGraphValues(reader);
@@ -1925,7 +1927,7 @@ public sealed class ReplicationClient
 
 			if (mirror is not null)
 			{
-				ApplyGraph(mirror, (uint)instance, creation, states, removed, tick);
+				ApplyGraph(mirror, (uint)instance, creation, level, states, removed, tick);
 			}
 		}
 	}
@@ -2002,12 +2004,13 @@ public sealed class ReplicationClient
 		}
 	}
 
-	// Values first, so a state starting here reads what it read there, then states and actions as the server's run had
-	// them.
+	// The level and values first, so a state starting here reads what it read there, then states and actions as the
+	// server's run had them.
 	private void ApplyGraph(
 		Mirror mirror,
 		uint instance,
 		GraphCreation? creation,
+		int? level,
 		bool states,
 		bool removed,
 		long tick)
@@ -2026,6 +2029,7 @@ public sealed class ReplicationClient
 		}
 		else if (graph is not null)
 		{
+			graph.Context.Level = level ?? creation?.Level ?? graph.Context.Level;
 			ApplyValues(graph.Behavior.Processor.GraphContext.GraphVariables, graph.Table);
 		}
 
@@ -3849,6 +3853,8 @@ public sealed class ReplicationClient
 	{
 		public GraphAbilityBehavior Behavior { get; } = behavior;
 
+		public AbilityBehaviorContext Context { get; } = context;
+
 		public GraphNetworkTable Table { get; } = behavior.Processor.Graph.NetworkTable;
 
 		public Dictionary<int, ulong> Applied { get; } = [];
@@ -3858,7 +3864,7 @@ public sealed class ReplicationClient
 		// What it still shows ends in the mirror's next presentation pass.
 		public void End(IForgeEntity entity)
 		{
-			Behavior.OnEnded(context);
+			Behavior.OnEnded(Context);
 			entity.Abilities.RemoveRemoteBehavior(Behavior);
 		}
 	}

@@ -28,7 +28,8 @@ A node acts on what another made when one of its inputs is bound to a graph vari
 
 For each graph an entity's abilities run that clients run something of, the server sends, as each changes:
 
-- **What the run is**, once: the ability's index in the [asset registry](README.md#identity), and the activation's target, source, level and magnitude. A client's nodes read them from the `AbilityBehaviorContext` as they do on the server, with the mirror as the owner.
+- **What the run is**, once: the ability's index in the [asset registry](README.md#identity), and the activation's target, source and magnitude. A client's nodes read them from the `AbilityBehaviorContext` as they do on the server, with the mirror as the owner.
+- **The ability's level**, as it changes: the nodes read the one it has now.
 - **Which presentation states run**, as the set the server has now, each with how long it has run.
 - **The graph's value variables**, single values and arrays, as they change. Object variables, such as an entity or a node, stay on each machine: a client's nodes read its own.
 - **The presentation actions it ran**, as events numbered with the entity's executed cues, sent until the client acknowledges them or they're `EventExpirySeconds` (0.2 s) old.
@@ -85,6 +86,7 @@ A host runs a mirror's copies with its abilities, as any entity's: `EntityAbilit
 A graph run is a record in the entity's entry, after its effects: its instance number, then whichever of these the client hasn't acknowledged.
 
 - **What it is**, once: the ability's index, the target's and source's ids, the level and the magnitude.
+- **The level**, when it changes later.
 - **Its running states**, when they change: each one's number in the graph, the server's activation number, and how many ticks before this packet's it started.
 - **Its variables** that changed, by number, as their raw bits.
 - **Its actions**: each one's event number, its number in the graph, and the activation it followed.

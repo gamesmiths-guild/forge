@@ -31,7 +31,10 @@ internal sealed class ReplicatedGraph
 
 	public uint SourceId { get; }
 
-	public int Level { get; }
+	// The ability's, which can change while the run goes on.
+	public int Level { get; private set; }
+
+	public long LevelStamp { get; private set; } = Never;
 
 	public float Magnitude { get; }
 
@@ -84,7 +87,7 @@ internal sealed class ReplicatedGraph
 		AbilityInstance? run = context.InstanceHandle.AbilityInstance;
 		TakenInByOwner = run is { RunsOnOwner: true, IsFromOutside: true };
 		PredictedByOwner = run is { RunsOnOwner: true, IsFromOutside: false };
-		Level = run?.Level ?? context.Level;
+		Level = context.Level;
 
 		GraphVariableDefinitions definitions = processor.Graph.VariableDefinitions;
 		Values = [.. definitions.VariableDefinitions.Select(x => x.InitialValue)];
@@ -119,7 +122,7 @@ internal sealed class ReplicatedGraph
 		CaptureVariables(tick);
 	}
 
-	// Stamps the variables that changed since the last look, as an action executes.
+	// Stamps the level and the variables that changed since the last look, as an action executes.
 	public void CaptureValues(long tick)
 	{
 		if (IsListed)
@@ -144,6 +147,12 @@ internal sealed class ReplicatedGraph
 	{
 		Removed = true;
 		RemovedStamp = tick;
+	}
+
+	// Whether a client that has the run lacks the level.
+	public bool LevelChanged(long acked)
+	{
+		return LevelStamp > acked;
 	}
 
 	public bool ValuesChanged(long acked)
@@ -219,6 +228,12 @@ internal sealed class ReplicatedGraph
 
 	private void CaptureVariables(long tick)
 	{
+		if (Level != Context.Level)
+		{
+			Level = Context.Level;
+			LevelStamp = tick;
+		}
+
 		Variables variables = Processor.GraphContext.GraphVariables;
 
 		for (int i = 0; i < Values.Length; i++)

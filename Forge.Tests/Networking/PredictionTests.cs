@@ -3077,6 +3077,35 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_action_outside_its_owner_s_tick_reads_the_level_the_ability_has_then()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Sally);
+		rig.Press("right");
+		rig.Idle(30);
+		Blow();
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Sally, 3, LevelComparison.Higher, null);
+		rig.Idle(30);
+		Blow();
+
+		rig.ServerAssets.Log.Should().Equal("spark 1", "spark 3");
+		rig.Assets.Log.Should().Equal("spark 1", "spark 3");
+
+		void Blow()
+		{
+			rig.ServerPlayer.Events.Raise(new EventData
+			{
+				EventTags = new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag("event.blow")]),
+				Target = rig.ServerPlayer,
+			});
+			rig.Idle(30);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_action_the_setup_of_the_owner_s_entity_executes_shows_on_the_owner_once()
 	{
 		var rig = new Rig(NetworkConditions.Good) { SparksAtSetup = true };
