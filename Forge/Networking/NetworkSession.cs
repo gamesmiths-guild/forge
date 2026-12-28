@@ -361,13 +361,13 @@ public sealed class NetworkSession
 	public void SendInput(in InputCommand command)
 	{
 		Input.Add(command);
-		Mirror?.NoteInput(in command);
 
 		if (State != SessionState.Ready)
 		{
 			return;
 		}
 
+		Mirror?.NoteSent(in command);
 		_writer.Clear();
 		Input.Write(_writer);
 		Transport.Send(PeerId.Server, Protocol.InputChannel, reliable: false, _writer.WrittenBytes);

@@ -69,19 +69,17 @@ public readonly record struct InputCommand(long Tick, InputFrame Frame, ushort[]
 
 		foreach (ushort index in Events)
 		{
-			if (index >= tagsManager.NetIndexCount)
+			if (TryGetEvent(tagsManager, index, out Tag tag) && tag.MatchesAny(inputEvents))
 			{
-				continue;
+				input.SubmitEvent(tag);
 			}
-
-			var tag = Tag.RequestTag(tagsManager, tagsManager.GetTagKeyFromNetIndex(index));
-
-			if (!tag.MatchesAny(inputEvents))
-			{
-				continue;
-			}
-
-			input.SubmitEvent(tag);
 		}
+	}
+
+	internal static bool TryGetEvent(TagsManager tagsManager, ushort index, out Tag eventTag)
+	{
+		bool isKnown = index < tagsManager.NetIndexCount;
+		eventTag = isKnown ? Tag.RequestTag(tagsManager, tagsManager.GetTagKeyFromNetIndex(index)) : Tag.Empty;
+		return isKnown;
 	}
 }

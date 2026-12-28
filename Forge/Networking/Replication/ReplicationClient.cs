@@ -300,7 +300,7 @@ public sealed class ReplicationClient
 	internal ReplicationClient(NetworkSession session)
 	{
 		_session = session;
-		_input = new ClientInput(MaxHistoryTicks);
+		_input = new ClientInput(MaxHistoryTicks, session.TagsManager);
 		_resolve = id => _mirrors.GetValueOrDefault(id)?.Entity;
 		_presenter = new MirrorPresenter(this);
 		InterpolationDelay = new InterpolationDelay(session.Clock);
@@ -739,10 +739,10 @@ public sealed class ReplicationClient
 		failure?.Throw();
 	}
 
-	// Keeps the frame sent for a tick, for the entities that join behind it.
-	internal void NoteInput(in InputCommand command)
+	// Keeps what was sent for a tick, for the entities that join behind it.
+	internal void NoteSent(in InputCommand command)
 	{
-		_input.Note(command.Tick, command.Frame);
+		_input.NoteSent(in command);
 	}
 
 	internal bool TryWriteAck(BitWriter writer)

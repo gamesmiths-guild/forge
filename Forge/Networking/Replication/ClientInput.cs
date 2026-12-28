@@ -1,22 +1,42 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Networking.Replication;
 
 // The frames the server runs this client's ticks with: the one sent for each, or the one the server held where that
 // never arrived. Every entity the client owns runs with them there, so one that joins here behind the newest tick takes
 // the frames of the ticks since from here, having run none of them.
-internal sealed class ClientInput(int capacity)
+internal sealed class ClientInput(int capacity, TagsManager tagsManager)
 {
 	private readonly Entry[] _entries = new Entry[capacity];
 
 	// The ticks the server ran without this client's input, heard of since the last check, oldest first.
 	public List<MissedInput> Missed { get; } = [];
 
-	public void Note(long tick, in InputFrame frame)
+	// Notes the command as the server reads it, with its own events in place of the frame's. The first sent for a tick
+	// stands, as it does there, and so does what the server said it ran the tick with.
+	public void NoteSent(in InputCommand command)
 	{
-		_entries[Slot(tick)] = new Entry(tick, frame);
+		Entry entry = _entries[Slot(command.Tick)];
+
+		if (entry.Tick == command.Tick && entry.Frame is not null)
+		{
+			return;
+		}
+
+		InputFrame frame = command.Frame.WithoutEvents();
+
+		foreach (ushort index in command.Events)
+		{
+			if (InputCommand.TryGetEvent(tagsManager, index, out Tag eventTag))
+			{
+				frame = frame.WithEvent(eventTag);
+			}
+		}
+
+		_entries[Slot(command.Tick)] = new Entry(command.Tick, frame);
 	}
 
 	public void NoteMissed(in MissedInput missed)
@@ -28,7 +48,7 @@ internal sealed class ClientInput(int capacity)
 			// One this old can have given its place to a newer tick.
 			if (_entries[Slot(tick)].Tick <= tick)
 			{
-				Note(tick, missed.Held);
+				_entries[Slot(tick)] = new Entry(tick, missed.Held);
 			}
 		}
 	}

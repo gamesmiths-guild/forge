@@ -511,6 +511,76 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void Input_given_before_the_client_joined_is_run_nowhere()
+	{
+		Joins(givesInput: true).Should().Be(Joins(givesInput: false));
+
+		static long Joins(bool givesInput)
+		{
+			var rig = new Rig(NetworkConditions.Good);
+
+			for (long tick = 100; givesInput && tick < 160; tick++)
+			{
+				rig.SendsHeld("right", tick);
+			}
+
+			rig.JoinWithPlayer();
+			return rig.Mirror.Corrections;
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Input_sent_again_for_a_tick_the_server_ran_without_it_is_not_held_on()
+	{
+		Skips(sendsAgain: true).Should().Be(Skips(sendsAgain: false));
+
+		static float Skips(bool sendsAgain)
+		{
+			var rig = new Rig(NetworkConditions.Good);
+			Player player = rig.JoinWithPlayer();
+			rig.LosesClientPackets = true;
+			rig.Hold("right", 1);
+			long tick = rig.Client.Input.NewestTick!.Value;
+
+			for (int i = 0; i < 60 && rig.Mirror.LastServerTick < tick; i++)
+			{
+				rig.Step(waits: true);
+			}
+
+			rig.Mirror.LastServerTick.Should().Be(tick);
+
+			if (sendsAgain)
+			{
+				rig.SendsHeld("right", tick);
+			}
+
+			rig.Mirror.Predict(tick + 10, TickLength);
+			return player.Position.X;
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_entity_that_joins_raises_the_events_its_owner_sent(bool sent)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.KeepsEvents = !sent;
+		int raised = 0;
+		rig.Mirror.Spawned += x => x.Events.Subscribe(rig.Assets.Tag("event.hit"), _ => raised++);
+
+		rig.RegisterPet();
+		rig.RaiseInputEvent("event.hit");
+		rig.Idle(30);
+
+		raised.Should().Be(sent ? 1 : 0);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void Lost_input_that_changes_nothing_needs_no_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -9640,6 +9710,9 @@ public class PredictionTests
 			}
 		}
 
+		// Whether the client leaves the events its player raises out of what it sends.
+		public bool KeepsEvents { get; set; }
+
 		// Whether what the client sends is lost, on top of the link's conditions.
 		public bool LosesClientPackets
 		{
@@ -9752,6 +9825,11 @@ public class PredictionTests
 			{
 				_frame = default;
 			}
+		}
+
+		public void SendsHeld(string action, long tick)
+		{
+			Client.SendInput(new InputCommand(tick, new InputFrame { Held = 1UL << _actions.IndexOf(action) }));
 		}
 
 		// One step in which the client raises an input event, which the server lets clients raise.
@@ -9867,10 +9945,11 @@ public class PredictionTests
 					Mirror.Predict(tick, TickLength);
 					player.Remember(tick);
 					InputFrame current = player.Input!.Current;
+					IEnumerable<Tag> events = KeepsEvents ? [] : current.Events;
 					Client.SendInput(new InputCommand(
 						tick,
 						current,
-						[.. current.Events.Select(x => InputCommand.EventIndex(Assets.Tags, x))]));
+						[.. events.Select(x => InputCommand.EventIndex(Assets.Tags, x))]));
 				}
 
 				Client.Clock.Advance();
