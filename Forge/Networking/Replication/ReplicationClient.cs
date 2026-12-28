@@ -2496,6 +2496,16 @@ public sealed class ReplicationClient
 				if (arrival.Kind == ArrivalKind.Abilities)
 				{
 					SettleAbilities(prediction, arrival.After, ref failure);
+
+					// A run that started in the tick that granted its ability came first, and found none.
+					foreach (Arrival run in takeIn.Where(x => x.Kind == ArrivalKind.Run
+						&& x.Member == arrival.Member
+						&& x.After < arrival.After
+						&& !prediction.TakenRuns.ContainsKey(x.Key)))
+					{
+						StartRun(prediction, run.Key, ref failure);
+					}
+
 					continue;
 				}
 
@@ -2512,13 +2522,7 @@ public sealed class ReplicationClient
 
 				if (arrival.Kind == ArrivalKind.Run)
 				{
-					prediction.TakenRuns.Remove(arrival.Key);
-
-					if (TakeIn(prediction, prediction.Runs[arrival.Key], ref failure) is AbilityInstance run)
-					{
-						prediction.TakenRuns[arrival.Key] = run;
-					}
-
+					StartRun(prediction, arrival.Key, ref failure);
 					continue;
 				}
 
@@ -2760,11 +2764,10 @@ public sealed class ReplicationClient
 	}
 
 	// A run the server started from outside the entity's ticks, started here as the server did.
-	private AbilityInstance? TakeIn(
-		Prediction prediction,
-		Prediction.ServerRun server,
-		ref ExceptionDispatchInfo? failure)
+	private void StartRun(Prediction prediction, uint id, ref ExceptionDispatchInfo? failure)
 	{
+		Prediction.ServerRun server = prediction.Runs[id];
+		prediction.TakenRuns.Remove(id);
 		AbilityInstance? run = null;
 		ExceptionDispatchInfo? raising = null;
 		Attempt(
@@ -2775,7 +2778,11 @@ public sealed class ReplicationClient
 				ref raising),
 			ref failure);
 		failure ??= raising;
-		return run;
+
+		if (run is not null)
+		{
+			prediction.TakenRuns[id] = run;
+		}
 	}
 
 	// Makes the entity's abilities the ones the server says a tick left, for a tick it has told of: one it doesn't have

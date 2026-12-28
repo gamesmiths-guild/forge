@@ -626,6 +626,39 @@ public class PredictionTests
 		}
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_an_unpredicted_ability_starts_as_it_grants_its_ability_starts_here_too(bool endsAtOnce)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityData child = endsAtOnce ? rig.ServerAssets.Trinket : rig.ServerAssets.Poise;
+		var parent = new AbilityData(
+			"Order",
+			behaviorFactory: () => new EchoBehavior(rig.ServerAssets),
+			inputBinding: AbilityInputBinding.ForAction("right"),
+			serverOnly: true);
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(parent, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.ServerAssets.OnEcho = x =>
+		{
+			x.EffectsManager.ApplyEffect(new Effect(
+				GiftOf(child, 1, EffectVisibility.ServerOnly, DurationType.Infinite), new EffectOwnership(x, x)));
+			Run(rig, child, x);
+		};
+		rig.Idle(10);
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += started.Add;
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+		rig.Idle(24);
+
+		started.Should().ContainSingle();
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "one brings both the ability and its run");
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_permanent_grant_the_server_never_made_does_not_keep_an_ability()
