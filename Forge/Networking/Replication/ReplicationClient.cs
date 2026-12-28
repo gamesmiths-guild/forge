@@ -2500,16 +2500,6 @@ public sealed class ReplicationClient
 				if (arrival.Kind == ArrivalKind.Abilities)
 				{
 					SettleAbilities(prediction, arrival.After, ref failure);
-
-					// A run that started in the tick that granted its ability came first, and found none.
-					foreach (Arrival run in takeIn.Where(x => x.Kind == ArrivalKind.Run
-						&& x.Member == arrival.Member
-						&& x.After < arrival.After
-						&& !prediction.TakenRuns.ContainsKey(x.Key)))
-					{
-						StartRun(prediction, run.Key, ref failure);
-					}
-
 					continue;
 				}
 
@@ -2775,7 +2765,7 @@ public sealed class ReplicationClient
 		AbilityInstance? run = null;
 		ExceptionDispatchInfo? raising = null;
 		Attempt(
-			() => run = prediction.AbilityOf(server.AbilityNumber)?.ActivateForServer(
+			() => run = AbilityFor(prediction, server.AbilityNumber)?.ActivateForServer(
 				_resolve(new NetworkEntityId(server.TargetId)),
 				server.Level,
 				server.Magnitude,
@@ -2787,6 +2777,41 @@ public sealed class ReplicationClient
 		{
 			prediction.TakenRuns[id] = run;
 		}
+	}
+
+	// The ability a run the server started is of. One granted in the tick that started the run is granted now, before
+	// that tick runs here, so the run goes through it as on the server.
+	private Ability? AbilityFor(Prediction prediction, uint serverNumber)
+	{
+		if (prediction.AbilityOf(serverNumber) is Ability ability)
+		{
+			return ability;
+		}
+
+		if (prediction.GrantOf(serverNumber) is not ServerChanges<AbilityState[]>.Change grant)
+		{
+			return null;
+		}
+
+		AbilityState state = Array.Find(grant.Value, x => x.Number == serverNumber);
+
+		if (MatchHere(prediction.Entity.Abilities, [state])[0] is null)
+		{
+			Grant(prediction.Entity.Abilities, state, grant.After);
+		}
+
+		return prediction.AbilityOf(serverNumber);
+	}
+
+	private void Grant(EntityAbilities abilities, AbilityState state, long? grantTick = null)
+	{
+		abilities.GrantForServer(
+			_session.Registry.Get<AbilityData>(AssetKind.Ability, state.Asset),
+			state.Number,
+			state.Level,
+			state.IsInhibited,
+			Ownership(0, state.SourceId) with { HasUnnamedSource = state.HasUnnamedSource },
+			grantTick);
 	}
 
 	// Makes the entity's abilities the ones the server says a tick left, for a tick it has told of: one it doesn't have
@@ -2806,10 +2831,10 @@ public sealed class ReplicationClient
 		// that never leaves them so gets as many rounds as putting one more ability right in each takes.
 		do
 		{
-			SettleOnce(abilities, server, ref failure);
+			SettleOnce(prediction, server, ref failure);
 			rounds++;
 		}
-		while (rounds <= server.Length && !StandAsOnServer(abilities, server));
+		while (rounds <= server.Length && !StandAsOnServer(prediction, server));
 
 		Ability?[] matches = MatchHere(abilities, server);
 		ExceptionDispatchInfo? ordering =
@@ -2817,13 +2842,17 @@ public sealed class ReplicationClient
 		failure ??= ordering;
 	}
 
-	private void SettleOnce(EntityAbilities abilities, AbilityState[] server, ref ExceptionDispatchInfo? failure)
+	private void SettleOnce(Prediction prediction, AbilityState[] server, ref ExceptionDispatchInfo? failure)
 	{
+		EntityAbilities abilities = prediction.Entity.Abilities;
 		Ability?[] matches = MatchHere(abilities, server);
 
 		foreach (AbilityHandle handle in abilities.GrantOrder.ToArray())
 		{
-			if (handle.Ability is Ability ability && PredictionScope.Lists(ability) && !matches.Contains(ability))
+			if (handle.Ability is Ability ability
+				&& PredictionScope.Lists(ability)
+				&& !matches.Contains(ability)
+				&& !prediction.RunsAlready(ability))
 			{
 				Attempt(() => abilities.ClearAbility(handle), ref failure);
 			}
@@ -2845,14 +2874,7 @@ public sealed class ReplicationClient
 
 			if (matches[i] is null)
 			{
-				Attempt(
-					() => abilities.GrantForServer(
-						_session.Registry.Get<AbilityData>(AssetKind.Ability, state.Asset),
-						state.Number,
-						state.Level,
-						state.IsInhibited,
-						Ownership(0, state.SourceId) with { HasUnnamedSource = state.HasUnnamedSource }),
-					ref failure);
+				Attempt(() => Grant(abilities, state), ref failure);
 			}
 		}
 
@@ -2877,11 +2899,14 @@ public sealed class ReplicationClient
 		}
 	}
 
-	private bool StandAsOnServer(EntityAbilities abilities, AbilityState[] server)
+	private bool StandAsOnServer(Prediction prediction, AbilityState[] server)
 	{
+		EntityAbilities abilities = prediction.Entity.Abilities;
 		Ability?[] matches = MatchHere(abilities, server);
 
-		return abilities.GrantOrder.All(x => !PredictionScope.Lists(x.Ability!) || matches.Contains(x.Ability))
+		return abilities.GrantOrder.All(x => !PredictionScope.Lists(x.Ability!)
+				|| matches.Contains(x.Ability)
+				|| prediction.RunsAlready(x.Ability!))
 			&& server.Zip(matches).All(x => x.Second is Ability ability
 				&& ability.Level == x.First.Level
 				&& ability.IsInhibited == x.First.IsInhibited

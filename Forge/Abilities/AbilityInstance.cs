@@ -47,8 +47,9 @@ internal sealed class AbilityInstance
 	// what the owner doesn't predict. The client predicting the owner takes such a run in from the server.
 	internal bool IsFromOutside { get; }
 
-	// The tick the owner had last advanced through when the activation came, which it came after.
-	internal long AfterTick { get; }
+	// The tick before the first that updates the run: the last one done as it started, or the one it started in once
+	// that tick's update of its ability was over.
+	internal long AfterTick { get; private set; }
 
 	// The ability's level when the instance began.
 	internal int Level { get; }
@@ -64,8 +65,13 @@ internal sealed class AbilityInstance
 		Target = target;
 		Handle = new AbilityInstanceHandle(this);
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
-		AfterTick = ability.Owner.EffectsManager.LastTick;
+		AfterTick = ability.Owner.EffectsManager.ChangeTick;
 		Level = ability.Level;
+	}
+
+	internal void BeginUpdate()
+	{
+		AfterTick = Math.Min(AfterTick, _ability.Owner.EffectsManager.LastTick);
 	}
 
 	// Ends the start. A cancel that came during it ends the run now, as its tags were still being given, and so does a

@@ -628,13 +628,19 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void A_run_an_unpredicted_ability_starts_as_it_grants_its_ability_starts_here_too(bool endsAtOnce)
+	[InlineData("Poise")]
+	[InlineData("Trinket")]
+	[InlineData("Lunge")]
+	public void A_run_an_unpredicted_ability_starts_as_it_grants_its_ability_starts_here_too(string name)
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		Player player = rig.JoinWithPlayer();
-		AbilityData child = endsAtOnce ? rig.ServerAssets.Trinket : rig.ServerAssets.Poise;
+		AbilityData child = name switch
+		{
+			"Poise" => rig.ServerAssets.Poise,
+			"Trinket" => rig.ServerAssets.Trinket,
+			_ => rig.ServerAssets.Lunge,
+		};
 		var parent = new AbilityData(
 			"Order",
 			behaviorFactory: () => new EchoBehavior(rig.ServerAssets),
@@ -650,12 +656,24 @@ public class PredictionTests
 		rig.Idle(10);
 		var started = new List<AbilityHandle>();
 		player.Abilities.OnAbilityActivated += started.Add;
+		var ended = new List<long>();
+		var endedThere = new List<long>();
+		player.Abilities.OnAbilityEnded += _ => ended.Add(rig.Client.Clock.Tick);
 		long corrections = rig.Mirror.Corrections;
 
 		rig.Press("right");
-		rig.Idle(24);
+		rig.ServerPlayer.Abilities.OnAbilityEnded += x =>
+		{
+			if (x.Ability != Find(rig.ServerPlayer, parent))
+			{
+				endedThere.Add(rig.Server.Clock.Tick);
+			}
+		};
+		rig.Idle(60);
 
 		started.Should().ContainSingle();
+		endedThere.Should().ContainSingle();
+		ended.Should().Equal(endedThere, "it runs as many ticks");
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "one brings both the ability and its run");
 	}
 
@@ -4568,6 +4586,9 @@ public class PredictionTests
 		// Waits half a second.
 		public AbilityData Trinket { get; }
 
+		// Bound to right: runs for half a second, each run on its own.
+		public AbilityData Lunge { get; }
+
 		// Bound to right, and does what each machine says.
 		public AbilityData Echo { get; }
 
@@ -4872,6 +4893,12 @@ public class PredictionTests
 						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))))),
 			];
 			Trinket = new AbilityData("Trinket", behaviorFactory: () => new GraphAbilityBehavior(wait));
+
+			Lunge = new AbilityData(
+				"Lunge",
+				instancingPolicy: AbilityInstancingPolicy.PerExecution,
+				behaviorFactory: () => new GraphAbilityBehavior(wait),
+				inputBinding: AbilityInputBinding.ForAction("right"));
 			Graph keepsake = PassOn();
 			var ripple = new AbilityData(
 				"Ripple",
@@ -5049,6 +5076,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://echo", Echo);
 			Registry.Register(AssetKind.Ability, "uid://mentor", Mentor);
 			Registry.Register(AssetKind.Ability, "uid://trinket", Trinket);
+			Registry.Register(AssetKind.Ability, "uid://lunge", Lunge);
 			Registry.Register(AssetKind.Ability, "uid://tiring", tiring);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
 			Registry.Register(AssetKind.Ability, "uid://chant", Chant);

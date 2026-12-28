@@ -264,6 +264,27 @@ internal sealed class Prediction(
 		return Entity.Abilities.GrantOrder.Find(x => x.Ability!.ServerNumber == serverNumber)?.Ability;
 	}
 
+	// The change that granted the ability on the server, of the ones the timeline can go back to.
+	public ServerChanges<AbilityState[]>.Change? GrantOf(uint serverNumber)
+	{
+		for (int i = 0; i < AbilityChanges.Count; i++)
+		{
+			if (Array.Exists(AbilityChanges[i].Value, x => x.Number == serverNumber))
+			{
+				return AbilityChanges[i];
+			}
+		}
+
+		return null;
+	}
+
+	// Whether a run the server still has is of the ability. One it didn't have yet as a tick was over, it granted in
+	// the next, which started the run.
+	public bool RunsAlready(Ability ability)
+	{
+		return Runs.Values.Any(x => x.AbilityNumber == ability.ServerNumber);
+	}
+
 	// Has the abilities stand with their runs and tags as the server's did once the tick was over, for a tick it has
 	// told of: one it leaves to finish its run goes after it here too, and each trigger has answered its tag or not. A
 	// tag that isn't here yet has nothing to answer. A handler that throws doesn't keep the rest from it.

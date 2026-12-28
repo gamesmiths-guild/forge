@@ -822,6 +822,7 @@ public class EntityAbilities(IForgeEntity owner)
 				// Re-checked because an ability activated earlier in this walk may have removed this one.
 				if (!_grantedAbilities.Contains(handle)
 					|| handle.Ability is not Ability ability
+					|| ability.GrantTick >= Owner.EffectsManager.Tick
 					|| ability.AbilityData.InputBinding is not AbilityInputBinding binding)
 				{
 					continue;
@@ -957,10 +958,11 @@ public class EntityAbilities(IForgeEntity owner)
 		uint serverNumber,
 		int level,
 		bool isInhibited,
-		EffectOwnership grantedBy)
+		EffectOwnership grantedBy,
+		long? grantTick = null)
 	{
 		var grantSource = new ServerGrantSource(isInhibited, standsIn: true);
-		Add(abilityData, level, grantSource, grantedBy, grantKey: null, serverNumber);
+		Add(abilityData, level, grantSource, grantedBy, grantKey: null, serverNumber, grantTick);
 	}
 
 	// Makes an ability stand as it does on the server, on the client predicting the entity. A listener that throws as
@@ -1340,12 +1342,14 @@ public class EntityAbilities(IForgeEntity owner)
 		IAbilityGrantSource grantSource,
 		EffectOwnership grantedBy,
 		GrantKey? grantKey,
-		uint serverNumber = 0)
+		uint serverNumber = 0,
+		long? grantTick = null)
 	{
 		var ability = new Ability(Owner, abilityData, level, grantedBy)
 		{
 			Number = ++_lastNumber,
 			ServerNumber = serverNumber,
+			GrantTick = grantTick,
 			GrantKey = grantKey,
 
 			// Set before announcing the grant, so the handle already reports its settled inhibition state and an

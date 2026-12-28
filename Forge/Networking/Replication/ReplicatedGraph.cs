@@ -14,6 +14,8 @@ internal sealed class ReplicatedGraph
 {
 	private const long Never = -1;
 
+	private readonly AbilityInstance? _run;
+
 	private readonly List<RunningState> _scratch = [];
 
 	public uint Instance { get; }
@@ -75,8 +77,8 @@ internal sealed class ReplicatedGraph
 	// The number of the ability it's a run of.
 	public uint AbilityNumber { get; }
 
-	// The tick the entity had last advanced through when the run started.
-	public long AfterTick { get; }
+	// The tick before the first that updated the run.
+	public long AfterTick => _run?.AfterTick ?? -1;
 
 	public ReplicatedGraph(uint instance, GraphProcessor processor, AbilityBehaviorContext context, int assetIndex)
 	{
@@ -88,12 +90,11 @@ internal sealed class ReplicatedGraph
 		TargetId = context.Target?.NetworkId.Value ?? 0;
 		SourceId = context.Source?.NetworkId.Value ?? 0;
 		Magnitude = context.Magnitude;
-		AbilityInstance? run = context.InstanceHandle.AbilityInstance;
-		TakenInByOwner = run is { RunsOnOwner: true, IsFromOutside: true };
-		PredictedByOwner = run is { RunsOnOwner: true, IsFromOutside: false };
-		Level = run?.Level ?? context.Level;
-		AbilityNumber = run?.AbilityNumber ?? 0;
-		AfterTick = run?.AfterTick ?? -1;
+		_run = context.InstanceHandle.AbilityInstance;
+		TakenInByOwner = _run is { RunsOnOwner: true, IsFromOutside: true };
+		PredictedByOwner = _run is { RunsOnOwner: true, IsFromOutside: false };
+		Level = _run?.Level ?? context.Level;
+		AbilityNumber = _run?.AbilityNumber ?? 0;
 
 		GraphVariableDefinitions definitions = processor.Graph.VariableDefinitions;
 		Values = [.. definitions.VariableDefinitions.Select(x => x.InitialValue)];

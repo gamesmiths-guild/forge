@@ -125,6 +125,10 @@ internal sealed class Ability
 	// The number the server has it by, on the client predicting the entity, or 0 before that's known.
 	internal uint ServerNumber { get; set; }
 
+	// The tick that granted it on the server, for one the client predicting the entity granted ahead of it for a run
+	// that tick started: on the server it wasn't there for the tick's input.
+	internal long? GrantTick { get; init; }
+
 	// None for one granted from outside the entity's ticks.
 	internal GrantKey? GrantKey { get; init; }
 
@@ -758,6 +762,7 @@ internal sealed class Ability
 				// another behavior - is skipped instead of being advanced after it finished.
 				if (_behaviors.TryGetValue(_behaviorBuffer[i], out BehaviorBinding binding))
 				{
+					_behaviorBuffer[i].BeginUpdate();
 					bool unpredicted = EnterUnpredicted();
 
 					try
