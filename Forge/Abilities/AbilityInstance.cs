@@ -63,7 +63,7 @@ internal sealed class AbilityInstance
 	internal long? EndedAfterTick { get; private set; }
 
 	// Whether the client predicting the owner has the run too.
-	internal bool RunsOnOwner => _ability.Owner.Abilities.TracksPrediction && _ability.IsPredictable();
+	internal bool RunsOnOwner => _ability.RunsOnOwner;
 
 	internal uint AbilityNumber => _ability.Number;
 
@@ -174,6 +174,7 @@ internal sealed class AbilityInstance
 		_isEnding = true;
 		EntityAbilities abilities = _ability.Owner.Abilities;
 		abilities.BeginChange();
+		int? outer = abilities.EnterRunChange(RunsOnOwner);
 
 		try
 		{
@@ -194,6 +195,7 @@ internal sealed class AbilityInstance
 			finally
 			{
 				_isEnding = false;
+				abilities.SharedRunDepth = outer;
 				abilities.EndChange();
 			}
 		}

@@ -427,6 +427,74 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + 1);
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_an_event_only_the_server_raises_grants_stays_as_a_grant_both_have_ends()
+	{
+		var lends = new Dictionary<Player, AbilityHandle>();
+		var rig = new Rig(NetworkConditions.Good) { AtSetup = GrantBoth };
+		Player player = rig.JoinWithPlayer();
+		rig.Press("spark");
+		rig.Idle(20);
+		rig.ServerPlayer.Events.Raise(new EventData
+		{
+			EventTags = new TagContainer(rig.ServerAssets.Tags, [rig.ServerAssets.Tag("event.blow")]),
+			Target = rig.ServerPlayer,
+		});
+		rig.Idle(20);
+		AbilityHandle strike = Find(player, rig.Assets.Strike)!;
+		strike.IsValid.Should().BeTrue();
+
+		rig.Press("chant");
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+		EchoOnBoth(rig, player, x => lends[x].Cancel(), x => lends[x].Cancel());
+		rig.Idle(20);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike)!.IsValid.Should().BeTrue();
+		strike.IsValid.Should().BeTrue();
+		rig.Mirror.Corrections.Should().BeLessThanOrEqualTo(corrections + 1, "only the grant of the echo takes one");
+
+		// One that both run, and one that waits for an event only the server raises.
+		void GrantBoth(Player player, Assets assets)
+		{
+			var graph = new Graph();
+			var listener = new EventListenerNode();
+			var lend = new GrantAbilityNode();
+			graph.AddNode(listener);
+			graph.AddNode(lend);
+			graph.VariableDefinitions.DefineObjectVariable("blow", assets.Tag("event.blow"));
+			graph.VariableDefinitions.DefineObjectVariable("strike", assets.Strike);
+			graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+			listener.BindInput(EventListenerNode.EventTagInput, "blow");
+			listener.BindInput(EventListenerNode.ListenOnInput, "owner");
+			lend.BindInput(GrantAbilityNode.AbilityDataInput, "strike");
+			lend.BindInput(GrantAbilityNode.SourceInput, "owner");
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				listener.InputPorts[StateNode<EventListenerNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				listener.OutputPorts[EventListenerNode.OnEventPort],
+				lend.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+			player.Abilities.GrantAbilityPermanently(
+				new AbilityData(
+					"Avenge",
+					behaviorFactory: () => new GraphAbilityBehavior(graph),
+					inputBinding: AbilityInputBinding.ForAction("spark")),
+				1,
+				LevelComparison.None,
+				player);
+			lends[player] = player.Abilities.GrantAbilityPermanently(
+				new AbilityData(
+					"Lend",
+					behaviorFactory: () => new GraphAbilityBehavior(Assets.Lending(assets.Strike)),
+					inputBinding: AbilityInputBinding.ForAction("chant")),
+				1,
+				LevelComparison.None,
+				player);
+		}
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(true, 5)]
@@ -3101,6 +3169,60 @@ public class PredictionTests
 				Target = rig.ServerPlayer,
 			});
 			rig.Idle(30);
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void An_action_a_run_from_elsewhere_sets_off_shows_on_the_owner_once(bool isEnding)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Vow);
+		rig.Press("guard");
+		rig.Idle(30);
+		Listen(player, rig.Assets);
+		Listen(rig.ServerPlayer, rig.ServerAssets);
+		AbilityHandle vow = Find(rig.ServerPlayer, rig.ServerAssets.Vow)!;
+
+		vow.TryActivate(out _).Should().BeTrue();
+		rig.Idle(30);
+
+		if (isEnding)
+		{
+			vow.Cancel();
+			rig.Idle(30);
+		}
+
+		rig.ServerAssets.Log.Should().ContainSingle();
+		rig.Assets.Log.Should().Equal(rig.ServerAssets.Log);
+
+		void Listen(Player owner, Assets assets)
+		{
+			AbilityHandle ability = Find(owner, assets.Vow)!;
+
+			if (isEnding)
+			{
+				owner.Abilities.OnAbilityEnded += x => Blow(x.Ability);
+			}
+			else
+			{
+				owner.Abilities.OnAbilityActivated += Blow;
+			}
+
+			void Blow(AbilityHandle changed)
+			{
+				if (changed == ability)
+				{
+					owner.Events.Raise(new EventData
+					{
+						EventTags = new TagContainer(assets.Tags, [assets.Tag("event.blow")]),
+						Target = owner,
+					});
+				}
+			}
 		}
 	}
 

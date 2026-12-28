@@ -145,6 +145,9 @@ internal sealed class Ability
 	// behavior, and grants, removals and restores ask this midway.
 	internal bool WaitsForTag => FollowsTag && TriggerTag == TriggerTagState.Appeared && !AbilityData.ServerOnly;
 
+	// Whether the client predicting the owner has the ability's runs too.
+	internal bool RunsOnOwner => Owner.Abilities.TracksPrediction && IsPredictable();
+
 	private TriggerTagState TriggerTag
 	{
 		get;
@@ -1335,6 +1338,7 @@ internal sealed class Ability
 	{
 		Owner.Abilities.BeginChange();
 		bool unpredicted = EnterUnpredicted();
+		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
 
 		try
 		{
@@ -1350,6 +1354,7 @@ internal sealed class Ability
 		}
 		finally
 		{
+			Owner.Abilities.SharedRunDepth = outer;
 			ExitUnpredicted(unpredicted);
 			Owner.Abilities.EndChange();
 		}
@@ -1363,6 +1368,7 @@ internal sealed class Ability
 	{
 		Owner.Abilities.BeginChange();
 		bool unpredicted = EnterUnpredicted();
+		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
 
 		try
 		{
@@ -1378,6 +1384,7 @@ internal sealed class Ability
 		}
 		finally
 		{
+			Owner.Abilities.SharedRunDepth = outer;
 			ExitUnpredicted(unpredicted);
 			Owner.Abilities.EndChange();
 		}

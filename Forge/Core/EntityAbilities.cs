@@ -147,6 +147,13 @@ public class EntityAbilities(IForgeEntity owner)
 
 	internal int UnpredictedDepth { get; set; }
 
+	// The UnpredictedDepth a run starts or ends at that the client predicting the entity starts or ends too, while it
+	// does. What that sets off, it sets off there as well.
+	internal int? SharedRunDepth { get; set; }
+
+	// Whether what happens to the entity now happens on the client predicting it too.
+	internal bool HappensOnOwner => !Owner.EffectsManager.FromOutside || SharedRunDepth == UnpredictedDepth;
+
 	// Set while the client predicting the entity starts a run the server started from outside the entity's tick.
 	internal bool ActivatingForServer { get; set; }
 
@@ -1145,6 +1152,14 @@ public class EntityAbilities(IForgeEntity owner)
 				_ => false,
 			};
 		}
+	}
+
+	// Returns what the exit puts back.
+	internal int? EnterRunChange(bool runsOnOwner)
+	{
+		int? outer = SharedRunDepth;
+		SharedRunDepth = runsOnOwner ? UnpredictedDepth : null;
+		return outer;
 	}
 
 	internal void BeginChange()

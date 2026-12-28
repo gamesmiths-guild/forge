@@ -98,12 +98,11 @@ public class GrantAbilityNode(
 			graphContext,
 			InputProperties[SourceInput].BoundName);
 
-		// The entity's owner runs what its own tick does, and the runs it takes in, but for a ServerOnly region.
+		// What another entity's graph grants from outside the entity's tick, its owner doesn't.
 		bool ownerHas = !entity.EffectsManager.FromOutside
-			|| (Region != NodeRegion.ServerOnly
-				&& graphContext.ActivationContext is AbilityBehaviorContext context
+			|| (graphContext.ActivationContext is AbilityBehaviorContext context
 				&& context.Owner == entity
-				&& context.InstanceHandle.AbilityInstance is { RunsOnOwner: true });
+				&& entity.Abilities.HappensOnOwner);
 		var grantSource = new StatescriptGrantSource(_removalPolicy, AbilityDeactivationPolicy.Ignore, ownerHas);
 
 		AbilityHandle handle = entity.Abilities.GrantAbility(
