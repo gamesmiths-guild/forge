@@ -683,7 +683,7 @@ internal sealed class Ability
 
 		if (_behaviors.Remove(instance, out BehaviorBinding binding))
 		{
-			bool unpredicted = EnterUnpredicted();
+			var unpredicted = UnpredictedWork.EnterRun(Owner.Abilities, this);
 
 			try
 			{
@@ -695,7 +695,7 @@ internal sealed class Ability
 			}
 			finally
 			{
-				ExitUnpredicted(unpredicted);
+				unpredicted.Exit();
 			}
 
 			// What it still shows - an animation, a held property - only the next presentation pass can end.
@@ -747,7 +747,7 @@ internal sealed class Ability
 			{
 				if (_behaviors.TryGetValue(_behaviorBuffer[i], out BehaviorBinding binding))
 				{
-					bool unpredicted = EnterUnpredicted();
+					var unpredicted = UnpredictedWork.EnterRun(Owner.Abilities, this);
 
 					try
 					{
@@ -755,7 +755,7 @@ internal sealed class Ability
 					}
 					finally
 					{
-						ExitUnpredicted(unpredicted);
+						unpredicted.Exit();
 					}
 				}
 			}
@@ -784,7 +784,7 @@ internal sealed class Ability
 				if (_behaviors.TryGetValue(_behaviorBuffer[i], out BehaviorBinding binding))
 				{
 					_behaviorBuffer[i].BeginUpdate();
-					bool unpredicted = EnterUnpredicted();
+					var unpredicted = UnpredictedWork.EnterRun(Owner.Abilities, this);
 
 					try
 					{
@@ -796,7 +796,7 @@ internal sealed class Ability
 					}
 					finally
 					{
-						ExitUnpredicted(unpredicted);
+						unpredicted.Exit();
 					}
 				}
 			}
@@ -1337,7 +1337,7 @@ internal sealed class Ability
 		out AbilityActivationFailures failureFlags)
 	{
 		Owner.Abilities.BeginChange();
-		bool unpredicted = EnterUnpredicted();
+		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
 		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
 
 		try
@@ -1355,7 +1355,7 @@ internal sealed class Ability
 		finally
 		{
 			Owner.Abilities.SharedRunDepth = outer;
-			ExitUnpredicted(unpredicted);
+			unpredicted.Exit();
 			Owner.Abilities.EndChange();
 		}
 	}
@@ -1367,7 +1367,7 @@ internal sealed class Ability
 		out AbilityActivationFailures failureFlags)
 	{
 		Owner.Abilities.BeginChange();
-		bool unpredicted = EnterUnpredicted();
+		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
 		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
 
 		try
@@ -1385,7 +1385,7 @@ internal sealed class Ability
 		finally
 		{
 			Owner.Abilities.SharedRunDepth = outer;
-			ExitUnpredicted(unpredicted);
+			unpredicted.Exit();
 			Owner.Abilities.EndChange();
 		}
 	}
@@ -1479,27 +1479,6 @@ internal sealed class Ability
 	private bool IsHeld(bool startedByServer)
 	{
 		return Handle.IsValid && (startedByServer || Owner.Abilities.IsGranted(this));
-	}
-
-	// While an ability the owner's predicting client doesn't run runs, what it does to the owner isn't that client's
-	// own doing: the server sends it.
-	private bool EnterUnpredicted()
-	{
-		if (!Owner.Abilities.TracksPrediction || IsPredictable())
-		{
-			return false;
-		}
-
-		Owner.Abilities.UnpredictedDepth++;
-		return true;
-	}
-
-	private void ExitUnpredicted(bool entered)
-	{
-		if (entered)
-		{
-			Owner.Abilities.UnpredictedDepth--;
-		}
 	}
 
 	private void NotifyActivated()

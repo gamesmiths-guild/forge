@@ -92,7 +92,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 
 		if (nodeContext is not null)
 		{
-			EntityAbilities? unpredicted = EnterFrame(graphContext, nodeContext);
+			UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 			ExceptionDispatchInfo? failure = null;
 
 			try
@@ -516,7 +516,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			}
 
 			nodeContext.WasAborted = true;
-			EntityAbilities? unpredicted = EnterFrame(graphContext, nodeContext);
+			UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 			ExceptionDispatchInfo? failure = null;
 
 			try
@@ -548,7 +548,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			return;
 		}
 
-		EntityAbilities? unpredicted = EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -706,7 +706,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 
 		// A cleanup that throws has still ended the node: it can be started again rather than ignore every start for
 		// the rest of the run, and a graph it was the last one running in completes.
-		EntityAbilities? unpredicted = EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -725,7 +725,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 
 	// Counts the code running for an activation on its node and on the graph, so that a start of either waits for that
 	// code to return instead of having what it has left to do land on the new activation or run.
-	private protected EntityAbilities? EnterFrame(GraphContext graphContext, StateNodeContext nodeContext)
+	private protected UnpredictedWork EnterFrame(GraphContext graphContext, StateNodeContext nodeContext)
 	{
 		nodeContext.RunningFrames++;
 		graphContext.RunningFrames++;
@@ -737,9 +737,9 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 	private protected ExceptionDispatchInfo? ExitFrame(
 		GraphContext graphContext,
 		StateNodeContext nodeContext,
-		EntityAbilities? unpredicted)
+		UnpredictedWork unpredicted)
 	{
-		ExitRegion(unpredicted);
+		unpredicted.Exit();
 		nodeContext.RunningFrames--;
 		ExceptionDispatchInfo? restart = null;
 
@@ -789,7 +789,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 
 	private void RunFixedUpdate(double deltaTime, GraphContext graphContext, StateNodeContext nodeContext)
 	{
-		EntityAbilities? unpredicted = EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -811,7 +811,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 		bool restarting,
 		NodeActivationReason reason)
 	{
-		EntityAbilities? unpredicted = EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try

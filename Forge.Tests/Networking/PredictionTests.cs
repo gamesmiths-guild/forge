@@ -450,6 +450,292 @@ public class PredictionTests
 		}
 	}
 
+	// Its graph listens from the setup for the tag a run both have gives.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData("effect")]
+	[InlineData("run")]
+	[InlineData("cue")]
+	[InlineData("grant")]
+	public void What_a_server_only_ability_does_as_a_run_both_have_starts_reaches_the_owner(string what)
+	{
+		var gifts = new Dictionary<Player, ActiveEffectHandle>();
+		var started = new List<Player>();
+		var slowed = new List<Player>();
+		var rig = new Rig(NetworkConditions.Good) { AtSetup = SetUp };
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("chant");
+		rig.Idle(24);
+
+		started.Count(x => x == player).Should().Be(what == "run" ? 1 : 0);
+		slowed.Count(x => x == player).Should().Be(what == "effect" ? 1 : 0);
+		rig.ClientCueLog.Executed.Should().HaveCount(what == "cue" ? 1 : 0);
+		rig.Mirror.Corrections.Should().BeLessThanOrEqualTo(corrections + 1);
+
+		if (what == "grant")
+		{
+			AbilityHandle strike = Find(player, rig.Assets.Strike)!;
+			corrections = rig.Mirror.Corrections;
+			rig.Assets.OnEcho = x => x.EffectsManager.RemoveEffect(gifts[x]);
+			rig.ServerAssets.OnEcho = rig.Assets.OnEcho;
+			rig.Press("right");
+			rig.Idle(24);
+
+			Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().NotBeNull();
+			strike.IsValid.Should().BeTrue();
+			rig.Mirror.Corrections.Should().Be(corrections);
+		}
+
+		void SetUp(Player player, Assets assets)
+		{
+			player.Abilities.GrantAbilityPermanently(assets.Poise, 1, LevelComparison.None, player);
+			player.Abilities.GrantAbilityPermanently(
+				new AbilityData(
+					"Rally",
+					activationOwnedTags: new TagContainer(assets.Tags, [assets.Tag("state.called")]),
+					behaviorFactory: () => new HoldBehavior(assets),
+					inputBinding: AbilityInputBinding.ForAction("chant")),
+				1,
+				LevelComparison.None,
+				player);
+			player.Abilities.GrantAbilityPermanently(
+				new AbilityData(
+					"Answer", behaviorFactory: () => new GraphAbilityBehavior(Answer(assets)), serverOnly: true),
+				1,
+				LevelComparison.None,
+				player).TryActivate(out _);
+
+			if (what == "grant")
+			{
+				gifts[player] = player.EffectsManager.ApplyEffect(new Effect(
+					GiftOf(assets.Strike, 1, EffectVisibility.Public, DurationType.Infinite),
+					new EffectOwnership(player, player)))!;
+			}
+
+			player.Abilities.OnAbilityActivated += x =>
+			{
+				if (x == Find(player, assets.Poise))
+				{
+					started.Add(player);
+				}
+			};
+			player.EffectsManager.OnEffectApplied += x =>
+			{
+				if (x.Effect.EffectData == assets.Slow)
+				{
+					slowed.Add(player);
+				}
+			};
+		}
+
+		Graph Answer(Assets assets)
+		{
+			var graph = new Graph();
+			var listener = new TagListenerNode();
+			Node answer = what == "grant"
+				? new GrantAbilityNode()
+				: new SchemeActionNode("action", x => Act(x, assets));
+			graph.AddNode(listener);
+			graph.AddNode(answer);
+			graph.VariableDefinitions.DefineObjectVariable("called", assets.Tag("state.called"));
+			graph.VariableDefinitions.DefineObjectVariable("strike", assets.Strike);
+			graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+			listener.BindInput(TagListenerNode.TagInput, "called");
+
+			if (what == "grant")
+			{
+				answer.BindInput(GrantAbilityNode.AbilityDataInput, "strike");
+				answer.BindInput(GrantAbilityNode.SourceInput, "owner");
+			}
+
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				listener.InputPorts[StateNode<TagListenerNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				listener.OutputPorts[TagListenerNode.OnTagAddedPort],
+				answer.InputPorts[0]));
+			return graph;
+		}
+
+		void Act(Player player, Assets assets)
+		{
+			switch (what)
+			{
+				case "effect":
+					player.EffectsManager.ApplyEffect(new Effect(assets.Slow, new EffectOwnership(player, player)));
+					break;
+
+				case "run":
+					Find(player, assets.Poise)!.TryActivate(out _).Should().BeTrue();
+					break;
+
+				default:
+					player.CuesManager.ExecuteCue(assets.Tag("cue.dash"), player, null);
+					break;
+			}
+		}
+	}
+
+	// As thorns do: the dummy answers what the player raises on it in the player's own tick.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData("effect", "graph")]
+	[InlineData("run", "graph")]
+	[InlineData("cue", "graph")]
+	[InlineData("roll", "graph")]
+	[InlineData("effect", "coded")]
+	[InlineData("run", "coded")]
+	[InlineData("cue", "coded")]
+	[InlineData("roll", "coded")]
+	[InlineData("effect", "component")]
+	[InlineData("run", "component")]
+	[InlineData("cue", "component")]
+	[InlineData("roll", "component")]
+	public void What_another_entity_answers_in_the_owner_s_tick_reaches_the_owner(string what, string from)
+	{
+		var started = new List<Player>();
+		var slowed = new List<Player>();
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player dummy = rig.AddDummy();
+		GrantOnBoth(rig, player, x => x.Poise);
+		var graph = new Graph();
+		var answer = new SchemeActionNode("action", _ => Act());
+		graph.AddNode(answer);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			answer.InputPorts[0]));
+		dummy.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Thorns",
+				abilityTriggerData: AbilityTriggerData.ForEvent(rig.ServerAssets.Tag("event.blow")),
+				behaviorFactory: () => from == "graph" ? new GraphAbilityBehavior(graph) : new ActBehavior(Act)),
+			1,
+			LevelComparison.None,
+			dummy);
+		var strike = new EffectData(
+			"Strike", new DurationData(DurationType.Instant), effectComponents: [new ActComponent(Act)]);
+		rig.Assets.OnEcho = x => Hit(x, rig.Assets, rig.Mirror.Entities.Single(y => y.NetworkId == dummy.NetworkId));
+		rig.ServerAssets.OnEcho = x => Hit(x, rig.ServerAssets, dummy);
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Idle(20);
+		player.Abilities.OnAbilityActivated += x =>
+		{
+			if (x == Find(player, rig.Assets.Poise))
+			{
+				started.Add(player);
+			}
+		};
+		player.EffectsManager.OnEffectApplied += x =>
+		{
+			if (x.Effect.EffectData == rig.Assets.Slow)
+			{
+				slowed.Add(player);
+			}
+		};
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+		rig.Idle(30);
+
+		started.Should().HaveCount(what == "run" ? 1 : 0);
+		slowed.Should().HaveCount(what == "effect" ? 1 : 0);
+		rig.ClientCueLog.Executed.Should().HaveCount(what == "cue" ? 1 : 0);
+		rig.Mirror.Corrections.Should().BeLessThanOrEqualTo(corrections + (what is "effect" or "run" ? 1 : 0));
+
+		void Hit(Player player, Assets assets, IForgeEntity target)
+		{
+			if (from == "component")
+			{
+				target.EffectsManager.ApplyEffect(new Effect(strike, new EffectOwnership(player, player)));
+				return;
+			}
+
+			target.Events.Raise(new EventData
+			{
+				EventTags = new TagContainer(assets.Tags, [assets.Tag("event.blow")]),
+				Source = player,
+				Target = target,
+			});
+		}
+
+		void Act()
+		{
+			Player hit = rig.ServerPlayer;
+
+			switch (what)
+			{
+				case "effect":
+					hit.EffectsManager.ApplyEffect(
+						new Effect(rig.ServerAssets.Slow, new EffectOwnership(dummy, dummy)));
+					break;
+
+				case "run":
+					Find(hit, rig.ServerAssets.Poise)!.TryActivate(out _).Should().BeTrue();
+					break;
+
+				case "roll":
+					hit.Random!.NextSingle();
+					break;
+
+				default:
+					hit.CuesManager.ExecuteCue(rig.ServerAssets.Tag("cue.dash"), hit, null);
+					break;
+			}
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_stays_for_what_another_entity_s_graph_grants_at_the_setup()
+	{
+		var gifts = new Dictionary<Player, ActiveEffectHandle>();
+		Rig rig = null!;
+		rig = new Rig(NetworkConditions.Good)
+		{
+			AtSetup = (player, assets) =>
+			{
+				gifts[player] = player.EffectsManager.ApplyEffect(new Effect(
+					GiftOf(assets.Strike, 1, EffectVisibility.Public, DurationType.Infinite),
+					new EffectOwnership(player, player)))!;
+
+				if (assets != rig.ServerAssets)
+				{
+					return;
+				}
+
+				Graph graph = Assets.Lending(assets.Strike);
+				graph.VariableDefinitions.DefineObjectVariable<IForgeEntity>("player", player);
+				graph.Nodes[0].BindInput(GrantAbilityNode.EntityInput, "player");
+				graph.Nodes[0].BindInput(GrantAbilityNode.SourceInput, "player");
+				var keeper = new Player(assets, rig.ServerCues);
+				keeper.Abilities.GrantAbilityPermanently(
+					new AbilityData("Lend", behaviorFactory: () => new GraphAbilityBehavior(graph)),
+					1,
+					LevelComparison.None,
+					keeper).TryActivate(out _).Should().BeTrue();
+			},
+		};
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Idle(15);
+		AbilityHandle strike = Find(player, rig.Assets.Strike)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.Assets.OnEcho = x => x.EffectsManager.RemoveEffect(gifts[x]);
+		rig.ServerAssets.OnEcho = rig.Assets.OnEcho;
+
+		rig.Press("right");
+		rig.Idle(24);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().NotBeNull();
+		strike.IsValid.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
 	// Started by both in a tick after a send, and ended by the server alone before the next one.
 	[Theory]
 	[Trait("Networking", "Prediction")]
@@ -7422,6 +7708,27 @@ public class PredictionTests
 		}
 
 		public override void OnEnded(AbilityBehaviorContext context)
+		{
+		}
+	}
+
+	private sealed class ActComponent(Action act) : IEffectComponent
+	{
+		public void OnEffectApplied(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData)
+		{
+			act();
+		}
+	}
+
+	private sealed class ActBehavior(Action act) : IAbilityBehavior
+	{
+		public void OnStarted(AbilityBehaviorContext context)
+		{
+			act();
+			context.InstanceHandle.End();
+		}
+
+		public void OnEnded(AbilityBehaviorContext context)
 		{
 		}
 	}

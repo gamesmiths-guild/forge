@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Statescript;
 using Gamesmiths.Forge.Tags;
 
@@ -141,9 +142,11 @@ public class EntityAbilities(IForgeEntity owner)
 	// On the client that predicts the entity: only the abilities that client can predict activate.
 	internal bool IsPredicted { get; set; }
 
-	// Set on the server for an entity a client owns, and on that client: abilities that client doesn't predict count
-	// UnpredictedDepth while they run, so what they raise is told from what the client raises itself.
-	internal bool TracksPrediction { get; set; }
+	// The client that predicts the entity, set on the server and on that client. What that client doesn't run counts
+	// UnpredictedDepth while it runs, so what it raises is told from what the client raises itself.
+	internal PeerId Predictor { get; set; }
+
+	internal bool TracksPrediction => Predictor.IsValid;
 
 	internal int UnpredictedDepth { get; set; }
 

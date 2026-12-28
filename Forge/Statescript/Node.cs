@@ -177,7 +177,7 @@ public abstract class Node
 		GraphContext graphContext)
 	{
 		graphContext.InternalNodeActivationStatus[NodeID] = true;
-		EntityAbilities? unpredicted = EnterRegion(graphContext);
+		UnpredictedWork unpredicted = EnterRegion(graphContext);
 
 		try
 		{
@@ -185,7 +185,7 @@ public abstract class Node
 		}
 		finally
 		{
-			ExitRegion(unpredicted);
+			unpredicted.Exit();
 		}
 	}
 
@@ -202,7 +202,7 @@ public abstract class Node
 		}
 
 		ulong run = graphContext.RunStamp;
-		EntityAbilities? unpredicted = EnterRegion(graphContext);
+		UnpredictedWork unpredicted = EnterRegion(graphContext);
 		ExceptionDispatchInfo? failure = null;
 
 		// A disabling that throws anywhere still disables everything below this node, so nothing is left running under
@@ -239,7 +239,7 @@ public abstract class Node
 			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
-		ExitRegion(unpredicted);
+		unpredicted.Exit();
 		failure?.Throw();
 	}
 
@@ -457,26 +457,13 @@ public abstract class Node
 	{
 	}
 
-	private protected static void ExitRegion(EntityAbilities? entered)
+	private protected UnpredictedWork EnterRegion(GraphContext graphContext)
 	{
-		if (entered is not null)
-		{
-			entered.UnpredictedDepth--;
-		}
-	}
-
-	// While a node of a ServerOnly region runs, what it does to the graph's owner isn't the doing of the client
-	// predicting it, which doesn't run the node: the server sends it. Hands back what the exit takes.
-	private protected EntityAbilities? EnterRegion(GraphContext graphContext)
-	{
-		if (Region != NodeRegion.ServerOnly
-			|| graphContext.ActivationContext is not AbilityBehaviorContext context
-			|| !context.Owner.Abilities.TracksPrediction)
-		{
-			return null;
-		}
-
-		context.Owner.Abilities.UnpredictedDepth++;
-		return context.Owner.Abilities;
+		return graphContext.ActivationContext is AbilityBehaviorContext context
+			? UnpredictedWork.EnterRun(
+				context.Owner.Abilities,
+				context.AbilityHandle.Ability,
+				Region == NodeRegion.ServerOnly)
+			: default;
 	}
 }

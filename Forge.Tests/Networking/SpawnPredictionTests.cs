@@ -74,6 +74,57 @@ public class SpawnPredictionTests
 			.Should().BeApproximately(served.Position.X + (float)(Bolt.Speed * rig.TicksAhead * TickLength), 0.01f);
 	}
 
+	// The client predicting both starts nothing of the shot's in the shooter's tick, and runs what a listener of a run
+	// it has answers.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void What_a_shot_answers_in_its_shooter_s_tick_shows_once(bool startsRun)
+	{
+		var rig = new Rig(NetworkConditions.Good, boltSeconds: 100);
+		rig.ServerAssets.BoltsAnswer = true;
+		rig.Assets.BoltsAnswer = true;
+		rig.JoinWithPlayer();
+		rig.Press("fire");
+		rig.Idle(30);
+		var cues = new RecordingCueHandler();
+		rig.ClientCues.RegisterCue(Tag.RequestTag(rig.Assets.Tags, "state.slowed"), cues);
+		long corrections = rig.Mirror.Corrections;
+		rig.ServerAssets.Shoot = (x, _) => Answer(x, rig.ServerAssets, rig.ServerPlayer, rig.ServerBolts[0]);
+		rig.Assets.Shoot = (x, _) => Answer(x, rig.Assets, rig.ClientPlayer!, rig.ClientBolts[0]);
+
+		rig.Press("fire");
+		rig.Idle(30);
+
+		cues.ExecuteCount.Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		void Answer(GraphContext context, Assets assets, Player player, Bolt bolt)
+		{
+			context.TryGetActivationContext(out AbilityBehaviorContext? run);
+
+			if (run!.Owner == bolt)
+			{
+				player.CuesManager.ExecuteCue(Tag.RequestTag(assets.Tags, "state.slowed"), player, null);
+				return;
+			}
+
+			if (startsRun)
+			{
+				bolt.Abilities.TryGetAbility(assets.Fire, out AbilityHandle? answer).Should().BeTrue();
+				answer!.TryActivate(out _).Should().Be(assets == rig.ServerAssets);
+				return;
+			}
+
+			bolt.Events.Raise(new EventData
+			{
+				EventTags = new TagContainer(assets.Tags, [Tag.RequestTag(assets.Tags, "state.slowed")]),
+				Target = bolt,
+			});
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void The_server_and_the_owner_key_two_shots_of_one_node_in_a_tick_apart()
@@ -913,6 +964,12 @@ public class SpawnPredictionTests
 		// A bolt's: frees it after its seconds, one by default.
 		public AbilityData Fade { get; }
 
+		// A bolt's, running from its setup: shoots as it hears an event.
+		public AbilityData Answer { get; }
+
+		// Whether a bolt has Fire and Answer too, for its shooter to set off.
+		public bool BoltsAnswer { get; set; }
+
 		// Makes the bolts a graph shoots, on its machine, with the node's index.
 		public Action<GraphContext, int>? Shoot { get; set; }
 
@@ -977,6 +1034,9 @@ public class SpawnPredictionTests
 			Graph fade = Fading(boltSeconds);
 			Fade = new AbilityData("Fade", behaviorFactory: () => new GraphAbilityBehavior(fade));
 
+			Graph answer = Answering();
+			Answer = new AbilityData("Answer", behaviorFactory: () => new GraphAbilityBehavior(answer));
+
 			Registry.Register(AssetKind.Scene, "uid://player", "Player");
 			Registry.Register(AssetKind.Scene, "uid://bolt", "Bolt");
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
@@ -985,6 +1045,7 @@ public class SpawnPredictionTests
 			Registry.Register(AssetKind.Ability, "uid://server_fire", ServerFire);
 			Registry.Register(AssetKind.Ability, "uid://volley", Volley);
 			Registry.Register(AssetKind.Ability, "uid://fade", Fade);
+			Registry.Register(AssetKind.Ability, "uid://answer", Answer);
 			Registry.Seal();
 		}
 
@@ -995,6 +1056,26 @@ public class SpawnPredictionTests
 			graph.AddNode(shoot);
 			graph.AddConnection(new Connection(
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				shoot.InputPorts[ActionNode.InputPort]));
+			return graph;
+		}
+
+		private Graph Answering()
+		{
+			var graph = new Graph();
+			var listener = new EventListenerNode();
+			var shoot = new ShootNode(this, 1);
+			graph.AddNode(listener);
+			graph.AddNode(shoot);
+			graph.VariableDefinitions.DefineObjectVariable("heard", Tag.RequestTag(Tags, "state.slowed"));
+			graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+			listener.BindInput(EventListenerNode.EventTagInput, "heard");
+			listener.BindInput(EventListenerNode.ListenOnInput, "owner");
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				listener.InputPorts[StateNode<EventListenerNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				listener.OutputPorts[EventListenerNode.OnEventPort],
 				shoot.InputPorts[ActionNode.InputPort]));
 			return graph;
 		}
@@ -1133,7 +1214,7 @@ public class SpawnPredictionTests
 
 	private sealed class Bolt : IForgeEntity
 	{
-		private readonly AbilityData _fade;
+		private readonly Assets _assets;
 
 		public static float Speed => 5;
 
@@ -1171,13 +1252,19 @@ public class SpawnPredictionTests
 			CuesManager = cues;
 			Abilities = new EntityAbilities(this);
 			Mover = new FlyingMover(from, Speed);
-			_fade = assets.Fade;
+			_assets = assets;
 		}
 
 		// Its setup, as a scene's would: it starts fading.
 		public void Setup()
 		{
-			Abilities.GrantAbilityPermanently(_fade, 1, LevelComparison.None, this).TryActivate(out _);
+			Abilities.GrantAbilityPermanently(_assets.Fade, 1, LevelComparison.None, this).TryActivate(out _);
+
+			if (_assets.BoltsAnswer)
+			{
+				Abilities.GrantAbilityPermanently(_assets.Fire, 1, LevelComparison.None, this);
+				Abilities.GrantAbilityPermanently(_assets.Answer, 1, LevelComparison.None, this).TryActivate(out _);
+			}
 		}
 	}
 

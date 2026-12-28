@@ -1045,6 +1045,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			return null;
 		}
 
+		var unpredicted = UnpredictedWork.EnterEffect(Owner.Abilities);
 		_applicationDepth++;
 
 		try
@@ -1054,6 +1055,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		finally
 		{
 			_applicationDepth--;
+			unpredicted.Exit();
 		}
 	}
 

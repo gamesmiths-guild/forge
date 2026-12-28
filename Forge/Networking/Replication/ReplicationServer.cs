@@ -231,8 +231,7 @@ public sealed class ReplicationServer
 			_session.Clock.TickRate);
 
 		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
-		entity.Abilities.TracksPrediction =
-			sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
+		entity.Abilities.Predictor = sceneIndex >= 0 && owner != PeerId.Server ? owner : PeerId.None;
 		entity.EffectsManager.Spawn = spawnKey is SpawnKey key ? new PredictedSpawn(owner, key) : null;
 
 		var replicated = new ReplicatedEntity(

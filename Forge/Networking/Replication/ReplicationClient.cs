@@ -998,7 +998,7 @@ public sealed class ReplicationClient
 		}
 
 		entity.Abilities.IsPredicted = predicted;
-		entity.Abilities.TracksPrediction = predicted;
+		entity.Abilities.Predictor = predicted ? _session.LocalPeer : PeerId.None;
 		entity.EffectsManager.IsPredicted = predicted;
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 

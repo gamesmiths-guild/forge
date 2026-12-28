@@ -98,11 +98,10 @@ public class GrantAbilityNode(
 			graphContext,
 			InputProperties[SourceInput].BoundName);
 
-		// What another entity's graph grants from outside the entity's tick, its owner doesn't.
-		bool ownerHas = !entity.EffectsManager.FromOutside
-			|| (graphContext.ActivationContext is AbilityBehaviorContext context
-				&& context.Owner == entity
-				&& entity.Abilities.HappensOnOwner);
+		// What another entity's graph grants, the client predicting this one doesn't.
+		bool ownerHas = graphContext.ActivationContext is AbilityBehaviorContext context
+			? context.Owner == entity && entity.Abilities.HappensOnOwner
+			: !entity.EffectsManager.FromOutside;
 		var grantSource = new StatescriptGrantSource(_removalPolicy, AbilityDeactivationPolicy.Ignore, ownerHas);
 
 		AbilityHandle handle = entity.Abilities.GrantAbility(

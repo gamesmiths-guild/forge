@@ -83,7 +83,7 @@ The owner predicts what the entity's own tick does. What comes from elsewhere st
 | A [`ServerOnly` region](statescript.md#regions) of a graph it predicts | Not run: no link is followed into it, and the checksum leaves out its nodes and the graph variables they write as outputs, whatever else writes them too. What it does is the server's: the effects, cues and spawns it makes and the runs it starts reach the owner as those from elsewhere do. |
 | The other entities and the world | Mirrors, shown behind the server. The predicted body moves against them where they're shown. |
 
-An effect counts as from elsewhere when it lands while the entity isn't advancing through its own tick, or comes from what the owner doesn't predict. One applied before the entity's first tick is part of how it starts, which the owner's copy runs too as the host makes it. A run counts the same way, by when it started.
+An effect counts as from elsewhere when it lands while the entity isn't advancing through its own tick, or comes from what the owner doesn't predict: a `ServerOnly` ability or region, another networked entity's ability, or what an effect sets off as it lands on another networked entity. That holds even when the entity's own tick sets it off, as with an enemy's thorns or a life steal. One applied before the entity's first tick is part of how it starts, which the owner's copy runs too as the host makes it. A run counts the same way, by when it started.
 
 ## Its abilities
 
