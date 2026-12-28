@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Abilities;
@@ -54,10 +55,19 @@ internal sealed class AbilityInstance
 	// The ability's level when the instance began.
 	internal int Level { get; }
 
+	// The tick that left the owner without the instance, or that it ended after, or null while it runs or where a
+	// restore took it.
+	internal long? EndedAfterTick { get; private set; }
+
 	// Whether the client predicting the owner has the run too.
 	internal bool RunsOnOwner => _ability.Owner.Abilities.TracksPrediction && _ability.IsPredictable();
 
 	internal uint AbilityNumber => _ability.Number;
+
+	// The server's number for the ability, on the client predicting the owner.
+	internal uint ServerAbilityNumber => _ability.ServerNumber;
+
+	internal float Magnitude => _ability.MagnitudeOf(this);
 
 	internal AbilityInstance(Ability ability, IForgeEntity? target)
 	{
@@ -136,6 +146,7 @@ internal sealed class AbilityInstance
 	internal void Restore(TriggerTagLink tagLink)
 	{
 		IsActive = true;
+		EndedAfterTick = null;
 		TagLink = tagLink;
 		Handle.Restore(this);
 	}
@@ -172,6 +183,8 @@ internal sealed class AbilityInstance
 			try
 			{
 				IsActive = false;
+				EffectsManager effects = _ability.Owner.EffectsManager;
+				EndedAfterTick = effects.ChangeTick;
 				_ability.OnInstanceEnded(this, wasCanceled);
 			}
 			finally

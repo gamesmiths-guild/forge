@@ -995,9 +995,9 @@ public class EffectReplicationTests
 			writer.WriteFloat(1);
 		}
 
-		// A level and values of the effect's own, the attributes it keeps and its executions, then graphs, a body
-		// and a checksum.
-		for (int i = 0; i < 6; i++)
+		// A level and values of the effect's own, the attributes it keeps and its executions, then graphs, runs, a
+		// body and a checksum.
+		for (int i = 0; i < 7; i++)
 		{
 			writer.WriteBool(false);
 		}

@@ -27,6 +27,7 @@ public sealed class ReplicatedEntity
 	private readonly Dictionary<ActiveEffect, ReplicatedEffect> _effectsByActive = [];
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
+	private readonly List<AbilityInstance> _runs = [];
 
 	/// <summary>
 	/// Gets the id the entity is known by on every machine.
@@ -139,6 +140,11 @@ public sealed class ReplicatedEntity
 	internal uint NextEffectInstance { get; set; } = 1;
 
 	internal uint NextGraphInstance { get; set; } = 1;
+
+	// The runs the entity's owner has too.
+	internal List<ReplicatedRun> Runs { get; } = [];
+
+	internal uint NextRun { get; set; } = 1;
 
 	internal bool HasRemovedGraphs
 	{
@@ -396,9 +402,7 @@ public sealed class ReplicatedEntity
 			AbilityBehaviorContext context =
 				behavior.Processor.GraphContext.ActivationContext as AbilityBehaviorContext ?? binding.Context;
 
-			// A graph clients run nothing of still goes to an owner that takes its run in.
-			if (behavior.Processor.Graph.NetworkTable.RunsOnClients
-				|| context.InstanceHandle.AbilityInstance is { IsFromOutside: true, RunsOnOwner: true })
+			if (behavior.Processor.Graph.NetworkTable.RunsOnClients)
 			{
 				GraphFor(behavior.Processor, context, server, tick).Capture(tick);
 			}
@@ -411,6 +415,35 @@ public sealed class ReplicatedEntity
 				graph.Remove(tick);
 				_graphsByProcessor.Remove(graph.Processor);
 			}
+		}
+	}
+
+	// Looks at the runs the entity's owner has too, whatever their behavior: one seen for the first time gets a
+	// record, and one that was there and isn't any more is marked ended.
+	internal void CaptureRuns(long tick)
+	{
+		_runs.Clear();
+
+		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
+		{
+			if (PredictionScope.Lists(handle.Ability!))
+			{
+				handle.Ability!.AddRunsOnOwner(_runs);
+			}
+		}
+
+		foreach (ReplicatedRun run in Runs)
+		{
+			// What's left is new, one that ended and is back after a restore too.
+			if (run.EndedStamp is null && !_runs.Remove(run.Run))
+			{
+				run.End(tick);
+			}
+		}
+
+		foreach (AbilityInstance run in _runs)
+		{
+			Runs.Add(new ReplicatedRun(NextRun++, run, tick));
 		}
 	}
 

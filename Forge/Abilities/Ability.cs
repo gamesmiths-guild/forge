@@ -600,6 +600,24 @@ internal sealed class Ability
 		}
 	}
 
+	// The running instances the client predicting the owner has too, in the order they started.
+	internal void AddRunsOnOwner(List<AbilityInstance> runs)
+	{
+		foreach (AbilityInstance instance in _activeInstances)
+		{
+			if (instance.RunsOnOwner)
+			{
+				runs.Add(instance);
+			}
+		}
+	}
+
+	// What the instance's behavior was started with, or 0 when it has none.
+	internal float MagnitudeOf(AbilityInstance instance)
+	{
+		return _behaviors.TryGetValue(instance, out BehaviorBinding binding) ? binding.Context.Magnitude : 0;
+	}
+
 	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
 		IAbilityBehavior? behavior = CreateBehavior(instance);

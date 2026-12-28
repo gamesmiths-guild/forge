@@ -38,7 +38,7 @@ Every value variable of a graph clients run something of travels to every client
 
 Shared variables and activation data don't travel. A graph whose presentation needs them copies them into a graph variable, with a Set Variable node or the data binder of `GraphAbilityBehavior<TData>`.
 
-The owner of an entity gets only the runs it doesn't predict. A graph that clients run nothing of sends nothing at all. A run too short for any send to see it, one that started and ended between two, still brings its actions. So does an entity that goes: its last events, the burst it made as it died, go with its despawn, and play before it's taken away.
+The owner of an entity gets the graphs of only the runs it doesn't predict. A graph that clients run nothing of sends nothing at all. A run too short for any send to see it, one that started and ended between two, still brings its actions. So does an entity that goes: its last events, the burst it made as it died, go with its despawn, and play before it's taken away.
 
 An ability's graph travels as the ability's index, so one the registry doesn't list runs on the server alone. `ReplicationServer.AbilityNotListed` is raised the first time it runs a graph clients would run something of.
 

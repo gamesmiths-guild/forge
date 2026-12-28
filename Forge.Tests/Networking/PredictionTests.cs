@@ -59,6 +59,7 @@ public class PredictionTests
 		"state.answering",
 		"ability.dash",
 		"ability.answer",
+		"ability.idol",
 		"cue.dash",
 		"cue.trail",
 		"cue.fire",
@@ -215,6 +216,243 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(1, "only taking it in needs one");
 		AssertRunsEnd(rig);
 		Find(player, rig.Assets.Poise).Should().BeNull("it goes with its run on both");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void The_owner_takes_in_a_run_without_a_graph(bool isCoded)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player other = rig.AddDummy();
+		rig.Idle(10);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			isCoded ? rig.ServerAssets.Hold : rig.ServerAssets.Stance,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, isCoded ? rig.Assets.Hold : rig.Assets.Stance)!;
+		long corrections = rig.Mirror.Corrections;
+
+		ability.TryActivate(out _, other, 2.5f).Should().BeTrue();
+		rig.Idle(30);
+
+		here.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "only taking it in needs one");
+
+		if (isCoded)
+		{
+			rig.Assets.Held!.Target.Should().Be(mirrored);
+			rig.Assets.Held.Magnitude.Should().Be(2.5f);
+		}
+
+		ability.Cancel();
+		rig.Idle(30);
+
+		here.IsActive.Should().BeFalse();
+		here.IsValid.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections + 2);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_run_the_server_never_had_ends(bool isCoded)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			isCoded ? rig.ServerAssets.Hold : rig.ServerAssets.Vow,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, isCoded ? rig.Assets.Hold : rig.Assets.Vow)!;
+
+		rig.LosesClientPackets = true;
+		rig.Press("right");
+		here.IsActive.Should().BeTrue();
+		rig.Idle(20);
+		rig.LosesClientPackets = false;
+		rig.Idle(20);
+
+		ability.IsActive.Should().BeFalse("the press never arrived");
+		here.IsActive.Should().BeFalse();
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		rig.Press("right");
+		rig.Idle(30);
+		ability.IsActive.Should().BeTrue();
+		here.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections, "both ran the press");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_run_only_the_server_s_tick_started_starts_here_too(bool isCoded)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			isCoded ? rig.ServerAssets.Hold : rig.ServerAssets.Vow,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, isCoded ? rig.Assets.Hold : rig.Assets.Vow)!;
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPresses("right");
+		rig.Idle(30);
+
+		ability.IsActive.Should().BeTrue();
+		here.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "only starting it needs one");
+
+		ability.Cancel();
+		rig.Idle(30);
+		here.IsActive.Should().BeFalse();
+		rig.Mirror.Corrections.Should().Be(corrections + 2);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true, 5)]
+	[InlineData(false, 5)]
+	[InlineData(true, 200)]
+	[InlineData(false, 200)]
+	public void A_run_that_only_ended_here_starts_again(bool isCoded, int ticks)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			isCoded ? rig.ServerAssets.Hold : rig.ServerAssets.Vow,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, isCoded ? rig.Assets.Hold : rig.Assets.Vow)!;
+		rig.Press("right");
+		rig.Idle(ticks);
+		here.IsActive.Should().BeTrue();
+		long corrections = rig.Mirror.Corrections;
+
+		for (int i = 1; i <= 3; i++)
+		{
+			here.Cancel();
+			rig.Idle(60);
+
+			ability.IsActive.Should().BeTrue();
+			here.IsActive.Should().BeTrue();
+			rig.Mirror.Corrections.Should().BeLessThanOrEqualTo(corrections + (2 * i));
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_starts_again_once_nothing_ends_it_here_anymore(bool isFromOutside)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Hold,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Hold)!;
+		StartHold(rig, ability, isFromOutside);
+		bool endsHere = true;
+
+		player.Abilities.OnAbilityActivated += x =>
+		{
+			if (x == here && endsHere)
+			{
+				here.Cancel();
+			}
+		};
+
+		here.Cancel();
+		rig.Idle(30);
+		endsHere = false;
+		rig.Idle(60);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+
+		ability.IsActive.Should().BeTrue();
+		here.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_that_ends_here_at_once_is_not_started_at_every_check(bool isFromOutside)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Hold,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Hold)!;
+		StartHold(rig, ability, isFromOutside);
+		int starts = 0;
+
+		player.Abilities.OnAbilityActivated += x =>
+		{
+			if (x == here)
+			{
+				starts++;
+				here.Cancel();
+			}
+		};
+
+		here.Cancel();
+		rig.Idle(240);
+
+		starts.Should().BeLessThan(20, "each time it waits twice as long");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_starts_here_in_place_of_one_the_server_ended_the_tick_before()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Vow,
+			1,
+			LevelComparison.None,
+			null);
+		rig.Idle(20);
+		rig.Press("right");
+		rig.Idle(30);
+		AbilityHandle here = Find(player, rig.Assets.Vow)!;
+		here.IsActive.Should().BeTrue();
+		long corrections = rig.Mirror.Corrections;
+
+		ability.Cancel();
+		rig.ServerPresses("right");
+		rig.Idle(30);
+
+		ability.IsActive.Should().BeTrue();
+		here.IsActive.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the old run ends before the new one starts");
 	}
 
 	[Theory]
@@ -822,6 +1060,28 @@ public class PredictionTests
 		}
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_goes_with_the_end_of_its_run()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		ActiveEffectHandle? gift = null;
+		rig.ServerPlayer.Abilities.OnAbilityEnded += _ =>
+			rig.ServerPlayer.EffectsManager.RemoveEffect(gift!);
+
+		gift = rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(
+			GiftOf(rig.ServerAssets.Poise, 1, EffectVisibility.ServerOnly, DurationType.Infinite),
+			new EffectOwnership(rig.ServerPlayer, rig.ServerPlayer)));
+		Run(rig, rig.ServerAssets.Poise, rig.ServerPlayer);
+		rig.Idle(15);
+		Find(player, rig.Assets.Poise)!.IsActive.Should().BeTrue();
+		rig.Idle(60);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Poise).Should().BeNull();
+		Find(player, rig.Assets.Poise).Should().BeNull();
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false, "effect")]
@@ -1198,15 +1458,33 @@ public class PredictionTests
 		});
 		rig.Assets.OnEcho = x => Once(x, rig.Assets);
 		rig.Idle(10);
+		var ended = new List<long>();
+		var endedThere = new List<long>();
 		long corrections = rig.Mirror.Corrections;
 
 		rig.Press("right");
 		rig.Idle(20);
 
-		Find(rig.ServerPlayer, rig.ServerAssets.Trinket)!.IsActive.Should().BeTrue();
-		Find(player, rig.Assets.Trinket)!.IsActive.Should().BeTrue();
-		rig.Idle(12);
+		AbilityHandle trinket = Find(player, rig.Assets.Trinket)!;
+		AbilityHandle trinketThere = Find(rig.ServerPlayer, rig.ServerAssets.Trinket)!;
+		trinket.IsActive.Should().BeTrue();
+		trinketThere.IsActive.Should().BeTrue();
+		player.Abilities.OnAbilityEnded += x => Note(x, trinket, ended, rig.Client.Clock.Tick);
+		rig.ServerPlayer.Abilities.OnAbilityEnded += x => Note(x, trinketThere, endedThere, rig.Server.Clock.Tick);
+		rig.Idle(60);
+
+		endedThere.Should().ContainSingle();
+		ended.Should().Equal(endedThere, "the run here is the server's");
+		trinket.IsValid.Should().Be(!once);
 		rig.Mirror.Corrections.Should().Be(corrections + 1);
+
+		static void Note(AbilityEndedData data, AbilityHandle handle, List<long> ended, long tick)
+		{
+			if (data.Ability == handle)
+			{
+				ended.Add(tick);
+			}
+		}
 
 		static void Once(Player player, Assets assets)
 		{
@@ -3302,6 +3580,35 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_started_in_the_tick_that_granted_its_ability_starts_here_too()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.AddDummy();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		var activated = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += activated.Add;
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(
+				new Effect(rig.Assets.Bequest, new EffectOwnership(mirrored, mirrored))),
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Bequest, new EffectOwnership(gone, gone)));
+				Run(rig, rig.ServerAssets.Trinket, gone);
+			});
+
+		activated.Distinct().Should().HaveCount(2, "the echo ran, and the trinket after it");
+		rig.Mirror.Corrections.Should().Be(1, "one brings both the ability and its run");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_effect_handed_to_the_server_s_source_grants_the_ability_of_that_source()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -3328,6 +3635,50 @@ public class PredictionTests
 		started.Should().ContainSingle("the server starts the ability of the source it named");
 		player.Abilities.TryGetAbility(rig.Assets.Trinket, out _, mirrored).Should().BeFalse();
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "one takes the run in, and nothing is left to settle");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_the_server_s_effect_starts_as_it_lands_is_here_though_a_wrong_one_blocked_it(bool isFromOutside)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.AddDummy();
+		Player gone = rig.AddDummy();
+		rig.Server.Replication!.Unregister(gone);
+		rig.Idle(10);
+		IForgeEntity mirrored = rig.Mirror.Entities.Single(x => x != player);
+		ActiveEffectHandle? outside = isFromOutside
+			? rig.ServerPlayer.EffectsManager.ApplyEffect(
+				new Effect(rig.ServerAssets.Shrine, new EffectOwnership(null, null)))
+			: null;
+		rig.Idle(20);
+
+		EchoOnBoth(
+			rig,
+			player,
+			x =>
+			{
+				if (!isFromOutside)
+				{
+					x.EffectsManager.ApplyEffect(
+						new Effect(rig.Assets.Shrine, new EffectOwnership(mirrored, mirrored)));
+				}
+			},
+			x =>
+			{
+				if (outside is not null)
+				{
+					x.EffectsManager.RemoveEffect(outside, forceRemoval: true);
+				}
+
+				x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Shrine, new EffectOwnership(gone, gone)));
+			});
+
+		rig.ServerPlayer.Abilities.GrantedAbilities.Should().ContainSingle(x => x.IsActive);
+		player.Abilities.GrantedAbilities.Should().ContainSingle(x => x.IsActive);
 	}
 
 	[Theory]
@@ -5288,6 +5639,21 @@ public class PredictionTests
 		handle!.TryActivate(out _).Should().BeTrue();
 	}
 
+	private static void StartHold(Rig rig, AbilityHandle ability, bool isFromOutside)
+	{
+		if (isFromOutside)
+		{
+			ability.TryActivate(out _).Should().BeTrue();
+		}
+		else
+		{
+			rig.Press("right");
+		}
+
+		rig.Idle(15);
+		ability.IsActive.Should().BeTrue();
+	}
+
 	// Bound to right, it runs for half a second, and on the server alone does something as a node of its runs.
 	private static void GrantScheme(Player player, Assets assets, string when, Action<Player> act)
 	{
@@ -5552,6 +5918,12 @@ public class PredictionTests
 		// Grants the trinket: a new owner's stack takes it over.
 		public EffectData Heirloom { get; }
 
+		// Runs on, one at a time whatever granted it.
+		public AbilityData Idol { get; }
+
+		// Grants the idol, and starts it.
+		public EffectData Shrine { get; }
+
 		// Two seconds long: each owner has a stack of its own.
 		public EffectData Grudge { get; }
 
@@ -5600,6 +5972,15 @@ public class PredictionTests
 
 		// The last run of the keepsake that runs on.
 		public AbilityBehaviorContext? Held { get; set; }
+
+		// Held until something ends it: a coded behavior's.
+		public AbilityData Hold { get; }
+
+		// Held the same way by its graph, for a minute.
+		public AbilityData Vow { get; }
+
+		// Held the same way, with no behavior at all.
+		public AbilityData Stance { get; }
 
 		// Half a second, for the server alone to know of: blocks the answer.
 		public EffectData Hush { get; }
@@ -5855,6 +6236,11 @@ public class PredictionTests
 						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(2))))),
 			];
 			Trinket = new AbilityData("Trinket", behaviorFactory: () => new GraphAbilityBehavior(wait));
+			Graph vow = Wait(60);
+			Vow = new AbilityData(
+				"Vow",
+				behaviorFactory: () => new GraphAbilityBehavior(vow),
+				inputBinding: AbilityInputBinding.ForAction("right"));
 
 			Lunge = new AbilityData(
 				"Lunge",
@@ -5866,17 +6252,38 @@ public class PredictionTests
 				"Ripple",
 				behaviorFactory: () => new GraphAbilityBehavior(keepsake),
 				inputBinding: AbilityInputBinding.ForAction("right"));
-			var hold = new AbilityData(
+			Stance = new AbilityData("Stance");
+			Hold = new AbilityData(
 				"Hold",
 				behaviorFactory: () => new HoldBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("right"));
-			KeepsakeLoan = LoanOf("Keepsake loan", ripple, hold);
+			KeepsakeLoan = LoanOf("Keepsake loan", ripple, Hold);
 
 			Echo = new AbilityData(
 				"Echo",
 				behaviorFactory: () => new EchoBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("right"));
 			Bequest = LoanOf("Bequest", Trinket);
+			Idol = new AbilityData(
+				"Idol",
+				abilityTags: Container("ability.idol"),
+				blockAbilitiesWithTag: Container("ability.idol"),
+				behaviorFactory: () => new HoldBehavior(this));
+			Shrine = new EffectData(
+				"Shrine",
+				new DurationData(DurationType.Infinite),
+				effectComponents:
+				[
+					new GrantAbilityEffectComponent(
+					[
+						new GrantAbilityConfig(
+							Idol,
+							new ScalableInt(1),
+							AbilityDeactivationPolicy.CancelImmediately,
+							AbilityDeactivationPolicy.CancelImmediately,
+							TryActivateOnGrant: true),
+					]),
+				]);
 			Cleanse = new EffectData(
 				"Cleanse",
 				new DurationData(
@@ -6061,6 +6468,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://keepsake-loan", KeepsakeLoan);
 			Registry.Register(AssetKind.Effect, "uid://bequest", Bequest);
 			Registry.Register(AssetKind.Effect, "uid://heirloom", Heirloom);
+			Registry.Register(AssetKind.Effect, "uid://shrine", Shrine);
 			Registry.Register(AssetKind.Effect, "uid://cleanse", Cleanse);
 			Registry.Register(AssetKind.Effect, "uid://hurry", Hurry);
 			Registry.Register(AssetKind.Effect, "uid://rally", Rally);
@@ -6077,10 +6485,13 @@ public class PredictionTests
 			}
 
 			Registry.Register(AssetKind.Ability, "uid://ripple", ripple);
-			Registry.Register(AssetKind.Ability, "uid://hold", hold);
+			Registry.Register(AssetKind.Ability, "uid://hold", Hold);
+			Registry.Register(AssetKind.Ability, "uid://stance", Stance);
+			Registry.Register(AssetKind.Ability, "uid://vow", Vow);
 			Registry.Register(AssetKind.Ability, "uid://echo", Echo);
 			Registry.Register(AssetKind.Ability, "uid://mentor", Mentor);
 			Registry.Register(AssetKind.Ability, "uid://trinket", Trinket);
+			Registry.Register(AssetKind.Ability, "uid://idol", Idol);
 			Registry.Register(AssetKind.Ability, "uid://lunge", Lunge);
 			Registry.Register(AssetKind.Ability, "uid://tiring", tiring);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
@@ -6203,13 +6614,13 @@ public class PredictionTests
 			return graph;
 		}
 
-		private static Graph Wait()
+		private static Graph Wait(double seconds = 0.5)
 		{
 			var graph = new Graph();
 			var wait = new TimerNode();
 			graph.AddNode(wait);
 			graph.VariableDefinitions.DefineProperty(
-				"length", new VariantResolver(new Variant128(0.5), typeof(double)));
+				"length", new VariantResolver(new Variant128(seconds), typeof(double)));
 			wait.BindInput(TimerNode.DurationInput, "length");
 			graph.AddConnection(new Connection(
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
@@ -6948,6 +7359,7 @@ public class PredictionTests
 		private Player? _freed;
 		private double _time;
 		private TagContainer? _inputEvents;
+		private string? _serverPress;
 
 		public Assets ServerAssets { get; } = new();
 
@@ -7003,6 +7415,17 @@ public class PredictionTests
 			{
 				field = value;
 				_serverLink.Conditions = value ? _conditions with { LossRate = 1 } : _conditions;
+			}
+		}
+
+		// Whether what the client sends is lost, on top of the link's conditions.
+		public bool LosesClientPackets
+		{
+			get;
+			set
+			{
+				field = value;
+				_clientLink.Conditions = value ? _conditions with { LossRate = 1 } : _conditions;
 			}
 		}
 
@@ -7113,6 +7536,14 @@ public class PredictionTests
 			Step();
 		}
 
+		// One step in which the server's player has a press the client never made.
+		public void ServerPresses(string action)
+		{
+			_serverPress = action;
+			Step();
+			_serverPress = null;
+		}
+
 		public void Press(string action)
 		{
 			int slot = _actions.IndexOf(action);
@@ -7200,6 +7631,12 @@ public class PredictionTests
 			Server.Update(_time);
 			Server.Replication!.Send(Server.Clock.Tick - 1);
 			Server.TakeInput(Server.Clock.Tick, _inputEvents);
+
+			if (_serverPress is not null)
+			{
+				ulong bit = 1UL << _actions.IndexOf(_serverPress);
+				ServerPlayer.Input!.Submit(new InputFrame { Held = bit, Pressed = bit });
+			}
 
 			if (ServerPlayer is not null)
 			{

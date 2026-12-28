@@ -47,10 +47,11 @@ public sealed class ReplicationClient
 	private enum ArrivalKind
 	{
 		Unblock = 0,
-		Effect = 1,
-		Abilities = 2,
-		Run = 3,
-		Block = 4,
+		RunEnds = 1,
+		Effect = 2,
+		Abilities = 3,
+		Run = 4,
+		Block = 5,
 	}
 
 	private readonly NetworkSession _session;
@@ -76,6 +77,7 @@ public sealed class ReplicationClient
 
 	// The predictions a packet checks, kept between packets so a check allocates no list of its own.
 	private readonly List<Prediction> _checks = [];
+	private readonly List<AbilityInstance> _runs = [];
 
 	private readonly List<Prediction> _unjoined = [];
 	private readonly List<Prediction> _rejoining = [];
@@ -859,22 +861,32 @@ public sealed class ReplicationClient
 		return floor;
 	}
 
-	// A run the server started from outside this client's own entity's ticks, which this client takes in: known from
-	// its start until the server says it ended.
-	private static void KnowRun(Prediction prediction, uint instance, GraphCreation? creation, bool removed)
+	// The runs the server has of the abilities this client predicts: each known from its start until the server says it
+	// ended.
+	private static void ReadRuns(BitReader reader, Prediction? prediction, long tick)
 	{
-		if (removed)
+		int count = ReplicationCodec.ReadCount(reader);
+
+		for (int i = 0; i < count; i++)
 		{
-			prediction.Runs.Remove(instance);
-		}
-		else if (creation is GraphCreation created && created.AfterTick is long after)
-		{
-			prediction.Runs[instance] = new Prediction.ServerRun(
-				created.AbilityNumber,
-				created.Target,
-				created.Level,
-				created.Magnitude,
-				after);
+			uint id = ReplicationCodec.ReadUInt(reader);
+
+			if (reader.ReadBool())
+			{
+				long endedAfter = tick - reader.ReadVarInt();
+				prediction?.EndRun(id, endedAfter, tick);
+				continue;
+			}
+
+			var run = new Prediction.ServerRun(
+				reader.ReadBool(),
+				ReplicationCodec.ReadUInt(reader),
+				ReplicationCodec.ReadEntityId(reader),
+				ReplicationCodec.ReadInt(reader),
+				reader.ReadFloat(),
+				tick - reader.ReadVarInt());
+
+			prediction?.Runs[id] = run;
 		}
 	}
 
@@ -1358,6 +1370,11 @@ public sealed class ReplicationClient
 		if (reader.ReadBool())
 		{
 			ReadGraphs(reader, mirror, tick);
+		}
+
+		if (reader.ReadBool())
+		{
+			ReadRuns(reader, mirror?.Prediction, tick);
 		}
 
 		if (reader.ReadBool())
@@ -1883,7 +1900,7 @@ public sealed class ReplicationClient
 				throw new MalformedPacketException($"{instance} is not a graph instance.");
 			}
 
-			GraphCreation? creation = reader.ReadBool() ? ReadGraphCreation(reader, tick) : null;
+			GraphCreation? creation = reader.ReadBool() ? ReadGraphCreation(reader) : null;
 			_graphStates.Clear();
 			_graphValues.Clear();
 			_graphArrays.Clear();
@@ -1907,19 +1924,14 @@ public sealed class ReplicationClient
 
 			bool removed = reader.ReadBool();
 
-			if (mirror?.Prediction is Prediction prediction
-				&& (creation?.AfterTick is not null || prediction.Runs.ContainsKey((uint)instance)))
-			{
-				KnowRun(prediction, (uint)instance, creation, removed);
-			}
-			else if (mirror is not null)
+			if (mirror is not null)
 			{
 				ApplyGraph(mirror, (uint)instance, creation, states, removed, tick);
 			}
 		}
 	}
 
-	private GraphCreation ReadGraphCreation(BitReader reader, long tick)
+	private GraphCreation ReadGraphCreation(BitReader reader)
 	{
 		int ability = ReplicationCodec.ReadCount(reader, int.MaxValue);
 
@@ -1932,9 +1944,7 @@ public sealed class ReplicationClient
 		uint source = ReplicationCodec.ReadEntityId(reader);
 		int level = ReplicationCodec.ReadInt(reader);
 		float magnitude = reader.ReadFloat();
-		long? afterTick = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
-		uint number = afterTick is null ? 0 : ReplicationCodec.ReadUInt(reader);
-		return new GraphCreation(ability, target, source, level, magnitude, afterTick, number);
+		return new GraphCreation(ability, target, source, level, magnitude);
 	}
 
 	private void ReadGraphStates(BitReader reader)
@@ -2358,15 +2368,6 @@ public sealed class ReplicationClient
 				}
 			}
 
-			foreach (KeyValuePair<uint, Prediction.ServerRun> run in prediction.Runs)
-			{
-				if (!prediction.TakenRuns.ContainsKey(run.Key))
-				{
-					from = Math.Min(from, Math.Max(run.Value.AfterTick, prediction.JoinTick));
-					correct = true;
-				}
-			}
-
 			// Blocked tags the entity lacks or keeps against the server's word, and abilities that aren't what it says,
 			// go right from the first tick a change heard of since the last check left them otherwise here, so the
 			// inputs since meet them as the server's ticks did.
@@ -2419,20 +2420,32 @@ public sealed class ReplicationClient
 				correct = true;
 			}
 
-			foreach (KeyValuePair<uint, AbilityInstance> taken in prediction.TakenRuns.ToArray())
+			// The runs, with their abilities known by the server's numbers. What's left is one the server doesn't have.
+			_runs.Clear();
+
+			foreach (GrantedAbilitySnapshot granted in prediction.History.SnapshotAt(tick).Abilities.Abilities)
 			{
-				if (prediction.Runs.ContainsKey(taken.Key))
+				foreach (Ability.InstanceSnapshot run in granted.State.ActiveInstances)
 				{
-					continue;
+					if (run.Instance.RunsOnOwner && PredictionScope.Lists(granted.Ability))
+					{
+						_runs.Add(run.Instance);
+					}
 				}
+			}
 
-				if (!taken.Value.IsActive)
+			prediction.ForgetRunsBefore(floor);
+			prediction.MatchRuns(_runs);
+			correct |= prediction.NoteWrongRuns(_runs, tick);
+
+			foreach (KeyValuePair<uint, Prediction.ServerRun> run in prediction.Runs)
+			{
+				if (run.Value.End is null
+					&& (!prediction.TakenRuns.ContainsKey(run.Key) || prediction.EndedRuns.Contains(run.Key)))
 				{
-					prediction.TakenRuns.Remove(taken.Key);
-					continue;
+					from = Math.Min(from, Math.Max(run.Value.AfterTick, prediction.JoinTick));
+					correct = true;
 				}
-
-				correct = true;
 			}
 		}
 
@@ -2441,6 +2454,7 @@ public sealed class ReplicationClient
 			foreach (Prediction prediction in checks)
 			{
 				prediction.ConfirmedTick = tick;
+				prediction.RunRetries.Clear();
 				Confirmations++;
 			}
 		}
@@ -2575,12 +2589,15 @@ public sealed class ReplicationClient
 						index,
 						x.Key))
 					.Concat(prediction.Runs
-						.Where(x => !prediction.TakenRuns.TryGetValue(x.Key, out AbilityInstance? run) || !run.IsActive)
+						.Where(x => prediction.HasToStart(x.Key, from))
 						.Select(x => new Arrival(
 							Math.Max(Math.Max(x.Value.AfterTick, prediction.JoinTick), from),
 							ArrivalKind.Run,
 							index,
 							x.Key)))
+					.Concat(prediction.RunEnds()
+						.Where(x => x <= tick)
+						.Select(x => new Arrival(Math.Max(x, from), ArrivalKind.RunEnds, index, 0)))
 					.Concat(Enumerable.Range(0, prediction.BlockedChanges.Count)
 						.Where(x => x + 1 == prediction.BlockedChanges.Count
 							|| prediction.BlockedChanges[x + 1].After > from)
@@ -2634,6 +2651,12 @@ public sealed class ReplicationClient
 							prediction.BlockedChanges[(int)arrival.Key].Value,
 							adding: arrival.Kind == ArrivalKind.Block),
 						ref failure);
+					continue;
+				}
+
+				if (arrival.Kind == ArrivalKind.RunEnds)
+				{
+					EndRuns(prediction, arrival.After, ref failure);
 					continue;
 				}
 
@@ -2881,7 +2904,7 @@ public sealed class ReplicationClient
 		return taken;
 	}
 
-	// A run the server started from outside the entity's ticks, started here as the server did.
+	// Starts a run of the server's here as the server did.
 	private void StartRun(Prediction prediction, uint id, ref ExceptionDispatchInfo? failure)
 	{
 		Prediction.ServerRun server = prediction.Runs[id];
@@ -2910,6 +2933,7 @@ public sealed class ReplicationClient
 		if (run is not null)
 		{
 			prediction.TakenRuns[id] = run;
+			prediction.StartedRuns.Add(id);
 		}
 	}
 
@@ -3131,15 +3155,9 @@ public sealed class ReplicationClient
 			failure ??= settling;
 		}
 
-		foreach (KeyValuePair<uint, AbilityInstance> taken in prediction.TakenRuns.ToArray())
-		{
-			if (!prediction.Runs.ContainsKey(taken.Key))
-			{
-				prediction.TakenRuns.Remove(taken.Key);
-				Attempt(taken.Value.Cancel, ref failure);
-			}
-		}
+		EndRuns(prediction, tick, ref failure, isChecked: true);
 
+		prediction.NoteEndedRuns(tick);
 		SettleAbilities(prediction, tick, ref failure);
 		Attempt(() => SettleTags(entity.Tags, prediction.Tags), ref failure);
 		Attempt(
@@ -3147,6 +3165,37 @@ public sealed class ReplicationClient
 			ref failure);
 		prediction.SettleRuns(tick, ref failure);
 		SettleValues(mirror, ref failure);
+	}
+
+	// Ends the runs that the server had ended by the tick, and the ones it never had: those known by then, or, at the
+	// tick a packet checks, every one.
+	private void EndRuns(
+		Prediction prediction,
+		long tick,
+		ref ExceptionDispatchInfo? failure,
+		bool isChecked = false)
+	{
+		_runs.Clear();
+
+		foreach (AbilityHandle handle in prediction.Entity.Abilities.GrantOrder)
+		{
+			if (PredictionScope.Lists(handle.Ability!))
+			{
+				handle.Ability!.AddRunsOnOwner(_runs);
+			}
+		}
+
+		prediction.MatchRuns(_runs);
+
+		if (isChecked)
+		{
+			prediction.NoteWrongRuns(_runs, tick);
+		}
+
+		foreach (AbilityInstance run in prediction.WrongRuns(_runs, tick))
+		{
+			Attempt(run.Cancel, ref failure);
+		}
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
@@ -3848,9 +3897,7 @@ public sealed class ReplicationClient
 		uint Target,
 		uint Source,
 		int Level,
-		float Magnitude,
-		long? AfterTick,
-		uint AbilityNumber);
+		float Magnitude);
 
 	// A state clients run, running on the server as an activation it numbered, for some ticks before the packet's.
 	private readonly record struct RunningState(int State, ulong Activation, int Ticks);

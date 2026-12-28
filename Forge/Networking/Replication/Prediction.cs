@@ -31,6 +31,13 @@ internal sealed class Prediction(
 	double fixedDeltaTime,
 	SpawnKey? key)
 {
+	private readonly List<uint> _forgotten = [];
+
+	// The runs a check found here that the server never had, each with the tick it was checked at.
+	private readonly List<RefusedRun> _refused = [];
+
+	private readonly HashSet<uint> _unmatched = [];
+
 	public IForgeEntity Entity { get; } = entity;
 
 	public EntityHistory History { get; } = new EntityHistory(entity, capacity, fixedDeltaTime);
@@ -91,11 +98,21 @@ internal sealed class Prediction(
 	// This machine's copies of the effects that landed on the server's entity from outside its ticks.
 	public Dictionary<uint, ActiveEffect> Taken { get; } = [];
 
-	// The runs the server started from outside the entity's ticks, by instance, while they run there.
+	// The runs the server has of the abilities this client predicts, by the server's number for each. One that ended
+	// stays while a correction can go back to before the client heard of it.
 	public Dictionary<uint, ServerRun> Runs { get; } = [];
 
-	// This machine's runs started for those.
+	// This machine's run for each of those, from the first time there is one.
 	public Dictionary<uint, AbilityInstance> TakenRuns { get; } = [];
+
+	// The ones this client started for the server.
+	public HashSet<uint> StartedRuns { get; } = [];
+
+	// The ones that ended here though the server's go on, which the next check starts again.
+	public HashSet<uint> EndedRuns { get; } = [];
+
+	// When each can next start again, kept until a tick agrees.
+	public Dictionary<uint, RunRetry> RunRetries { get; } = [];
 
 	public QuantizedBody? Body { get; set; }
 
@@ -264,6 +281,161 @@ internal sealed class Prediction(
 		return Entity.Abilities.GrantOrder.Find(x => x.Ability!.ServerNumber == serverNumber)?.Ability;
 	}
 
+	// Finds this machine's run for each of the server's among the ones a tick left here, and leaves the list with those
+	// the server never had. One the entity's own ticks started is the one of the same ability that started after the
+	// same tick, or before the entity joined on both.
+	public void MatchRuns(List<AbilityInstance> here)
+	{
+		_unmatched.Clear();
+
+		foreach (KeyValuePair<uint, ServerRun> run in Runs)
+		{
+			if (!TakenRuns.TryGetValue(run.Key, out AbilityInstance? taken) || !here.Remove(taken))
+			{
+				_unmatched.Add(run.Key);
+			}
+		}
+
+		foreach (uint id in _unmatched)
+		{
+			ServerRun run = Runs[id];
+
+			for (int i = 0; i < here.Count && !run.IsFromOutside; i++)
+			{
+				if (here[i].ServerAbilityNumber == run.AbilityNumber
+					&& Math.Max(here[i].AfterTick, JoinTick) == Math.Max(run.AfterTick, JoinTick))
+				{
+					TakenRuns[id] = here[i];
+					here.RemoveAt(i);
+					break;
+				}
+			}
+		}
+	}
+
+	// Remembers the runs a check left without one of the server's. Returns whether any run here has to end.
+	public bool NoteWrongRuns(List<AbilityInstance> unmatched, long tick)
+	{
+		foreach (AbilityInstance run in unmatched)
+		{
+			if (!IsRefused(run))
+			{
+				_refused.Add(new RefusedRun(run.ServerAbilityNumber, run.AfterTick, tick));
+			}
+		}
+
+		foreach (KeyValuePair<uint, ServerRun> run in Runs)
+		{
+			if (HasToEnd(run.Key, tick))
+			{
+				return true;
+			}
+		}
+
+		return unmatched.Count > 0;
+	}
+
+	// The runs here that have to have ended by the tick: the server's had, or the server never had it.
+	public AbilityInstance[] WrongRuns(List<AbilityInstance> unmatched, long tick)
+	{
+		return
+		[
+			.. Runs.Keys.Where(x => HasToEnd(x, tick)).Select(x => TakenRuns[x]),
+			.. unmatched.Where(x => x.AfterTick < tick && IsRefused(x)),
+		];
+	}
+
+	// The ticks a run here has to have ended by.
+	public IEnumerable<long> RunEnds()
+	{
+		return Runs.Values
+			.Where(x => x.End is not null)
+			.Select(x => x.End!.Value.AfterTick)
+			.Concat(_refused.Select(x => x.AfterTick + 1))
+			.Distinct();
+	}
+
+	public void EndRun(uint id, long afterTick, long heardAt)
+	{
+		if (Runs.TryGetValue(id, out ServerRun run) && run.End is null)
+		{
+			Runs[id] = run with { End = new RunEnd(afterTick, heardAt) };
+		}
+	}
+
+	// Forgets the runs that ended before any tick a correction can go back to.
+	public void ForgetRunsBefore(long oldest)
+	{
+		_forgotten.Clear();
+
+		foreach (KeyValuePair<uint, ServerRun> run in Runs)
+		{
+			if (run.Value.End?.HeardAt < oldest)
+			{
+				_forgotten.Add(run.Key);
+			}
+		}
+
+		foreach (uint id in _forgotten)
+		{
+			Runs.Remove(id);
+			TakenRuns.Remove(id);
+			StartedRuns.Remove(id);
+			EndedRuns.Remove(id);
+			RunRetries.Remove(id);
+		}
+
+		for (int i = _refused.Count - 1; i >= 0; i--)
+		{
+			if (_refused[i].CheckedAt < oldest)
+			{
+				_refused.RemoveAt(i);
+			}
+		}
+	}
+
+	// Notes the ones that a check's tick left ended here though the server's go on. One that keeps ending here waits
+	// twice as long each time, as each start shows.
+	public void NoteEndedRuns(long tick)
+	{
+		EndedRuns.Clear();
+
+		foreach (KeyValuePair<uint, ServerRun> run in Runs)
+		{
+			if (run.Value.End is not null
+				|| !TakenRuns.TryGetValue(run.Key, out AbilityInstance? here)
+				|| here.IsActive)
+			{
+				continue;
+			}
+
+			RunRetry retry = RunRetries.GetValueOrDefault(run.Key, new RunRetry(tick, 1));
+
+			if (tick >= retry.From)
+			{
+				EndedRuns.Add(run.Key);
+				RunRetries[run.Key] = new RunRetry(tick + retry.Wait, retry.Wait * 2);
+			}
+		}
+	}
+
+	// Whether a run of the server's has to be started for it, with the entity rolled back to the tick: one that never
+	// was here or ended here first, or one started for the server that the rollback took away. What else the entity's
+	// own ticks started here starts as they run again.
+	public bool HasToStart(uint id, long from)
+	{
+		ServerRun server = Runs[id];
+
+		if (server.End is not null)
+		{
+			return false;
+		}
+
+		return !TakenRuns.TryGetValue(id, out AbilityInstance? run)
+			|| (!run.IsActive
+				&& (EndedRuns.Contains(id) || (StartedRuns.Contains(id) && run.AfterTick >= from)));
+	}
+
 	// The change that granted the ability on the server, of the ones the timeline can go back to.
 	public ServerChanges<AbilityState[]>.Change? GrantOf(uint serverNumber)
 	{
@@ -282,7 +454,7 @@ internal sealed class Prediction(
 	// the next, which started the run.
 	public bool RunsAlready(Ability ability)
 	{
-		return Runs.Values.Any(x => x.AbilityNumber == ability.ServerNumber);
+		return Runs.Values.Any(x => x.End is null && x.AbilityNumber == ability.ServerNumber);
 	}
 
 	// Has the abilities stand with their runs and tags as the server's did once the tick was over, for a tick it has
@@ -328,13 +500,43 @@ internal sealed class Prediction(
 			&& History.Holds(tick);
 	}
 
+	private bool HasToEnd(uint id, long tick)
+	{
+		return Runs[id].End?.AfterTick <= tick
+			&& TakenRuns.TryGetValue(id, out AbilityInstance? here)
+			&& here.IsActive;
+	}
+
+	private bool IsRefused(AbilityInstance run)
+	{
+		foreach (RefusedRun refused in _refused)
+		{
+			if (refused.Ability == run.ServerAbilityNumber && refused.AfterTick == run.AfterTick)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	public readonly record struct ServerAttribute(int CurrentValue, int BaseValue, int Min, int Max);
 
-	// A run the server started from outside the entity's ticks, after the tick it started after.
+	// A run the server has, and the tick it started after.
 	public readonly record struct ServerRun(
+		bool IsFromOutside,
 		uint AbilityNumber,
 		uint TargetId,
 		int Level,
 		float Magnitude,
-		long AfterTick);
+		long AfterTick,
+		RunEnd? End = null);
+
+	// The first tick whose check can have a run start again, and how long the next one waits after that.
+	public readonly record struct RunRetry(long From, long Wait);
+
+	// The tick a run ended after, or in, and the tick of the packet that said so.
+	public readonly record struct RunEnd(long AfterTick, long HeardAt);
+
+	private readonly record struct RefusedRun(uint Ability, long AfterTick, long CheckedAt);
 }
