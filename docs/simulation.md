@@ -23,7 +23,7 @@ Each tick runs, in order:
 5. **Abilities advance their fixed rail.** Graphs react to the effects as they stand after this tick's expirations. See [Two update rails](statescript/nodes/state/README.md#two-update-rails).
 6. **Projectiles fly.** If the entity has `Shots`, each lightweight projectile it launched before this tick flies its stretch of path. See [Shots](networking/shots.md).
 
-Every stage runs for every entity even if something in one throws, such as an event listener or an ability, so the tick is over for all of them. The first exception comes out of the call after that. It's the same inside a stage: every listener of an event, such as `OnTagsChanged` or `OnValueChanged`, and every subscription of the `EventManager` hears of it even if one before it throws. What a listener ends isn't announced to the ones after it anymore: they hear that an effect or ability ended, never that it was added or granted.
+Every stage runs for every entity even if something in one throws, such as an event listener or an ability, so the tick is over for all of them. The first exception comes out of the call after that. It's the same inside a stage: every listener of an event, such as `OnTagsChanged` or `OnValueChanged`, and every subscription of the `EventManager` hears of it even if one before it throws. What a listener ends isn't announced to the ones after it: they hear that an effect or ability ended, never that it was added or granted.
 
 An exception that comes out of a call, such as `ApplyEffect` or `GrantAbilityPermanently`, doesn't mean that the call did nothing. The effect is applied and the ability granted, and what brought them, such as an effect or a graph's node, still takes them back when it ends.
 
