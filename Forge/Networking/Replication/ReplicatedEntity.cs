@@ -141,6 +141,10 @@ public sealed class ReplicatedEntity
 
 	internal uint NextGraphInstance { get; set; } = 1;
 
+	// The ticks the entity ran with other input than its owner's command, oldest first, while they're recent enough for
+	// the owner to run them again.
+	internal List<RanInput> RanInput { get; } = [];
+
 	// The runs the entity's owner has too.
 	internal List<ReplicatedRun> Runs { get; } = [];
 
@@ -416,6 +420,40 @@ public sealed class ReplicatedEntity
 				_graphsByProcessor.Remove(graph.Processor);
 			}
 		}
+	}
+
+	// Notes the tick if the entity ran it with other input than its owner's command, which the owner takes it ran with
+	// unless told: the command was lost, or the host gave the entity something else.
+	internal void CaptureInput(long tick, InputPlayoutBuffer owner)
+	{
+		if (Entity.Input is not EntityInput input || input.BegunTick != tick)
+		{
+			return;
+		}
+
+		while (RanInput.Count > 0 && RanInput[0].Last < tick - owner.MaxTicksAhead)
+		{
+			RanInput.RemoveAt(0);
+		}
+
+		InputFrame frame = input.Current;
+
+		if (owner.CommandTaken is InputCommand command
+			&& command.Tick == tick
+			&& frame.IsSameAs(command.ToFrame(_tagsManager)))
+		{
+			return;
+		}
+
+		if (RanInput.Count > 0
+			&& RanInput[^1].Last == tick - 1
+			&& frame.IsSameAs(RanInput[^1].Frame.WithoutEdges()))
+		{
+			RanInput[^1] = RanInput[^1] with { Last = tick };
+			return;
+		}
+
+		RanInput.Add(new RanInput(tick, tick, frame));
 	}
 
 	// Looks at the runs the entity's owner has too, whatever their behavior: one seen for the first time gets a

@@ -144,9 +144,12 @@ internal sealed class PredictionTimeline
 	{
 		List<WaitingFrame> waiting = WaitingFrame.Of(_live);
 
-		foreach (WaitingFrame frame in waiting)
+		foreach (Prediction member in Members)
 		{
-			frame.Input.Waiting = _input.At(tick);
+			if (IsInWorld(member))
+			{
+				member.Entity.Input?.Waiting = member.InputFor(tick, _input);
+			}
 		}
 
 		try
@@ -233,7 +236,7 @@ internal sealed class PredictionTimeline
 				{
 					member.Entity.Input?.Waiting = member.History.Holds(tick)
 						? member.History.InputAt(tick)
-						: _input.At(tick);
+						: member.InputFor(tick, _input);
 				}
 			}
 #pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions

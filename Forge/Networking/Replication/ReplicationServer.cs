@@ -66,7 +66,7 @@ public sealed class ReplicationServer
 	private readonly BitWriter _packet = new();
 	private readonly BitWriter _entry = new();
 	private readonly List<EntityView> _candidates = [];
-	private readonly List<MissedInput> _missed = [];
+	private readonly List<RanInput> _ran = [];
 	private readonly List<ushort> _tagScratch = [];
 	private readonly List<ushort> _entryTags = [];
 	private readonly Dictionary<Type, int> _contextCodecs = [];
@@ -381,6 +381,11 @@ public sealed class ReplicationServer
 		foreach (ReplicatedEntity entity in _entityList)
 		{
 			entity.CaptureRuns(tick);
+
+			if (_clients.TryGetValue(entity.Owner, out ClientState? owner))
+			{
+				entity.CaptureInput(tick, owner.Peer.Input);
+			}
 		}
 
 		if (LastSendTick >= 0 && tick - LastSendTick < SendInterval)
@@ -951,7 +956,7 @@ public sealed class ReplicationServer
 
 			try
 			{
-				maxEvent = WriteEntry(client, view, tick);
+				maxEvent = WriteEntry(view, tick);
 			}
 			catch (Exception exception)
 			{
@@ -989,7 +994,7 @@ public sealed class ReplicationServer
 
 	// Writes the view's entry into the entry writer, byte aligned so it can be copied whole, and returns the newest
 	// event sequence it carries.
-	private uint WriteEntry(ClientState client, EntityView view, long tick)
+	private uint WriteEntry(EntityView view, long tick)
 	{
 		ReplicatedEntity entity = view.Entity;
 		_entry.Clear();
@@ -1077,7 +1082,7 @@ public sealed class ReplicationServer
 
 		if (checksPrediction)
 		{
-			WriteMissedInput(client, view, tick);
+			WriteRanInput(view, tick);
 
 			// None could be made if the entity couldn't be captured.
 			_entry.WriteBool(entity.PredictionChecksum is not null);
@@ -1092,49 +1097,43 @@ public sealed class ReplicationServer
 		return maxEvent;
 	}
 
-	// The ticks since what the owner acknowledged that an entity with input ran without the owner's, which runs them
-	// again without it too.
-	private void WriteMissedInput(ClientState client, EntityView view, long tick)
+	// The ticks since what the owner acknowledged that the entity ran with other input than the owner's command, for it
+	// to run them again the same way.
+	private void WriteRanInput(EntityView view, long tick)
 	{
-		_missed.Clear();
-		_entry.WriteBool(_session.GivesInput);
+		_entry.WriteBool(_session.InputTakenAt == tick);
+		_ran.Clear();
 
-		if (!_session.GivesInput)
+		foreach (RanInput ran in view.Entity.RanInput)
 		{
-			return;
-		}
-
-		if (view.Entity.Entity.Input is null)
-		{
-			_entry.WriteBool(false);
-			return;
-		}
-
-		foreach (MissedInput missed in client.Peer.Input.MissedTicks)
-		{
-			long first = Math.Max(missed.First, view.Acked + 1);
-			long last = Math.Min(missed.Last, tick);
-
-			if (first <= last)
+			if (ran.Last > view.Acked && ran.First <= tick)
 			{
-				_missed.Add(missed with { First = first, Last = last });
+				_ran.Add(ran.From(view.Acked + 1));
 			}
 		}
 
-		_entry.WriteBool(_missed.Count > 0);
+		_entry.WriteBool(_ran.Count > 0);
 
-		if (_missed.Count == 0)
+		if (_ran.Count == 0)
 		{
 			return;
 		}
 
-		_entry.WriteVarUInt((ulong)_missed.Count);
+		_entry.WriteVarUInt((ulong)_ran.Count);
 
-		foreach (MissedInput missed in _missed)
+		foreach (RanInput ran in _ran)
 		{
-			_entry.WriteVarUInt((ulong)(tick - missed.Last));
-			_entry.WriteVarUInt((ulong)(missed.Last - missed.First));
-			InputCodec.WriteFrame(_entry, missed.Held, default, _session.Actions);
+			_entry.WriteVarUInt((ulong)(tick - ran.Last));
+			_entry.WriteVarUInt((ulong)(ran.Last - ran.First));
+
+			// The entity can have vectors the commands don't carry.
+			InputCodec.WriteFrame(_entry, ran.Frame.WithoutEvents(), default, InputActionSet.MaxVectors);
+			_entry.WriteVarUInt((ulong)ran.Frame.Events.Count);
+
+			foreach (Tag eventTag in ran.Frame.Events)
+			{
+				_entry.WriteVarUInt(InputCommand.EventIndex(_session.TagsManager, eventTag));
+			}
 		}
 	}
 

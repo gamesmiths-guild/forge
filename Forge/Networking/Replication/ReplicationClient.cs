@@ -740,9 +740,9 @@ public sealed class ReplicationClient
 	}
 
 	// Keeps what was sent for a tick, for the entities that join behind it.
-	internal void NoteSent(in InputCommand command)
+	internal void NoteSent(IReadOnlyList<InputCommand> commands)
 	{
-		_input.NoteSent(in command);
+		_input.NoteSent(commands);
 	}
 
 	internal bool TryWriteAck(BitWriter writer)
@@ -1000,16 +1000,16 @@ public sealed class ReplicationClient
 		return new GrantKey(granted, ReplicationCodec.ReadCount(reader, int.MaxValue));
 	}
 
-	private void ReadMissedInput(BitReader reader, bool isPredicted, long tick)
+	private void ReadRanInput(BitReader reader, Prediction? prediction, long tick)
 	{
 		bool isGiven = reader.ReadBool();
 
-		if (isPredicted)
+		if (prediction is not null)
 		{
 			_input.IsGiven = isGiven;
 		}
 
-		if (!isGiven || !reader.ReadBool())
+		if (!reader.ReadBool())
 		{
 			return;
 		}
@@ -1020,12 +1020,21 @@ public sealed class ReplicationClient
 		{
 			long last = tick - ReplicationCodec.ReadUInt(reader);
 			long first = last - ReplicationCodec.ReadUInt(reader);
-			InputFrame held = InputCodec.ReadFrame(reader, default, _session.Actions);
+			InputFrame frame = InputCodec.ReadFrame(reader, default, InputActionSet.MaxVectors);
+			int eventCount = ReplicationCodec.ReadCount(reader);
 
-			if (isPredicted)
+			for (int j = 0; j < eventCount; j++)
 			{
-				_input.NoteMissed(new MissedInput(first, last, held));
+				uint index = ReplicationCodec.ReadUInt(reader);
+
+				if (index <= ushort.MaxValue
+					&& InputCommand.TryGetEvent(_session.TagsManager, (ushort)index, out Tag eventTag))
+				{
+					frame = frame.WithEvent(eventTag);
+				}
 			}
+
+			prediction?.NoteRan(new RanInput(first, last, frame));
 		}
 	}
 
@@ -1428,7 +1437,7 @@ public sealed class ReplicationClient
 			return;
 		}
 
-		ReadMissedInput(reader, mirror?.Prediction is not null, tick);
+		ReadRanInput(reader, mirror?.Prediction, tick);
 
 		if (!reader.ReadBool())
 		{
@@ -2451,7 +2460,7 @@ public sealed class ReplicationClient
 		// Checked by the packet or not: a correction runs the ticks of them all.
 		foreach (Prediction prediction in timeline.Members)
 		{
-			prediction.TakeMissedInput(_input.Missed, floor);
+			prediction.TakeRanInput(_input, floor);
 
 			if (prediction.InputRewrittenAfter is long rewritten)
 			{
@@ -2459,8 +2468,6 @@ public sealed class ReplicationClient
 				correct = true;
 			}
 		}
-
-		_input.Missed.Clear();
 
 		foreach (Prediction prediction in checks)
 		{

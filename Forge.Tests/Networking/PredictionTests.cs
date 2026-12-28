@@ -462,14 +462,94 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "it only joins");
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_the_host_adds_to_an_entity_s_input_stays_as_the_client_s_is_lost()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.AddPet();
+		long corrections = rig.Mirror.Corrections;
+		long pressed = rig.Client.Clock.Tick + 5;
+		rig.PetInput = (_, x) => x == pressed ? new InputFrame { Held = 1, Pressed = 1 } : null;
+
+		rig.LosesClientPackets = true;
+		rig.Idle(30);
+		rig.LosesClientPackets = false;
+		rig.Idle(40);
+
+		rig.Mirror.Corrections.Should().Be(corrections, "both ran it with the same");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Input_only_the_server_s_host_gave_an_entity_runs_here_too()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		(Player here, Player there) = rig.AddPet();
+		int raised = 0;
+		here.Events.Subscribe(rig.Assets.Tag("event.hit"), _ => raised++);
+		long corrections = rig.Mirror.Corrections;
+
+		long given = rig.Server.Clock.Tick;
+		InputFrame frame = new InputFrame { Held = 1 }.WithVector(3, Vector2.UnitY);
+		rig.PetInput = (session, tick) => session == rig.Server && tick >= given && tick < given + 3
+			? frame.WithEvent(rig.ServerAssets.Tag("event.hit"))
+			: null;
+		rig.Idle(40);
+
+		there.Position.X.Should().BePositive();
+		here.Position.Should().Be(there.Position);
+		raised.Should().BeGreaterThanOrEqualTo(3);
+		rig.Mirror.Corrections.Should().BeInRange(corrections + 1, corrections + 3, "each tick is put right once");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_event_the_server_refused_is_not_raised_again()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		int raised = 0;
+		player.Events.Subscribe(rig.Assets.Tag("event.hit"), _ => raised++);
+		long corrections = rig.Mirror.Corrections;
+
+		player.Input!.SubmitEvent(rig.Assets.Tag("event.hit"));
+		rig.Idle(40);
+
+		raised.Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_entity_spawned_after_the_tick_s_input_was_taken_runs_that_tick_without_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		int raised = 0;
+		rig.Mirror.Spawned += x => x.Events.Subscribe(rig.Assets.Tag("event.hit"), _ => raised++);
+
+		rig.SpawnsPetAfterInputOf = rig.Client.Clock.Tick;
+		rig.RaiseInputEvent("event.hit");
+		rig.Idle(60);
+
+		rig.ClientPet.Should().NotBeNull();
+		raised.Should().Be(0, "the server's never had it");
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void An_entity_the_host_gives_none_of_the_client_s_input_runs_with_none(bool joinsFirst)
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public void An_entity_the_host_gives_none_of_the_client_s_input_runs_with_none(bool joinsFirst, bool changes)
 	{
-		var rig = new Rig(NetworkConditions.Good) { MovesPlayerAlone = true };
+		var rig = new Rig(NetworkConditions.Good) { MovesPlayerAlone = !changes };
 		rig.JoinWithPlayer(holding: "right");
+		rig.MovesPlayerAlone = true;
 		float farthest = 0;
 		rig.Mirror.Spawned += _ => Follow();
 		rig.Mirror.Replayed += _ => Follow();
@@ -599,15 +679,30 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void An_entity_that_joins_raises_the_events_its_owner_sent(bool sent)
+	[InlineData(false, 1, false)]
+	[InlineData(true, 1, false)]
+	[InlineData(true, 3, false)]
+	[InlineData(true, 1, true)]
+	public void An_entity_that_joins_raises_the_events_its_owner_sent(bool sent, int ticksPerPacket, bool sendsAgain)
 	{
-		var rig = new Rig(NetworkConditions.Good);
+		var rig = new Rig(NetworkConditions.Good) { TicksPerPacket = ticksPerPacket };
 		rig.JoinWithPlayer();
 		rig.KeepsEvents = !sent;
 		int raised = 0;
 		rig.Mirror.Spawned += x => x.Events.Subscribe(rig.Assets.Tag("event.hit"), _ => raised++);
+
+		while (rig.Client.Clock.Tick % 3 != 1)
+		{
+			rig.Step();
+		}
+
+		if (sendsAgain)
+		{
+			rig.LosesClientPackets = true;
+			rig.Client.SendInput(new InputCommand(rig.Client.Clock.Tick, default));
+			rig.LosesClientPackets = false;
+			rig.Client.Input.Clear();
+		}
 
 		rig.RegisterPet();
 		rig.RaiseInputEvent("event.hit");
@@ -649,7 +744,7 @@ public class PredictionTests
 		AbilityHandle here = Find(player, isCoded ? rig.Assets.Hold : rig.Assets.Vow)!;
 		long corrections = rig.Mirror.Corrections;
 
-		rig.ServerPresses("right");
+		rig.InServerTick(() => ability.TryActivate(out _));
 		rig.Idle(30);
 
 		ability.IsActive.Should().BeTrue();
@@ -2066,7 +2161,7 @@ public class PredictionTests
 		long corrections = rig.Mirror.Corrections;
 
 		ability.Cancel();
-		rig.ServerPresses("right");
+		rig.InServerTick(() => ability.TryActivate(out _));
 		rig.Idle(30);
 
 		ability.IsActive.Should().BeTrue();
@@ -9683,7 +9778,6 @@ public class PredictionTests
 		private Player? _freed;
 		private double _time;
 		private TagContainer? _inputEvents;
-		private string? _serverPress;
 
 		public Assets ServerAssets { get; } = new();
 
@@ -9753,8 +9847,17 @@ public class PredictionTests
 		// Whether the host puts each command in the window itself, before it sends.
 		public bool FillsTheWindow { get; init; }
 
+		// How many ticks' commands the host puts in the window for each packet it sends.
+		public int TicksPerPacket { get; init; } = 1;
+
 		// Whether the host hands the client's input to the player itself, and none to the pet.
-		public bool MovesPlayerAlone { get; init; }
+		public bool MovesPlayerAlone { get; set; }
+
+		// What the host of each machine has the pet do on its own, on top of what the player does.
+		public Func<NetworkSession, long, InputFrame?>? PetInput { get; set; }
+
+		// The tick the pet is spawned in, once the server took its input.
+		public long? SpawnsPetAfterInputOf { get; set; }
 
 		// Whether what the client sends is lost, on top of the link's conditions.
 		public bool LosesClientPackets
@@ -9883,12 +9986,12 @@ public class PredictionTests
 			Step();
 		}
 
-		// One step in which the server's player has a press the client never made.
-		public void ServerPresses(string action)
+		// One step in which something happens in the server's player's own tick alone.
+		public void InServerTick(Action happens)
 		{
-			_serverPress = action;
+			ServerPlayer.Mover.Moving = happens;
 			Step();
-			_serverPress = null;
+			ServerPlayer.Mover.Moving = null;
 		}
 
 		public void Press(string action)
@@ -9984,6 +10087,11 @@ public class PredictionTests
 				ClientPet?.Input!.Submit(_frame);
 			}
 
+			if (step.Ticks > 0 && PetInput?.Invoke(Client, Client.Clock.Tick) is InputFrame own)
+			{
+				ClientPet?.Input!.Submit(own);
+			}
+
 			for (int i = 0; i < step.Ticks; i++)
 			{
 				if (ClientPlayer is Player player)
@@ -9998,13 +10106,16 @@ public class PredictionTests
 						current,
 						[.. events.Select(x => InputCommand.EventIndex(Assets.Tags, x))]);
 
-					if (FillsTheWindow)
+					if (FillsTheWindow || TicksPerPacket > 1)
 					{
 						Client.Input.Add(command);
 						command = new InputCommand(tick, default);
 					}
 
-					Client.SendInput(command);
+					if (tick % TicksPerPacket == 0)
+					{
+						Client.SendInput(command);
+					}
 				}
 
 				Client.Clock.Advance();
@@ -10028,10 +10139,14 @@ public class PredictionTests
 				Server.TakeInput(Server.Clock.Tick, _inputEvents);
 			}
 
-			if (_serverPress is not null)
+			if (SpawnsPetAfterInputOf == Server.Clock.Tick)
 			{
-				ulong bit = 1UL << _actions.IndexOf(_serverPress);
-				ServerPlayer.Input!.Submit(new InputFrame { Held = bit, Pressed = bit });
+				RegisterPet();
+			}
+
+			if (PetInput?.Invoke(Server, Server.Clock.Tick) is InputFrame petFrame)
+			{
+				ServerPet?.Input!.Submit(petFrame);
 			}
 
 			if (ServerPlayer is not null)

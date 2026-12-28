@@ -104,9 +104,8 @@ public sealed class InputPlayoutBuffer(
 	/// </summary>
 	public long LateTicks { get; private set; }
 
-	// The ticks taken without the client's command, oldest first, while they're recent enough for it to run them again.
-	// The list itself, so walking it every send allocates nothing.
-	internal List<MissedInput> MissedTicks { get; } = [];
+	// The client's command for the tick last taken, if it arrived in time.
+	internal InputCommand? CommandTaken { get; private set; }
 
 	/// <summary>
 	/// Takes a packet an <see cref="InputWindow"/> wrote, keeping the first copy of each tick not yet taken.
@@ -184,13 +183,14 @@ public sealed class InputPlayoutBuffer(
 			command = _commands[0];
 			_commands.RemoveAt(0);
 			_lastFrame = command.Frame;
+			CommandTaken = command;
 			ReceivedTicks++;
 			return InputDelivery.Received;
 		}
 
 		command = new InputCommand(tick, _lastFrame.WithoutEdges());
 		_lastFrame = command.Frame;
-		NoteMissed(tick);
+		CommandTaken = null;
 
 		if (_commands.Count > 0)
 		{
@@ -208,7 +208,7 @@ public sealed class InputPlayoutBuffer(
 	public void Clear()
 	{
 		_commands.Clear();
-		MissedTicks.Clear();
+		CommandTaken = null;
 		_lastFrame = default;
 		LastTakenTick = null;
 		NewestTick = null;
@@ -223,20 +223,6 @@ public sealed class InputPlayoutBuffer(
 	internal void StartAt(long tick)
 	{
 		_floor = tick - 1;
-	}
-
-	private void NoteMissed(long tick)
-	{
-		MissedTicks.RemoveAll(x => x.Last < tick - MaxTicksAhead);
-
-		if (MissedTicks.Count > 0 && MissedTicks[^1].Last == tick - 1)
-		{
-			MissedTicks[^1] = MissedTicks[^1] with { Last = tick };
-		}
-		else
-		{
-			MissedTicks.Add(new MissedInput(tick, tick, _lastFrame));
-		}
 	}
 
 	// The index of the command for the tick, or the complement of where it would go, as List.BinarySearch gives it.
