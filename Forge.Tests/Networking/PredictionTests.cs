@@ -2189,6 +2189,80 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void The_owner_s_value_is_the_server_s_though_a_hidden_effect_took_it_past_its_range()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		ActiveEffectHandle hidden = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(HiddenModifier(Morale, ModifierOperation.FlatBonus, 1000), new EffectOwnership(null, null)))!;
+		rig.Idle(30);
+		player.Attributes[Morale].CurrentValue.Should().Be(1000);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(hidden);
+		Apply(rig, Gain(Morale, 990));
+		rig.Idle(30);
+
+		rig.ServerPlayer.Attributes[Morale].CurrentValue.Should().Be(990);
+		player.Attributes[Morale].CurrentValue.Should().Be(990);
+		player.Attributes[Morale].Modifier.Should().Be(0);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_value_a_hidden_effect_brings_back_from_its_limit_has_no_overflow()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		EntityAttribute morale = player.Attributes[Morale];
+		Apply(rig, Gain(Morale, 1000));
+		Apply(rig, rig.ServerAssets.Cloak);
+		rig.Idle(30);
+		morale.Overflow.Should().Be(10);
+
+		ActiveEffectHandle hidden = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(HiddenModifier(Morale, ModifierOperation.FlatBonus, -30), new EffectOwnership(null, null)))!;
+		rig.Idle(30);
+
+		morale.CurrentValue.Should().Be(980);
+		morale.Overflow.Should().Be(0);
+		morale.Modifier.Should().Be(-20);
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(hidden);
+		rig.Idle(30);
+
+		morale.CurrentValue.Should().Be(1000);
+		morale.Overflow.Should().Be(10);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_value_a_hidden_effect_makes_stays_in_a_range_as_wide_as_a_number_goes()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.Assets.SetUp = x => x.Attributes.AddAttributeSet(new WideAttributeSet());
+		rig.ServerAssets.SetUp = rig.Assets.SetUp;
+		Player player = rig.JoinWithPlayer();
+		EntityAttribute wealth = player.Attributes["WideAttributeSet.Wealth"];
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(
+			HiddenModifier("WideAttributeSet.Wealth", ModifierOperation.Override, 2_000_000_000),
+			new EffectOwnership(null, null)));
+		rig.Idle(30);
+		wealth.CurrentValue.Should().Be(2_000_000_000);
+		var changes = new List<int>();
+		wealth.OnValueChanged += (_, change) => changes.Add(change);
+
+		Apply(rig, Gain("WideAttributeSet.Wealth", 500_000_000));
+		rig.Idle(30);
+
+		wealth.BaseValue.Should().Be(1_500_000_000);
+		wealth.CurrentValue.Should().Be(2_000_000_000);
+		changes.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void The_owner_s_effects_add_to_the_values_a_hidden_effect_makes()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -5686,6 +5760,19 @@ public class PredictionTests
 			visibility: EffectVisibility.ServerOnly);
 	}
 
+	private static EffectData Gain(string attribute, int amount)
+	{
+		return new EffectData(
+			"Gain",
+			new DurationData(DurationType.Instant),
+			[
+				new Modifier(
+					attribute,
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(amount))),
+			]);
+	}
+
 	private static EffectData GiftOf(
 		AbilityData ability,
 		int level,
@@ -6968,6 +7055,17 @@ public class PredictionTests
 
 		public override void OnEnded(AbilityBehaviorContext context)
 		{
+		}
+	}
+
+	// One whose range goes as far as a number does.
+	private sealed class WideAttributeSet : AttributeSet
+	{
+		public EntityAttribute Wealth { get; }
+
+		public WideAttributeSet()
+		{
+			Wealth = InitializeAttribute(nameof(Wealth), 1_000_000_000, 0, 2_000_000_000);
 		}
 	}
 

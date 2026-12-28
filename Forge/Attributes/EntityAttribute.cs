@@ -18,7 +18,7 @@ public sealed class EntityAttribute
 
 	// On the client predicting the entity: what the server's value has beyond what the entity's effects make it here,
 	// as from an effect the client doesn't hear of.
-	private int _serverDifference;
+	private long _serverDifference;
 
 	/// <summary>
 	/// Event triggered when this Attribute receives any changes in its <see cref="CurrentValue"/>.
@@ -375,7 +375,7 @@ public sealed class EntityAttribute
 				* _channels[i].EvaluatePercentModifier(pendingPercent));
 		}
 
-		return Math.Clamp(Math.Clamp((int)evaluatedValue, Min, Max) + _serverDifference, Min, Max);
+		return AsOnServer((int)evaluatedValue);
 	}
 
 	internal void ApplyPendingValueChanges()
@@ -481,7 +481,7 @@ public sealed class EntityAttribute
 	// there. Raises OnValueChanged with the change.
 	internal void TakeServerValue(int currentValue)
 	{
-		TakeServerDifference(_serverDifference + currentValue - CurrentValue);
+		TakeServerDifference((long)currentValue - Math.Clamp(Evaluate(), Min, Max));
 	}
 
 	// Goes back to what the entity's effects make the value here, as the client stops predicting it.
@@ -500,7 +500,7 @@ public sealed class EntityAttribute
 		UpdateCachedValues();
 	}
 
-	private void TakeServerDifference(int difference)
+	private void TakeServerDifference(long difference)
 	{
 		int previous = CurrentValue;
 		_serverDifference = difference;
@@ -584,6 +584,26 @@ public sealed class EntityAttribute
 
 	private void UpdateCachedValues()
 	{
+		int evaluated = Evaluate();
+		CurrentValue = AsOnServer(evaluated);
+		Modifier = (int)(WithServerDifference(evaluated) - BaseValue);
+		Overflow = Modifier + BaseValue - CurrentValue;
+	}
+
+	private int AsOnServer(int evaluated)
+	{
+		return (int)Math.Clamp(WithServerDifference(evaluated), Min, Max);
+	}
+
+	// The difference is from the value here within its range.
+	private long WithServerDifference(int evaluated)
+	{
+		return _serverDifference == 0 ? evaluated : Math.Clamp(evaluated, Min, Max) + _serverDifference;
+	}
+
+	// What the modifiers held here make of the base value, before its range.
+	private int Evaluate()
+	{
 		float evaluatedValue = BaseValue;
 
 		foreach (ChannelData channel in _channels)
@@ -597,11 +617,7 @@ public sealed class EntityAttribute
 			evaluatedValue = (float)((evaluatedValue + channel.FlatModifier) * channel.PercentModifier);
 		}
 
-		int evaluated = (int)evaluatedValue;
-		int inRange = Math.Clamp(evaluated, Min, Max);
-		CurrentValue = Math.Clamp(inRange + _serverDifference, Min, Max);
-		Modifier = evaluated + _serverDifference - BaseValue;
-		Overflow = Modifier + BaseValue - CurrentValue;
+		return (int)evaluatedValue;
 	}
 
 	private void ValidateData()
