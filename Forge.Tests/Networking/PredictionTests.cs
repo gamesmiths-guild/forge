@@ -987,6 +987,37 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + 1);
 	}
 
+	// Over here by the first packet that could tell of it, unless it ends early on the server too.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void What_watches_a_run_the_server_refused_lets_go_of_it_though_it_ended_here_already(bool isRefused)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Toll);
+		GrantOnBoth(rig, player, x => x.Lookout);
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x => Find(x, rig.Assets.Toll)!.TryActivate(out _);
+		rig.ServerAssets.OnEcho = x => _ = isRefused || Find(x, rig.ServerAssets.Toll)!.TryActivate(out _);
+		rig.Idle(20);
+		rig.Press("chant");
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+		rig.Idle(TollBehavior.Ticks + 20);
+		rig.Assets.Watcher!.Watched.Should().Be(TollBehavior.Ticks - 1);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+
+		rig.ServerAssets.Watcher!.Watched.Should().Be(isRefused ? 0 : TollBehavior.Ticks - 1);
+		rig.Assets.Watcher.Watched.Should().BeLessThanOrEqualTo(rig.ServerAssets.Watcher.Watched + 1);
+		rig.Mirror.Corrections.Should().Be(corrections + (isRefused ? 1 : 0));
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_gets_the_target_the_server_s_has_once_the_owner_hears_of_it()

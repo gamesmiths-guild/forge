@@ -316,37 +316,57 @@ internal sealed class Prediction(
 		}
 	}
 
-	// Matches those that are over here already, which the tick that started them still had.
-	public void MatchPastRuns(Func<NetworkEntityId, IForgeEntity?> resolve)
+	// Adds the runs the server has too, or should, that a tick left here.
+	public void AddRunsAt(long tick, PredictionScope scope, List<AbilityInstance> runs)
+	{
+		foreach (GrantedAbilitySnapshot granted in History.SnapshotAt(tick).Abilities.Abilities)
+		{
+			if (!scope.Lists(granted.Ability))
+			{
+				continue;
+			}
+
+			foreach (Ability.InstanceSnapshot run in granted.State.ActiveInstances)
+			{
+				if (run.Instance.RunsOnOwner && !runs.Contains(run.Instance))
+				{
+					runs.Add(run.Instance);
+				}
+			}
+		}
+	}
+
+	// Matches those since the last check that are over here by the tick, and adds the ones the server never had to the
+	// list.
+	public void MatchPastRuns(
+		List<AbilityInstance> here,
+		long tick,
+		PredictionScope scope,
+		Func<NetworkEntityId, IForgeEntity?> resolve)
 	{
 		_past.Clear();
+
+		for (long at = Math.Max(RunsHeardTo, JoinTick) + 1; at < tick; at++)
+		{
+			if (History.Holds(at))
+			{
+				AddRunsAt(at, scope, _past);
+			}
+		}
 
 		foreach (uint id in _unmatched)
 		{
 			if (TakenRuns.ContainsKey(id))
 			{
 				_unmatched.Remove(id);
-				continue;
 			}
+		}
 
-			long started = Math.Max(Runs[id].AfterTick, JoinTick) + 1;
-
-			if (!History.Holds(started))
+		for (int i = _past.Count - 1; i >= 0; i--)
+		{
+			if (_past[i].IsActive || here.Contains(_past[i]) || TakenRuns.ContainsValue(_past[i]))
 			{
-				continue;
-			}
-
-			foreach (GrantedAbilitySnapshot granted in History.SnapshotAt(started).Abilities.Abilities)
-			{
-				foreach (Ability.InstanceSnapshot run in granted.State.ActiveInstances)
-				{
-					if (!run.Instance.IsActive
-						&& !_past.Contains(run.Instance)
-						&& !TakenRuns.ContainsValue(run.Instance))
-					{
-						_past.Add(run.Instance);
-					}
-				}
+				_past.RemoveAt(i);
 			}
 		}
 
@@ -354,6 +374,8 @@ internal sealed class Prediction(
 		{
 			MatchOwnRuns(_past, resolve, doubt);
 		}
+
+		here.AddRange(_past);
 	}
 
 	// The first tick after which a run started or ended here otherwise than on the server, or null if none did. The

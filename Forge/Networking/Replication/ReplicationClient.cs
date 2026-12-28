@@ -2428,20 +2428,10 @@ public sealed class ReplicationClient
 			// The runs, with their abilities known by the server's numbers. What's left is one the server doesn't have.
 			_runs.Clear();
 
-			foreach (GrantedAbilitySnapshot granted in prediction.History.SnapshotAt(tick).Abilities.Abilities)
-			{
-				foreach (Ability.InstanceSnapshot run in granted.State.ActiveInstances)
-				{
-					if (run.Instance.RunsOnOwner && PredictionScope.Lists(granted.Ability))
-					{
-						_runs.Add(run.Instance);
-					}
-				}
-			}
-
+			prediction.AddRunsAt(tick, PredictionScope, _runs);
 			prediction.ForgetRunsBefore(floor);
 			prediction.MatchRuns(_runs, _resolve);
-			prediction.MatchPastRuns(_resolve);
+			prediction.MatchPastRuns(_runs, tick, PredictionScope, _resolve);
 			prediction.NoteShortRuns();
 			prediction.RunsHeardTo = tick;
 
