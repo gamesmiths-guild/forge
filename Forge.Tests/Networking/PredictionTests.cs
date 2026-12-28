@@ -953,6 +953,42 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_that_ended_here_first_runs_as_long_as_the_server_s_when_the_owner_hears_only_of_its_end()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Toll);
+		GrantOnBoth(rig, player, x => x.Lookout);
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x => Find(x, rig.Assets.Toll)!.TryActivate(out _);
+		rig.ServerAssets.OnEcho = x => Find(x, rig.ServerAssets.Toll)!.TryActivate(out _);
+		rig.Idle(20);
+		rig.Press("chant");
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Toll)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+
+		for (int i = 0; i < 20 && !here.IsActive; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Idle(1);
+		here.Cancel();
+		rig.Idle(TollBehavior.Ticks + 20);
+		rig.Assets.Watcher!.Watched.Should().BeLessThan(TollBehavior.Ticks - 1);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+
+		rig.ServerAssets.Watcher!.Watched.Should().Be(TollBehavior.Ticks - 1);
+		rig.Assets.Watcher.Watched.Should().Be(TollBehavior.Ticks - 1);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_gets_the_target_the_server_s_has_once_the_owner_hears_of_it()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -1229,6 +1265,37 @@ public class PredictionTests
 		rig.Idle(240);
 
 		starts.Should().BeLessThan(20, "each time it waits twice as long");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_ended_that_ends_here_at_once_is_started_again_only_once()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Toll);
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x => Find(x, rig.Assets.Toll)!.TryActivate(out _);
+		rig.ServerAssets.OnEcho = x => Find(x, rig.ServerAssets.Toll)!.TryActivate(out _);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Toll)!;
+		long corrections = rig.Mirror.Corrections;
+
+		player.Abilities.OnAbilityActivated += x =>
+		{
+			if (x == here)
+			{
+				here.Cancel();
+			}
+		};
+
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+		rig.Idle(TollBehavior.Ticks + 20);
+		rig.LosesServerPackets = false;
+		rig.Idle(120);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
 	}
 
 	[Fact]

@@ -2442,6 +2442,7 @@ public sealed class ReplicationClient
 			prediction.ForgetRunsBefore(floor);
 			prediction.MatchRuns(_runs, _resolve);
 			prediction.MatchPastRuns(_resolve);
+			prediction.NoteShortRuns();
 			prediction.RunsHeardTo = tick;
 
 			if (prediction.FirstWrongRun(_runs, floor) is long wrong)

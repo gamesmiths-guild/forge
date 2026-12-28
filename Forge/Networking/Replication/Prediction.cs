@@ -107,7 +107,7 @@ internal sealed class Prediction(
 	// The ones this client started for the server.
 	public HashSet<uint> StartedRuns { get; } = [];
 
-	// The ones that ended here though the server's go on, which the next check starts again.
+	// The ones that ended here before the server's did, which a check starts again.
 	public HashSet<uint> EndedRuns { get; } = [];
 
 	// When each can next start again, kept until a tick agrees.
@@ -367,7 +367,7 @@ internal sealed class Prediction(
 			long started = Math.Max(run.Value.AfterTick, JoinTick);
 			long? wrong = null;
 
-			if (!TakenRuns.TryGetValue(run.Key, out AbilityInstance? here))
+			if (!TakenRuns.TryGetValue(run.Key, out AbilityInstance? here) || EndedRuns.Contains(run.Key))
 			{
 				wrong = run.Value.End is RunEnd missed && missed.AfterTick <= Math.Max(started, oldest)
 					? null
@@ -378,10 +378,6 @@ internal sealed class Prediction(
 				wrong = here.IsActive || (here.EndedAfterTick > end.AfterTick && end.AfterTick >= oldest)
 					? end.AfterTick
 					: null;
-			}
-			else if (EndedRuns.Contains(run.Key))
-			{
-				wrong = started;
 			}
 
 			if (wrong is long at && !(first <= at))
@@ -440,6 +436,28 @@ internal sealed class Prediction(
 			StartedRuns.Remove(id);
 			EndedRuns.Remove(id);
 			RunRetries.Remove(id);
+		}
+	}
+
+	// Notes the ones that had ended here by the time the server's did, for the check that first knows of the server's
+	// end: it runs them as long as the server did.
+	public void NoteShortRuns()
+	{
+		foreach (KeyValuePair<uint, ServerRun> run in Runs)
+		{
+			if (run.Value.End is not RunEnd end || end.HeardAt <= RunsHeardTo)
+			{
+				continue;
+			}
+
+			EndedRuns.Remove(run.Key);
+
+			if (TakenRuns.TryGetValue(run.Key, out AbilityInstance? here)
+				&& !here.IsActive
+				&& here.EndedAfterTick < end.AfterTick)
+			{
+				EndedRuns.Add(run.Key);
+			}
 		}
 	}
 
