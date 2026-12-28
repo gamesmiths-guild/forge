@@ -1023,10 +1023,19 @@ internal sealed class ActiveEffect
 		AttributeChangeSet changes = targetAttributes.BeginChanges();
 
 		Effect previousEffect = Effect;
+		ExceptionDispatchInfo? failure = null;
 
 		Unapply(true);
 
-		EffectEvaluatedData.ReEvaluate(effect, StackCount, level);
+		// A calculator that throws leaves the effect without modifiers.
+		try
+		{
+			EffectEvaluatedData.ReEvaluate(effect, StackCount, level);
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
 
 		// An owner override hands the application over to the new owner's effect, and to the new owner's attributes.
 		if (Effect != previousEffect)
@@ -1065,6 +1074,7 @@ internal sealed class ActiveEffect
 
 		targetAttributes.ReleaseChanges(changes);
 		targetAttributes.ApplyPendingValueChanges();
+		failure?.Throw();
 	}
 
 	private void ApplyModifiers(bool unapply = false)

@@ -5634,6 +5634,45 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void The_next_correction_is_made_when_a_calculator_throws_in_one()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x => Boost(x, rig.Assets, 1);
+		rig.ServerAssets.OnEcho = x => Boost(x, rig.ServerAssets, 5);
+		rig.Idle(20);
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+		rig.LosesServerPackets = false;
+		bool throws = true;
+		rig.Assets.Calculating = () =>
+		{
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("the calculator fails");
+			}
+		};
+
+		rig.Invoking(x => x.Idle(24)).Should().Throw<InvalidOperationException>().WithMessage("the calculator fails");
+		long corrections = rig.Mirror.Corrections;
+		Apply(rig, rig.ServerAssets.Slow);
+		rig.Idle(12);
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		player.EffectsManager.GetActiveEffects().Select(x => x.Effect!.EffectData)
+			.Should().Equal(rig.Assets.Boost, rig.Assets.Slow);
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+
+		static void Boost(Player player, Assets assets, float amount)
+		{
+			player.EffectsManager.ApplyEffect(new Effect(assets.Boost, new EffectOwnership(player, player)), amount);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_correction_keeps_a_duration_read_from_a_source_that_changed_since()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -7346,21 +7385,7 @@ public class PredictionTests
 		public AbilityData Toll { get; }
 
 		// Adds the data it's applied with to morale.
-		public EffectData Boost { get; } = new(
-			"Boost",
-			new DurationData(DurationType.Infinite),
-			[
-				new Modifier(
-					Morale,
-					ModifierOperation.FlatBonus,
-					new ModifierMagnitude(
-						MagnitudeCalculationType.CustomCalculatorClass,
-						customCalculationBasedFloat: new CustomCalculationBasedFloat(
-							new BoostCalculator(),
-							new ScalableFloat(1),
-							new ScalableFloat(0),
-							new ScalableFloat(0)))),
-			]);
+		public EffectData Boost { get; }
 
 		// Counts the ticks a run of Hold, Toll or Charge lasts.
 		public AbilityData Lookout { get; }
@@ -7766,6 +7791,21 @@ public class PredictionTests
 				[
 					new TargetTagRequirementsEffectComponent(
 						ongoingTagRequirements: new TagRequirements(IgnoreTags: Container("state.slowed"))),
+				]);
+			Boost = new EffectData(
+				"Boost",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.CustomCalculatorClass,
+							customCalculationBasedFloat: new CustomCalculationBasedFloat(
+								new BoostCalculator(() => Calculating?.Invoke()),
+								new ScalableFloat(1),
+								new ScalableFloat(0),
+								new ScalableFloat(0)))),
 				]);
 			Awe = new EffectData(
 				"Awe",
@@ -8299,13 +8339,14 @@ public class PredictionTests
 		}
 	}
 
-	private sealed class BoostCalculator : CustomModifierMagnitudeCalculator
+	private sealed class BoostCalculator(Action calculating) : CustomModifierMagnitudeCalculator
 	{
 		public override float CalculateBaseMagnitude(
 			Effect effect,
 			IForgeEntity target,
 			EffectEvaluatedData? effectEvaluatedData)
 		{
+			calculating();
 			return effectEvaluatedData!.TryGetContextData(out float data) ? data : 0;
 		}
 	}
