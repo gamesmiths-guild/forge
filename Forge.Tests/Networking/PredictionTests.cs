@@ -1272,6 +1272,47 @@ public class PredictionTests
 		}
 	}
 
+	// The server refuses one of two, and the other is over here alone. The gap is within what's kept, and beyond it.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(1f, 2f, 20)]
+	[InlineData(2f, 1f, 20)]
+	[InlineData(1f, 2f, 90)]
+	[InlineData(2f, 1f, 90)]
+	[InlineData(1f, 2f, 200)]
+	[InlineData(2f, 1f, 200)]
+	public void A_run_over_here_alone_does_not_have_the_refused_one_go_on_for_it(float accepted, float refused, int gap)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		rig.LosesServerPackets = true;
+		EchoOnBoth(
+			rig,
+			player,
+			x => Start(x, rig.Assets, [1, 2]),
+			x => Start(x, rig.ServerAssets, [accepted]));
+		rig.Idle(5);
+		rig.Assets.Charges.Single(x => Math.Abs(x.Magnitude - accepted) < 0.5f).InstanceHandle.End();
+		rig.Idle(gap);
+		rig.Assets.Charges.Should().ContainSingle(x => x.InstanceHandle.IsActive)
+			.Which.Magnitude.Should().Be(refused);
+		rig.LosesServerPackets = false;
+		rig.Idle(100);
+
+		rig.ServerAssets.Charges.Should().ContainSingle().Which.InstanceHandle.IsActive.Should().BeTrue();
+		rig.Assets.Charges.Where(x => x.InstanceHandle.IsActive).Select(x => x.Magnitude).Should().Equal(accepted);
+
+		static void Start(Player player, Assets assets, float[] magnitudes)
+		{
+			foreach (float magnitude in magnitudes)
+			{
+				Find(player, assets.Charge)!.TryActivate(out _, magnitude: magnitude);
+			}
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_gets_the_target_the_server_s_has_once_the_owner_hears_of_it()

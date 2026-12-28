@@ -665,6 +665,12 @@ internal sealed class Prediction(
 
 			float distance = Math.Abs(here[i].Magnitude - run.Magnitude);
 
+			// Once the tick it started in is forgotten, so can be a nearer one that's over.
+			if (distance > 0 && here[i].AfterTick + 1 < History.OldestTick)
+			{
+				continue;
+			}
+
 			if (doubt == 0 && distance <= 0)
 			{
 				TakenRuns[id] = here[i];
