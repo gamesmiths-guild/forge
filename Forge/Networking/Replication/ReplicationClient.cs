@@ -1772,7 +1772,7 @@ public sealed class ReplicationClient
 	{
 		float early = reader.ReadFloat();
 
-		return Math.Abs(early) <= _session.Clock.FixedDeltaTime
+		return SteppedTime.IsWithinTick(early, _session.Clock.FixedDeltaTime)
 			? early
 			: throw new MalformedPacketException($"{early} seconds are no part of a tick.");
 	}

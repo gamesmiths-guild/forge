@@ -22,6 +22,12 @@ public static class SteppedTime
 		return elapsed >= duration - Tolerance;
 	}
 
+	// Whether something this long before a tick's end, or after it if it's negative, counts as in the tick.
+	internal static bool IsWithinTick(double early, double fixedDeltaTime)
+	{
+		return Math.Abs(early) <= fixedDeltaTime + Tolerance;
+	}
+
 	internal static bool AreSame(double first, double second)
 	{
 		return Math.Abs(first - second) <= Tolerance;
