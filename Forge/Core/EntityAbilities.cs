@@ -930,8 +930,13 @@ public class EntityAbilities(IForgeEntity owner)
 			bool wasInhibited = existingAbility.IsInhibited;
 			int previousLevel = existingAbility.Level;
 
-			// Ability already granted, just add the new source to the mapping, in the place of what stood for it.
-			_grantSources[existingAbility].RemoveAll(x => x is ServerGrantSource { StandsIn: true });
+			// Ability already granted, just add the new source to the mapping, in the place of what stood for it. What
+			// grants it for one activation stands for nothing.
+			if (grantSource is not TransientGrantSource)
+			{
+				_grantSources[existingAbility].RemoveAll(x => x is ServerGrantSource { StandsIn: true });
+			}
+
 			_grantSources[existingAbility].Add(grantSource);
 
 			// If the ability was fully inhibited, this new grant may need to re-enable it.

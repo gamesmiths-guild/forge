@@ -751,6 +751,38 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_single_activation_leaves_what_else_grants_its_ability()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		EchoOnBoth(
+			rig,
+			player,
+			_ => { },
+			x => x.EffectsManager.ApplyEffect(new Effect(
+				GiftOf(rig.ServerAssets.Strike, 1, EffectVisibility.Public, DurationType.Infinite),
+				new EffectOwnership(x, x))));
+		Find(player, rig.Assets.Strike).Should().NotBeNull();
+		long corrections = rig.Mirror.Corrections;
+		rig.Assets.OnEcho = x => Once(x, rig.Assets.Strike);
+		rig.ServerAssets.OnEcho = x => Once(x, rig.ServerAssets.Strike);
+
+		rig.Press("right");
+
+		Find(player, rig.Assets.Strike).Should().NotBeNull();
+		rig.Idle(24);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		static void Once(Player player, AbilityData ability)
+		{
+			player.Abilities.TryGrantAbilityAndActivateOnce(
+				ability, 1, LevelComparison.None, out _, out AbilityHandle? handle, sourceEntity: player);
+			handle?.Cancel();
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_ability_a_run_taken_in_grants_goes_with_the_run()
 	{
 		var rig = new Rig(NetworkConditions.Good);
