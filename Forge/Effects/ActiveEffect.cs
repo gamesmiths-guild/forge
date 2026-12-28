@@ -526,6 +526,7 @@ internal sealed class ActiveEffect
 
 		reevaluate |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
 		reevaluate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes);
+		reevaluate |= EffectEvaluatedData.KeepContext(server.Context);
 
 		if (reevaluate)
 		{

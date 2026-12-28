@@ -1018,6 +1018,70 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + (isRefused ? 1 : 0));
 	}
 
+	// Applied with other data here than on the server, or not at all by one of them the first time.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(new[] { 1f }, new[] { 5f })]
+	[InlineData(new[] { 1f, 5 }, new[] { 5f })]
+	[InlineData(new[] { 5f }, new[] { 1f, 5 })]
+	public void An_effect_takes_the_data_the_server_applied_it_with(float[] here, float[] there)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(20);
+
+		EchoOnBoth(rig, player, x => Apply(x, here), x => Apply(x, there));
+		rig.Idle(60);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(60);
+
+		player.EffectsManager.GetActiveEffects().Select(x => x.TryGetContextData(out float data) ? data : -1)
+			.Should().Equal(there);
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		void Apply(Player x, float[] amounts)
+		{
+			foreach (float amount in amounts)
+			{
+				x.EffectsManager.ApplyEffect(
+					new Effect((x == player ? rig.Assets : rig.ServerAssets).Boost, new EffectOwnership(x, x)),
+					amount);
+			}
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_put_back_as_it_was_has_the_data_it_had()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x => Boost(x, rig.Assets, 1);
+		rig.ServerAssets.OnEcho = x => Boost(x, rig.ServerAssets, 5);
+		rig.Idle(20);
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+		rig.Idle(10);
+		ActiveEffectHandle boost = player.EffectsManager.GetActiveEffects().Should().ContainSingle().Subject;
+		EntitySnapshot before = EntitySimulation.CaptureSnapshot(player);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+		boost.TryGetContextData(out float data).Should().BeTrue();
+		data.Should().Be(5);
+
+		EntitySimulation.RestoreSnapshot(player, before);
+
+		boost.TryGetContextData(out data).Should().BeTrue();
+		data.Should().Be(1);
+
+		static void Boost(Player player, Assets assets, float amount)
+		{
+			player.EffectsManager.ApplyEffect(new Effect(assets.Boost, new EffectOwnership(player, player)), amount);
+		}
+	}
+
 	// The server's magnitudes against 1, 2 and 3 here, started in one tick: the first or the second refused, in another
 	// order, slightly off, and one never started here.
 	[Theory]
@@ -7135,6 +7199,23 @@ public class PredictionTests
 		// Ends by itself.
 		public AbilityData Toll { get; }
 
+		// Adds the data it's applied with to morale.
+		public EffectData Boost { get; } = new(
+			"Boost",
+			new DurationData(DurationType.Infinite),
+			[
+				new Modifier(
+					Morale,
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(
+						MagnitudeCalculationType.CustomCalculatorClass,
+						customCalculationBasedFloat: new CustomCalculationBasedFloat(
+							new BoostCalculator(),
+							new ScalableFloat(1),
+							new ScalableFloat(0),
+							new ScalableFloat(0)))),
+			]);
+
 		// Counts the ticks a run of Hold, Toll or Charge lasts.
 		public AbilityData Lookout { get; }
 
@@ -7640,6 +7721,13 @@ public class PredictionTests
 			Registry.Register(AssetKind.Scene, "uid://player", "Player");
 			Registry.Register(AssetKind.Effect, "uid://lesson", Lesson);
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
+			Registry.Register(AssetKind.Effect, "uid://boost", Boost);
+			Registry.Register(
+				AssetKind.EffectContext,
+				"float",
+				EffectContextCodec.For(
+					static (writer, data) => writer.WriteFloat(data),
+					static reader => reader.ReadFloat()));
 			Registry.Register(AssetKind.Effect, "uid://cloak", Cloak);
 			Registry.Register(AssetKind.Effect, "uid://awe", Awe);
 			Registry.Register(AssetKind.Effect, "uid://homage", Homage);
@@ -8062,6 +8150,17 @@ public class PredictionTests
 			{
 				Context.Ability?.InstanceHandle.End();
 			}
+		}
+	}
+
+	private sealed class BoostCalculator : CustomModifierMagnitudeCalculator
+	{
+		public override float CalculateBaseMagnitude(
+			Effect effect,
+			IForgeEntity target,
+			EffectEvaluatedData? effectEvaluatedData)
+		{
+			return effectEvaluatedData!.TryGetContextData(out float data) ? data : 0;
 		}
 	}
 

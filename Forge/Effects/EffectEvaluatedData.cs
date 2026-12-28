@@ -86,7 +86,7 @@ public sealed class EffectEvaluatedData
 	/// </summary>
 	internal int ModifierCount { get; private set; }
 
-	internal EffectApplicationContext? ApplicationContext { get; }
+	internal EffectApplicationContext? ApplicationContext { get; private set; }
 
 	internal Dictionary<AttributeSnapshotKey, int> SnapshotAttributes { get; private set; } = [];
 
@@ -255,6 +255,18 @@ public sealed class EffectEvaluatedData
 		return changed;
 	}
 
+	// Has what the server's was applied with, if that's sent. Returns whether that changed any.
+	internal bool KeepContext(EffectApplicationContext? kept)
+	{
+		if (kept is null || Equals(kept.UntypedData, ApplicationContext?.UntypedData))
+		{
+			return false;
+		}
+
+		ApplicationContext = kept;
+		return true;
+	}
+
 	// Whether the application kept what the attribute was, so it needs no entity to read it from.
 	internal bool HasKept(AttributeCaptureDefinition capture)
 	{
@@ -306,6 +318,7 @@ public sealed class EffectEvaluatedData
 		ModifierCount = snapshot.ModifierCount;
 		SnapshotAttributes = new Dictionary<AttributeSnapshotKey, int>(snapshot.SnapshotAttributes);
 		SnapshotSetByCallers = new Dictionary<Tag, float>(snapshot.SnapshotSetByCallers);
+		ApplicationContext = snapshot.ApplicationContext;
 	}
 
 	// Goes on with another effect that has the same level, values and ownership, so nothing changes.
