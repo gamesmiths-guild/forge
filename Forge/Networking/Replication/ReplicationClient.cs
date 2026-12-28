@@ -965,6 +965,23 @@ public sealed class ReplicationClient
 				: at;
 	}
 
+	private static void ReadMissedInput(BitReader reader, Prediction? prediction, long tick)
+	{
+		if (!reader.ReadBool())
+		{
+			return;
+		}
+
+		int count = ReplicationCodec.ReadCount(reader);
+
+		for (int i = 0; i < count; i++)
+		{
+			long last = tick - ReplicationCodec.ReadUInt(reader);
+			long first = last - ReplicationCodec.ReadUInt(reader);
+			prediction?.MissedInput.Add(new TickRange(first, last));
+		}
+	}
+
 	private static SpawnKey ReadSpawnKey(BitReader reader, long tick)
 	{
 		var spawner = new NetworkEntityId(ReplicationCodec.ReadEntityId(reader));
@@ -1390,6 +1407,7 @@ public sealed class ReplicationClient
 		}
 
 		ulong checksum = reader.ReadBits(64);
+		ReadMissedInput(reader, mirror?.Prediction, tick);
 
 		if (mirror?.Prediction is Prediction prediction)
 		{
@@ -2404,6 +2422,12 @@ public sealed class ReplicationClient
 
 		foreach (Prediction prediction in checks)
 		{
+			if (prediction.TakeMissedInput(floor) is long missed)
+			{
+				from = Math.Min(from, missed - 1);
+				correct = true;
+			}
+
 			if (prediction.LostEffectAfter is long lost)
 			{
 				from = Math.Min(from, lost);

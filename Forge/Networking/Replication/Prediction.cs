@@ -127,6 +127,9 @@ internal sealed class Prediction(
 
 	public ulong Checksum { get; set; }
 
+	// The ticks the server ran without this client's input, heard of since the last check, oldest first.
+	public List<TickRange> MissedInput { get; } = [];
+
 	// The tick of the last packet read with the entity's state, or -1 before any.
 	public long StateTick { get; set; } = -1;
 
@@ -226,6 +229,32 @@ internal sealed class Prediction(
 			return !ability.Ownership.SourceId.IsValid
 				&& (ability.SourceEntity is not null || ability.Ownership.HasUnnamedSource);
 		}
+	}
+
+	// Has the ticks the server ran without this client's input run again as they did there: with what was held before,
+	// and no presses or releases. Returns the first that ran otherwise here, if any.
+	public long? TakeMissedInput(long floor)
+	{
+		long? first = null;
+
+		foreach (TickRange missed in MissedInput)
+		{
+			for (long tick = Math.Max(missed.First, Math.Max(JoinTick, History.OldestTick!.Value) + 1);
+				tick <= missed.Last && History.Holds(tick);
+				tick++)
+			{
+				InputFrame held = History.InputAt(tick - 1).WithoutEdges();
+
+				if (History.InputAt(tick) != held)
+				{
+					History.RewriteInput(tick, held);
+					first ??= tick > floor ? tick : null;
+				}
+			}
+		}
+
+		MissedInput.Clear();
+		return first;
 	}
 
 	public void NoteBlocked(ServerChanges<HashSet<Tag>>.Change change)

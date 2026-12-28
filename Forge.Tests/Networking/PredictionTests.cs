@@ -294,6 +294,57 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections, "both ran the press");
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_a_lost_press_ended_here_goes_on_as_on_the_server()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle ability = rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Lantern, 1, LevelComparison.None, null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Lantern)!;
+		rig.Press("right");
+		rig.Idle(20);
+		long corrected = rig.Mirror.Corrections;
+
+		rig.LosesClientPackets = true;
+		rig.Press("chant");
+		here.IsActive.Should().BeFalse();
+		rig.Idle(20);
+		rig.LosesClientPackets = false;
+		rig.Idle(20);
+
+		ability.IsActive.Should().BeTrue("the press never arrived");
+		here.IsActive.Should().BeTrue();
+		long corrections = rig.Mirror.Corrections;
+		corrections.Should().Be(corrected + 1);
+		rig.Idle(30);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		rig.Press("chant");
+		rig.Idle(30);
+		ability.IsActive.Should().BeFalse();
+		here.IsActive.Should().BeFalse();
+		rig.Mirror.Corrections.Should().Be(corrections, "both ran the press");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Lost_input_that_changes_nothing_needs_no_correction()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.LosesClientPackets = true;
+		rig.Idle(30);
+		rig.LosesClientPackets = false;
+		rig.Idle(40);
+
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(true)]
@@ -7605,6 +7656,9 @@ public class PredictionTests
 		// Held the same way by its graph, for a minute.
 		public AbilityData Vow { get; }
 
+		// Held by its graph until a press of another action.
+		public AbilityData Lantern { get; }
+
 		// Held the same way, with no behavior at all.
 		public AbilityData Stance { get; }
 
@@ -7877,6 +7931,11 @@ public class PredictionTests
 			var ripple = new AbilityData(
 				"Ripple",
 				behaviorFactory: () => new GraphAbilityBehavior(keepsake),
+				inputBinding: AbilityInputBinding.ForAction("right"));
+			Graph lantern = WaitForPress("chant");
+			Lantern = new AbilityData(
+				"Lantern",
+				behaviorFactory: () => new GraphAbilityBehavior(lantern),
 				inputBinding: AbilityInputBinding.ForAction("right"));
 			Stance = new AbilityData("Stance");
 			Hold = new AbilityData(
@@ -8171,6 +8230,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://siren", Siren);
 			Registry.Register(AssetKind.Ability, "uid://stance", Stance);
 			Registry.Register(AssetKind.Ability, "uid://vow", Vow);
+			Registry.Register(AssetKind.Ability, "uid://lantern", Lantern);
 			Registry.Register(AssetKind.Ability, "uid://echo", Echo);
 			Registry.Register(AssetKind.Ability, "uid://mentor", Mentor);
 			Registry.Register(AssetKind.Ability, "uid://trinket", Trinket);
@@ -8296,6 +8356,17 @@ public class PredictionTests
 			graph.AddConnection(new Connection(
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
 				commit.InputPorts[ConditionNode.InputPort]));
+			return graph;
+		}
+
+		private static Graph WaitForPress(string action)
+		{
+			var graph = new Graph();
+			var wait = new InputActionNode(action, deactivateOnPressed: true);
+			graph.AddNode(wait);
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				wait.InputPorts[StateNode<InputActionNodeContext>.InputPort]));
 			return graph;
 		}
 

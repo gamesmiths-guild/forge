@@ -66,6 +66,7 @@ public sealed class ReplicationServer
 	private readonly BitWriter _packet = new();
 	private readonly BitWriter _entry = new();
 	private readonly List<EntityView> _candidates = [];
+	private readonly List<TickRange> _missed = [];
 	private readonly List<ushort> _tagScratch = [];
 	private readonly List<ushort> _entryTags = [];
 	private readonly Dictionary<Type, int> _contextCodecs = [];
@@ -950,7 +951,7 @@ public sealed class ReplicationServer
 
 			try
 			{
-				maxEvent = WriteEntry(view, tick);
+				maxEvent = WriteEntry(client, view, tick);
 			}
 			catch (Exception exception)
 			{
@@ -988,7 +989,7 @@ public sealed class ReplicationServer
 
 	// Writes the view's entry into the entry writer, byte aligned so it can be copied whole, and returns the newest
 	// event sequence it carries.
-	private uint WriteEntry(EntityView view, long tick)
+	private uint WriteEntry(ClientState client, EntityView view, long tick)
 	{
 		ReplicatedEntity entity = view.Entity;
 		_entry.Clear();
@@ -1077,10 +1078,43 @@ public sealed class ReplicationServer
 		if (checksum is ulong value)
 		{
 			_entry.WriteBits(value, 64);
+			WriteMissedInput(client, view, tick);
 		}
 
 		_entry.Align();
 		return maxEvent;
+	}
+
+	// The ticks since what the owner acknowledged that ran without its input, which it runs again without it too.
+	private void WriteMissedInput(ClientState client, EntityView view, long tick)
+	{
+		_missed.Clear();
+
+		foreach (TickRange missed in client.Peer.Input.MissedTicks)
+		{
+			long first = Math.Max(missed.First, view.Acked + 1);
+			long last = Math.Min(missed.Last, tick);
+
+			if (first <= last)
+			{
+				_missed.Add(new TickRange(first, last));
+			}
+		}
+
+		_entry.WriteBool(_missed.Count > 0);
+
+		if (_missed.Count == 0)
+		{
+			return;
+		}
+
+		_entry.WriteVarUInt((ulong)_missed.Count);
+
+		foreach (TickRange missed in _missed)
+		{
+			_entry.WriteVarUInt((ulong)(tick - missed.Last));
+			_entry.WriteVarUInt((ulong)(missed.Last - missed.First));
+		}
 	}
 
 	private void WriteSpawnKey(SpawnKey key, long tick)

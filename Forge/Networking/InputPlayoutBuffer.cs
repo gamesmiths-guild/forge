@@ -57,6 +57,7 @@ public sealed class InputPlayoutBuffer(
 	// By tick, oldest first. A handful of ticks at a time, so a sorted list is quick and allocates nothing once grown.
 	private readonly List<InputCommand> _commands = [];
 	private readonly List<InputCommand> _read = [];
+
 	private InputFrame _lastFrame;
 
 	// A command must be for a tick after this one, and at most MaxTicksAhead after it.
@@ -102,6 +103,10 @@ public sealed class InputPlayoutBuffer(
 	/// Gets how many ticks were filled because the client was late.
 	/// </summary>
 	public long LateTicks { get; private set; }
+
+	// The ticks taken without the client's command, oldest first, while they're recent enough for it to run them again.
+	// The list itself, so walking it every send allocates nothing.
+	internal List<TickRange> MissedTicks { get; } = [];
 
 	/// <summary>
 	/// Takes a packet an <see cref="InputWindow"/> wrote, keeping the first copy of each tick not yet taken.
@@ -185,6 +190,7 @@ public sealed class InputPlayoutBuffer(
 
 		command = new InputCommand(tick, _lastFrame.WithoutEdges());
 		_lastFrame = command.Frame;
+		NoteMissed(tick);
 
 		if (_commands.Count > 0)
 		{
@@ -202,6 +208,7 @@ public sealed class InputPlayoutBuffer(
 	public void Clear()
 	{
 		_commands.Clear();
+		MissedTicks.Clear();
 		_lastFrame = default;
 		LastTakenTick = null;
 		NewestTick = null;
@@ -216,6 +223,20 @@ public sealed class InputPlayoutBuffer(
 	internal void StartAt(long tick)
 	{
 		_floor = tick - 1;
+	}
+
+	private void NoteMissed(long tick)
+	{
+		MissedTicks.RemoveAll(x => x.Last < tick - MaxTicksAhead);
+
+		if (MissedTicks.Count > 0 && MissedTicks[^1].Last == tick - 1)
+		{
+			MissedTicks[^1] = MissedTicks[^1] with { Last = tick };
+		}
+		else
+		{
+			MissedTicks.Add(new TickRange(tick, tick));
+		}
 	}
 
 	// The index of the command for the tick, or the complement of where it would go, as List.BinarySearch gives it.
