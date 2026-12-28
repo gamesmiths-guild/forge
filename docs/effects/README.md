@@ -561,6 +561,7 @@ var effectData = new EffectData(
 - **Name**: Identifies the effect for debugging, UI display, and designer reference.
 - **SnapshotLevel**: Controls how the effect responds to level changes after application.
   - `true`: Effect uses the level it had when initially applied (default).
+  - Either way, a level a stack brings through its [`LevelOverridePolicy`](stacking.md#level-comparison) becomes the active effect's own, and stays until another stack's or, with `false`, the effect's level changes.
   - `false`: Effect dynamically updates when the effect's level changes—all modifiers, durations, periods, and other scalable values will automatically adjust if they use curves.
 
 **Example use cases:**

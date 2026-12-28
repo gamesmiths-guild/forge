@@ -99,7 +99,7 @@ The data goes once, as the effect first reaches a client. It never changes on th
 
 An effect's owner and source are sent as their `NetworkId`s, and `Effect.Ownership` holds whatever mirrors the client has of them. A client that doesn't have the entity, because it isn't relevant to that client or isn't networked at all, sees `null`, and sees the entity as soon as it has it, such as when the source comes into range. A source that leaves goes back to `null`, so nothing holds on to an entity that's gone. The [prediction checksum](prediction.md#checking-a-tick) compares the ids, so a client without the entity still agrees with the server.
 
-An effect whose magnitudes or requirements read its owner or source goes on with the entity the client has: it follows that entity's attributes and tags as they change, and those of the one that comes back after it left. While the client doesn't have the entity, the effect keeps what it last read, also when it's evaluated again for a new level, stack or owner.
+An effect whose magnitudes or requirements read its owner or source goes on with the entity the client has: it follows that entity's attributes and tags as they change, and those of the one that comes back after it left. While the client doesn't have the entity, the effect keeps what it last read, also when it's evaluated again for a new level, stack or owner. A magnitude that takes a [snapshot](../effects/calculators.md) of an attribute needs neither: the server sends the values it took to the owner of the entity the effect is on, so they're the same there whatever the client had.
 
 The abilities an effect grants come from the same source, and so do their costs and cooldowns. Abilities granted by two entities the client doesn't have stay two abilities there, as on the server, and each run the server starts goes to the right one.
 
@@ -115,8 +115,8 @@ A periodic effect's period follows from its level and data, and its next executi
 
 An effect is a record in the entity's entry, after its executed cues: its instance number, then whichever of these the client hasn't acknowledged.
 
-- **What it is**, once: its index in the registry, for the entity's owner whether it landed from outside the entity's ticks and after which tick, and its custom data.
-- **How it is**, when any of it changes: level, stacks, whether it's inhibited, for a timed effect its evaluated duration and how many ticks after this packet's it ends, owner and source ids, and set-by-caller values.
+- **What it is**, once: its index in the registry, for the entity's owner whether it landed from outside the entity's ticks and after which tick, and its custom data, that it has none, or that it has some that can't be sent.
+- **How it is**, when any of it changes: level, stacks, whether it's inhibited, for a timed effect its evaluated duration and how many ticks after this packet's it ends, owner and source ids, and set-by-caller values. An effect whose own level went on after it was applied sends that too. The owner of the entity it's on, when it predicts the entity, also gets the set-by-caller values it was applied with where they've changed since, and the attribute values it took a snapshot of, once.
 - **How often it executed**, when that changes.
 
 A removal is the instance number and whether the effect expired. A record costs about 20 bytes the first time, and an effect in steady state costs nothing.

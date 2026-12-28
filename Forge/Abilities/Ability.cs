@@ -145,6 +145,9 @@ internal sealed class Ability
 	// behavior, and grants, removals and restores ask this midway.
 	internal bool WaitsForTag => FollowsTag && TriggerTag == TriggerTagState.Appeared && !AbilityData.ServerOnly;
 
+	// Whether the client predicting the owner has the ability's runs too.
+	internal bool RunsOnOwner => Owner.Abilities.TracksPrediction && IsPredictable();
+
 	private TriggerTagState TriggerTag
 	{
 		get;
@@ -600,6 +603,18 @@ internal sealed class Ability
 		}
 	}
 
+	// The running instances the client predicting the owner has too, in the order they started.
+	internal void AddRunsOnOwner(List<AbilityInstance> runs)
+	{
+		foreach (AbilityInstance instance in _activeInstances)
+		{
+			if (instance.RunsOnOwner)
+			{
+				runs.Add(instance);
+			}
+		}
+	}
+
 	internal void OnInstanceStarted(AbilityInstance instance, float magnitude, object? payload)
 	{
 		IAbilityBehavior? behavior = CreateBehavior(instance);
@@ -662,7 +677,7 @@ internal sealed class Ability
 
 		if (_behaviors.Remove(instance, out BehaviorBinding binding))
 		{
-			bool unpredicted = EnterUnpredicted();
+			var unpredicted = UnpredictedWork.EnterRun(Owner.Abilities, this);
 
 			try
 			{
@@ -674,7 +689,7 @@ internal sealed class Ability
 			}
 			finally
 			{
-				ExitUnpredicted(unpredicted);
+				unpredicted.Exit();
 			}
 
 			// What it still shows - an animation, a held property - only the next presentation pass can end.
@@ -726,7 +741,7 @@ internal sealed class Ability
 			{
 				if (_behaviors.TryGetValue(_behaviorBuffer[i], out BehaviorBinding binding))
 				{
-					bool unpredicted = EnterUnpredicted();
+					var unpredicted = UnpredictedWork.EnterRun(Owner.Abilities, this);
 
 					try
 					{
@@ -734,7 +749,7 @@ internal sealed class Ability
 					}
 					finally
 					{
-						ExitUnpredicted(unpredicted);
+						unpredicted.Exit();
 					}
 				}
 			}
@@ -763,7 +778,7 @@ internal sealed class Ability
 				if (_behaviors.TryGetValue(_behaviorBuffer[i], out BehaviorBinding binding))
 				{
 					_behaviorBuffer[i].BeginUpdate();
-					bool unpredicted = EnterUnpredicted();
+					var unpredicted = UnpredictedWork.EnterRun(Owner.Abilities, this);
 
 					try
 					{
@@ -775,7 +790,7 @@ internal sealed class Ability
 					}
 					finally
 					{
-						ExitUnpredicted(unpredicted);
+						unpredicted.Exit();
 					}
 				}
 			}
@@ -1316,11 +1331,12 @@ internal sealed class Ability
 		out AbilityActivationFailures failureFlags)
 	{
 		Owner.Abilities.BeginChange();
-		bool unpredicted = EnterUnpredicted();
+		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
+		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
 
 		try
 		{
-			AbilityInstance? instance = BeginRun(abilityTarget, startedByServer, out failureFlags);
+			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, startedByServer, out failureFlags);
 
 			if (instance?.IsActive == true)
 			{
@@ -1332,7 +1348,8 @@ internal sealed class Ability
 		}
 		finally
 		{
-			ExitUnpredicted(unpredicted);
+			Owner.Abilities.SharedRunDepth = outer;
+			unpredicted.Exit();
 			Owner.Abilities.EndChange();
 		}
 	}
@@ -1344,11 +1361,12 @@ internal sealed class Ability
 		out AbilityActivationFailures failureFlags)
 	{
 		Owner.Abilities.BeginChange();
-		bool unpredicted = EnterUnpredicted();
+		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
+		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
 
 		try
 		{
-			AbilityInstance? instance = BeginRun(abilityTarget, false, out failureFlags);
+			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, false, out failureFlags);
 
 			if (instance?.IsActive == true)
 			{
@@ -1360,7 +1378,8 @@ internal sealed class Ability
 		}
 		finally
 		{
-			ExitUnpredicted(unpredicted);
+			Owner.Abilities.SharedRunDepth = outer;
+			unpredicted.Exit();
 			Owner.Abilities.EndChange();
 		}
 	}
@@ -1369,6 +1388,7 @@ internal sealed class Ability
 	// takes the ability or starts it first refuses the run, and one that cancels it ends it once it has its tags.
 	private AbilityInstance? BeginRun(
 		IForgeEntity? abilityTarget,
+		float magnitude,
 		bool startedByServer,
 		out AbilityActivationFailures failureFlags)
 	{
@@ -1396,7 +1416,7 @@ internal sealed class Ability
 				return null;
 			}
 
-			instance = new AbilityInstance(this, abilityTarget);
+			instance = new AbilityInstance(this, abilityTarget, magnitude);
 
 			if (AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
 			{
@@ -1456,27 +1476,6 @@ internal sealed class Ability
 		return Handle.IsValid && (startedByServer || Owner.Abilities.IsGranted(this));
 	}
 
-	// While an ability the owner's predicting client doesn't run runs, what it does to the owner isn't that client's
-	// own doing: the server sends it.
-	private bool EnterUnpredicted()
-	{
-		if (!Owner.Abilities.TracksPrediction || IsPredictable())
-		{
-			return false;
-		}
-
-		Owner.Abilities.UnpredictedDepth++;
-		return true;
-	}
-
-	private void ExitUnpredicted(bool entered)
-	{
-		if (entered)
-		{
-			Owner.Abilities.UnpredictedDepth--;
-		}
-	}
-
 	private void NotifyActivated()
 	{
 		if (_isAnnounced)
@@ -1533,7 +1532,7 @@ internal sealed class Ability
 
 		foreach (CustomExecution execution in effect.EffectData.CustomExecutions)
 		{
-			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, effect, Owner))
+			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, effect, Owner, null))
 			{
 				continue;
 			}

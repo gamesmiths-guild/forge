@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Abilities;
@@ -41,6 +42,13 @@ internal sealed class AbilityInstance
 
 	internal IForgeEntity? Target { get; }
 
+	// The id the target had as the instance began, or has got since: none for one that isn't networked.
+	internal uint TargetId
+	{
+		get => field > 0 ? field : Target?.NetworkId.Value ?? 0;
+		private init;
+	}
+
 	internal AbilityInstanceHandle Handle { get; }
 
 	// Whether the activation came from outside the owner's own tick: from another entity, the host between ticks or
@@ -54,19 +62,31 @@ internal sealed class AbilityInstance
 	// The ability's level when the instance began.
 	internal int Level { get; }
 
+	// The tick that left the owner without the instance, or that it ended after, or null while it runs or where a
+	// restore took it.
+	internal long? EndedAfterTick { get; private set; }
+
 	// Whether the client predicting the owner has the run too.
-	internal bool RunsOnOwner => _ability.Owner.Abilities.TracksPrediction && _ability.IsPredictable();
+	internal bool RunsOnOwner => _ability.RunsOnOwner;
 
 	internal uint AbilityNumber => _ability.Number;
 
-	internal AbilityInstance(Ability ability, IForgeEntity? target)
+	// The server's number for the ability, on the client predicting the owner.
+	internal uint ServerAbilityNumber => _ability.ServerNumber;
+
+	// What the instance was started with.
+	internal float Magnitude { get; }
+
+	internal AbilityInstance(Ability ability, IForgeEntity? target, float magnitude)
 	{
 		_ability = ability;
 		Target = target;
+		TargetId = target?.NetworkId.Value ?? 0;
 		Handle = new AbilityInstanceHandle(this);
 		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
 		AfterTick = ability.Owner.EffectsManager.ChangeTick;
 		Level = ability.Level;
+		Magnitude = magnitude;
 	}
 
 	internal void BeginUpdate()
@@ -136,6 +156,7 @@ internal sealed class AbilityInstance
 	internal void Restore(TriggerTagLink tagLink)
 	{
 		IsActive = true;
+		EndedAfterTick = null;
 		TagLink = tagLink;
 		Handle.Restore(this);
 	}
@@ -159,6 +180,7 @@ internal sealed class AbilityInstance
 		_isEnding = true;
 		EntityAbilities abilities = _ability.Owner.Abilities;
 		abilities.BeginChange();
+		int? outer = abilities.EnterRunChange(RunsOnOwner);
 
 		try
 		{
@@ -172,11 +194,14 @@ internal sealed class AbilityInstance
 			try
 			{
 				IsActive = false;
+				EffectsManager effects = _ability.Owner.EffectsManager;
+				EndedAfterTick = effects.ChangeTick;
 				_ability.OnInstanceEnded(this, wasCanceled);
 			}
 			finally
 			{
 				_isEnding = false;
+				abilities.SharedRunDepth = outer;
 				abilities.EndChange();
 			}
 		}

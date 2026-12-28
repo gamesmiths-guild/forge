@@ -231,8 +231,7 @@ public sealed class ReplicationServer
 			_session.Clock.TickRate);
 
 		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
-		entity.Abilities.TracksPrediction =
-			sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
+		entity.Abilities.Predictor = sceneIndex >= 0 && owner != PeerId.Server ? owner : PeerId.None;
 		entity.EffectsManager.Spawn = spawnKey is SpawnKey key ? new PredictedSpawn(owner, key) : null;
 
 		var replicated = new ReplicatedEntity(
@@ -373,7 +372,17 @@ public sealed class ReplicationServer
 	/// </remarks>
 	public void Send(long tick)
 	{
-		if (tick < 0 || (LastSendTick >= 0 && tick - LastSendTick < SendInterval))
+		if (tick < 0)
+		{
+			return;
+		}
+
+		foreach (ReplicatedEntity entity in _entityList)
+		{
+			entity.CaptureRuns(tick);
+		}
+
+		if (LastSendTick >= 0 && tick - LastSendTick < SendInterval)
 		{
 			return;
 		}
@@ -740,7 +749,28 @@ public sealed class ReplicationServer
 			}
 		}
 
-		return entity.BodyStamp > acked;
+		return RunsChanged(view) > 0 || entity.BodyStamp > acked;
+	}
+
+	// How many runs the view's client has too that it hasn't heard the start or the end of.
+	private static int RunsChanged(EntityView view)
+	{
+		int changed = 0;
+
+		foreach (ReplicatedRun run in view.Entity.Runs)
+		{
+			if (RunChanged(view, run))
+			{
+				changed++;
+			}
+		}
+
+		return changed;
+	}
+
+	private static bool RunChanged(EntityView view, ReplicatedRun run)
+	{
+		return view.IsOwner && (run.EndedStamp is long ended ? ended > view.Seen : run.StartedStamp > view.Acked);
 	}
 
 	// Whether the view is the owner's of an entity it predicts, which gets the prediction checksum every send.
@@ -752,8 +782,8 @@ public sealed class ReplicationServer
 	// A graph run goes to a client while the client lacks what it is, how it is or what it did lately, and once it has
 	// ended, to a client that has it. One the client never had goes only for its events, as a run too short to have
 	// been seen does. A despawning entity's graphs go only for their events. The owner of an entity runs the runs it
-	// predicts itself, so of them it gets only the actions executed outside its tick, and of a run it takes in, only
-	// that it started and that it ended.
+	// predicts itself, so of them it gets only the actions executed outside its tick, and of a run it takes in
+	// nothing: that goes as a run.
 	private static bool GraphChanged(EntityView view, ReplicatedGraph graph, bool despawning)
 	{
 		if (!graph.IsListed)
@@ -780,12 +810,6 @@ public sealed class ReplicationServer
 
 		if (view.IsOwner && graph.TakenInByOwner)
 		{
-			return !despawning && (graph.Removed ? graph.RemovedStamp > view.Seen : graph.CreatedStamp > view.Acked);
-		}
-
-		// Recorded only for an owner that takes it in.
-		if (!graph.Table.RunsOnClients)
-		{
 			return false;
 		}
 
@@ -805,6 +829,7 @@ public sealed class ReplicationServer
 
 		return graph.CreatedStamp > view.Acked
 			|| graph.StatesStamp > view.Acked
+			|| graph.LevelChanged(view.Acked)
 			|| graph.ValuesChanged(view.Acked)
 			|| events;
 	}
@@ -1030,6 +1055,7 @@ public sealed class ReplicationServer
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
 		maxEvent = Math.Max(maxEvent, WriteGraphs(view, tick, despawning: false));
+		WriteRuns(view, tick);
 
 		bool bodyChanged = entity.BodyStamp > acked;
 		_entry.WriteBool(bodyChanged);
@@ -1512,7 +1538,14 @@ public sealed class ReplicationServer
 				_entry.WriteVarInt(tick - effect.Active.AfterTick);
 			}
 
-			_entry.WriteBool(effect.ContextCodec >= 0);
+			// Data that can't be sent isn't the same as none: the client keeps its own then.
+			bool known = effect.ContextCodec >= 0 || effect.Active.EffectEvaluatedData.ApplicationContext is null;
+			_entry.WriteBool(known);
+
+			if (known)
+			{
+				_entry.WriteBool(effect.ContextCodec >= 0);
+			}
 
 			if (effect.ContextCodec >= 0)
 			{
@@ -1551,12 +1584,42 @@ public sealed class ReplicationServer
 
 			_entry.WriteVarUInt(effect.OwnerId);
 			_entry.WriteVarUInt(effect.SourceId);
-			_entry.WriteVarUInt((ulong)effect.SetByCallers.Count);
+			WriteSetByCallers(effect.SetByCallers);
 
-			for (int i = 0; i < effect.SetByCallers.Count; i++)
+			// The effect itself can have gone on from what it was applied with.
+			bool levelDiffers = effect.EffectLevel != effect.Level;
+			_entry.WriteBool(levelDiffers);
+
+			if (levelDiffers)
 			{
-				WriteTag(effect.SetByCallers[i].Key);
-				_entry.WriteFloat(effect.SetByCallers[i].Value);
+				_entry.WriteVarInt(effect.EffectLevel);
+			}
+
+			// Only an owner's client evaluates it, with the values it was applied with.
+			bool keeps = forOwner && effect.KeptSetByCallers.Count > 0;
+			_entry.WriteBool(keeps);
+
+			if (keeps)
+			{
+				WriteSetByCallers(effect.KeptSetByCallers);
+			}
+		}
+
+		// The attributes it read can differ from what the client has, or be gone by now.
+		bool kept = forOwner && effect.KeptStamp > acked;
+		_entry.WriteBool(kept);
+
+		if (kept)
+		{
+			_entry.WriteVarUInt((ulong)effect.KeptAttributes.Count);
+
+			for (int i = 0; i < effect.KeptAttributes.Count; i++)
+			{
+				KeptAttribute attribute = effect.KeptAttributes[i];
+				_entry.WriteVarUInt((ulong)attribute.Capture);
+				_entry.WriteVarUInt((ulong)attribute.CalculationType);
+				_entry.WriteVarUInt((ulong)attribute.FinalChannel);
+				_entry.WriteVarInt(attribute.Value);
 			}
 		}
 
@@ -1566,6 +1629,17 @@ public sealed class ReplicationServer
 		if (executions)
 		{
 			_entry.WriteVarUInt((ulong)effect.ExecutionCount);
+		}
+	}
+
+	private void WriteSetByCallers(IReadOnlyList<KeyValuePair<ushort, float>> setByCallers)
+	{
+		_entry.WriteVarUInt((ulong)setByCallers.Count);
+
+		for (int i = 0; i < setByCallers.Count; i++)
+		{
+			WriteTag(setByCallers[i].Key);
+			_entry.WriteFloat(setByCallers[i].Value);
 		}
 	}
 
@@ -1611,17 +1685,14 @@ public sealed class ReplicationServer
 		long acked = view.Acked;
 		_entry.WriteVarUInt(graph.Instance);
 
-		// The owner runs a run it takes in itself, from after the tick it started after, so it hears nothing of how the
-		// run goes.
-		bool takenIn = view.IsOwner && graph.TakenInByOwner;
-
-		// And of a run it predicts, only the actions executed outside its tick, in a copy that runs nothing else.
+		// The owner hears of a run it predicts only the actions executed outside its tick, in a copy that runs nothing
+		// else.
 		bool outside = view.IsOwner && graph.PredictedByOwner;
 
 		// An ended run with no actions left to bring goes as its end alone: a client that never had it has nothing to
 		// end.
 		bool live = !despawning && !graph.Removed;
-		bool brings = live || (!takenIn && HasEvents(graph, view.EventsAcked, outside));
+		bool brings = live || HasEvents(graph, view.EventsAcked, outside);
 		bool created = brings && (outside ? graph.OwnerHearsStamp : graph.CreatedStamp) > acked;
 		_entry.WriteBool(created);
 
@@ -1632,16 +1703,9 @@ public sealed class ReplicationServer
 			_entry.WriteVarUInt(graph.SourceId);
 			_entry.WriteVarInt(graph.Level);
 			_entry.WriteFloat(graph.Magnitude);
-			_entry.WriteBool(takenIn);
-
-			if (takenIn)
-			{
-				_entry.WriteVarInt(tick - graph.AfterTick);
-				_entry.WriteVarUInt(graph.AbilityNumber);
-			}
 		}
 
-		bool states = !takenIn && !outside && live && graph.StatesStamp > acked;
+		bool states = !outside && live && graph.StatesStamp > acked;
 		_entry.WriteBool(states);
 
 		if (states)
@@ -1661,19 +1725,26 @@ public sealed class ReplicationServer
 
 		foreach (ReplicatedGraph.GraphEvent graphEvent in graph.Events)
 		{
-			if (!takenIn && graphEvent.Sequence > view.EventsAcked && (!outside || graphEvent.FromOutside))
+			if (graphEvent.Sequence > view.EventsAcked && (!outside || graphEvent.FromOutside))
 			{
 				events++;
 			}
 		}
 
-		// A run that ended still sends its values with the actions it brings: they read them. An owner's copy of a run
-		// it predicts gets them all with each action, since it hears nothing of the run between them.
+		// A run that ended still sends its level and values with the actions it brings: they read them. An owner's copy
+		// of a run it predicts gets them all with each action, since it hears nothing of the run between them.
 		long valuesAcked = outside ? -1 : acked;
-		bool values = !takenIn
-			&& brings
+		bool values = brings
 			&& (!outside || created || events > 0)
 			&& graph.ValuesChanged(valuesAcked);
+		bool level = !created && brings && (outside ? events > 0 : graph.LevelChanged(acked));
+		_entry.WriteBool(level);
+
+		if (level)
+		{
+			_entry.WriteVarInt(graph.Level);
+		}
+
 		_entry.WriteBool(values);
 
 		if (values)
@@ -1701,6 +1772,54 @@ public sealed class ReplicationServer
 
 		_entry.WriteBool(!despawning && graph.Removed);
 		return maxEvent;
+	}
+
+	// Writes, for the owner, the starts and the ends it hasn't heard of. A run that ended goes with its start until the
+	// owner has that too.
+	private void WriteRuns(EntityView view, long tick)
+	{
+		int changed = RunsChanged(view);
+		_entry.WriteBool(changed > 0);
+
+		if (changed == 0)
+		{
+			return;
+		}
+
+		_entry.WriteVarUInt((ulong)changed);
+
+		foreach (ReplicatedRun run in view.Entity.Runs)
+		{
+			if (!RunChanged(view, run))
+			{
+				continue;
+			}
+
+			_entry.WriteVarUInt(run.Id);
+			_entry.WriteBool(run.EndedStamp is not null);
+
+			if (run.EndedStamp is not null)
+			{
+				_entry.WriteVarInt(tick - run.EndedAfterTick);
+				_entry.WriteBool(run.StartedStamp > view.Acked);
+			}
+
+			if (run.StartedStamp > view.Acked)
+			{
+				_entry.WriteBool(run.IsFromOutside);
+				_entry.WriteVarUInt(run.AbilityNumber);
+				_entry.WriteBool(run.HasTarget);
+
+				if (run.HasTarget)
+				{
+					_entry.WriteVarUInt(run.TargetId);
+				}
+
+				_entry.WriteVarInt(run.Level);
+				_entry.WriteFloat(run.Magnitude);
+				WriteAfterTick(run.AfterTick, tick);
+			}
+		}
 	}
 
 	private void WriteGraphValues(ReplicatedGraph graph, long acked)
@@ -1743,7 +1862,8 @@ public sealed class ReplicationServer
 			if (entity.RemovedTags.Count > 0
 				|| entity.RemovedCues.Count > 0
 				|| entity.RemovedEffects.Count > 0
-				|| entity.HasRemovedGraphs)
+				|| entity.HasRemovedGraphs
+				|| entity.Runs.Exists(x => x.EndedStamp is not null))
 			{
 				PruneTombstones(entity);
 			}
@@ -1793,6 +1913,7 @@ public sealed class ReplicationServer
 		// A run's actions go only with its record, so it stays until they expire: a client that first heard of the
 		// entity as the run ended hasn't acknowledged them yet.
 		entity.Graphs.RemoveAll(x => x.Removed && x.RemovedStamp <= needed && x.Events.Count == 0);
+		entity.Runs.RemoveAll(x => x.EndedStamp <= neededByOwner);
 	}
 
 	// What one client knows of one entity.

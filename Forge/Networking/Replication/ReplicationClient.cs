@@ -7,6 +7,7 @@ using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Effects.Duration;
+using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
 using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Networking.Messages;
@@ -46,10 +47,11 @@ public sealed class ReplicationClient
 	private enum ArrivalKind
 	{
 		Unblock = 0,
-		Effect = 1,
-		Abilities = 2,
-		Run = 3,
-		Block = 4,
+		RunEnds = 1,
+		Effect = 2,
+		Abilities = 3,
+		Run = 4,
+		Block = 5,
 	}
 
 	private readonly NetworkSession _session;
@@ -60,6 +62,8 @@ public sealed class ReplicationClient
 	private readonly List<Tag> _removed = [];
 	private readonly HashSet<Tag> _blocked = [];
 	private readonly Dictionary<Tag, float> _setByCallers = [];
+	private readonly Dictionary<Tag, float> _keptSetByCallers = [];
+	private readonly List<KeptAttribute> _keptAttributes = [];
 	private readonly List<RunningState> _graphStates = [];
 	private readonly List<KeyValuePair<int, Variant128>> _graphValues = [];
 	private readonly List<KeyValuePair<int, Variant128[]>> _graphArrays = [];
@@ -73,6 +77,7 @@ public sealed class ReplicationClient
 
 	// The predictions a packet checks, kept between packets so a check allocates no list of its own.
 	private readonly List<Prediction> _checks = [];
+	private readonly List<AbilityInstance> _runs = [];
 
 	private readonly List<Prediction> _unjoined = [];
 	private readonly List<Prediction> _rejoining = [];
@@ -817,8 +822,13 @@ public sealed class ReplicationClient
 			if (mirror.Prediction is Prediction prediction)
 			{
 				Prediction.ServerAttribute known = prediction.Attributes[index]
-					?? new Prediction.ServerAttribute(mirror.Attributes[index].BaseValue, int.MinValue, int.MaxValue);
+					?? new Prediction.ServerAttribute(
+						value,
+						mirror.Attributes[index].BaseValue,
+						int.MinValue,
+						int.MaxValue);
 				prediction.Attributes[index] = new Prediction.ServerAttribute(
+					value,
 					baseValue ?? known.BaseValue,
 					min ?? (known.Min == int.MinValue ? mirror.Attributes[index].Min : known.Min),
 					max ?? (known.Max == int.MaxValue ? mirror.Attributes[index].Max : known.Max));
@@ -851,22 +861,34 @@ public sealed class ReplicationClient
 		return floor;
 	}
 
-	// A run the server started from outside this client's own entity's ticks, which this client takes in: known from
-	// its start until the server says it ended.
-	private static void KnowRun(Prediction prediction, uint instance, GraphCreation? creation, bool removed)
+	// The runs the server has of the abilities this client predicts: each known from its start until the server says it
+	// ended.
+	private static void ReadRuns(BitReader reader, Prediction? prediction, long tick)
 	{
-		if (removed)
+		int count = ReplicationCodec.ReadCount(reader);
+
+		for (int i = 0; i < count; i++)
 		{
-			prediction.Runs.Remove(instance);
-		}
-		else if (creation is GraphCreation created && created.AfterTick is long after)
-		{
-			prediction.Runs[instance] = new Prediction.ServerRun(
-				created.AbilityNumber,
-				created.Target,
-				created.Level,
-				created.Magnitude,
-				after);
+			uint id = ReplicationCodec.ReadUInt(reader);
+			long? endedAfter = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
+
+			if (endedAfter is null || reader.ReadBool())
+			{
+				var run = new Prediction.ServerRun(
+					reader.ReadBool(),
+					ReplicationCodec.ReadUInt(reader),
+					reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
+					ReplicationCodec.ReadInt(reader),
+					reader.ReadFloat(),
+					tick - reader.ReadVarInt());
+
+				prediction?.StartRun(id, run);
+			}
+
+			if (endedAfter is long after)
+			{
+				prediction?.EndRun(id, after, tick);
+			}
 		}
 	}
 
@@ -881,6 +903,34 @@ public sealed class ReplicationClient
 		catch (Exception exception)
 		{
 			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+	}
+
+	// With its effects as the server has them, what a value still lacks or has too much of comes from what this client
+	// can't tell, as an effect it doesn't hear of, and is kept as it is until the server says otherwise.
+	private static void SettleValues(Mirror mirror, ref ExceptionDispatchInfo? failure)
+	{
+		// An effect can work one attribute's modifier out from another, so each round can put others off, one further
+		// along at a time.
+		for (int round = 0; round < mirror.Attributes.Length; round++)
+		{
+			bool settled = true;
+
+			for (int i = 0; i < mirror.Attributes.Length; i++)
+			{
+				if (mirror.Prediction!.Attributes[i] is Prediction.ServerAttribute server
+					&& mirror.Attributes[i].CurrentValue != server.CurrentValue)
+				{
+					EntityAttribute attribute = mirror.Attributes[i];
+					Attempt(() => attribute.TakeServerValue(server.CurrentValue), ref failure);
+					settled = false;
+				}
+			}
+
+			if (settled)
+			{
+				return;
+			}
 		}
 	}
 
@@ -950,7 +1000,7 @@ public sealed class ReplicationClient
 		}
 
 		entity.Abilities.IsPredicted = predicted;
-		entity.Abilities.TracksPrediction = predicted;
+		entity.Abilities.Predictor = predicted ? _session.LocalPeer : PeerId.None;
 		entity.EffectsManager.IsPredicted = predicted;
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 
@@ -1326,6 +1376,11 @@ public sealed class ReplicationClient
 
 		if (reader.ReadBool())
 		{
+			ReadRuns(reader, mirror?.Prediction, tick);
+		}
+
+		if (reader.ReadBool())
+		{
 			ReadBody(reader, mirror, body, tick, previousTick);
 		}
 
@@ -1574,21 +1629,38 @@ public sealed class ReplicationClient
 
 			EffectData? data = null;
 			EffectApplicationContext? context = null;
+			bool knowsContext = false;
 			long? afterTick = null;
 
 			if (reader.ReadBool())
 			{
 				data = ReadEffectData(reader);
 				afterTick = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
-				context = ReadEffectContext(reader);
+				context = ReadEffectContext(reader, out knowsContext);
 			}
 
 			EffectState? state = reader.ReadBool() ? ReadEffectState(reader, tagCount, tick) : null;
+			bool kept = reader.ReadBool();
+
+			if (kept)
+			{
+				ReadKeptAttributes(reader);
+			}
+
 			int? executionCount = reader.ReadBool() ? ReplicationCodec.ReadCount(reader, int.MaxValue) : null;
 
 			if (mirror?.Prediction is Prediction prediction)
 			{
-				KnowEffect(prediction, (uint)instance, data, context, afterTick, state, executionCount);
+				KnowEffect(
+					prediction,
+					(uint)instance,
+					data,
+					context,
+					knowsContext,
+					afterTick,
+					state,
+					kept,
+					executionCount);
 			}
 			else if (mirror is not null)
 			{
@@ -1607,9 +1679,12 @@ public sealed class ReplicationClient
 			: throw new MalformedPacketException($"The registry has no effect {index}.");
 	}
 
-	private EffectApplicationContext? ReadEffectContext(BitReader reader)
+	// The custom data the effect was applied with, and whether that's known: the server can have some it can't send.
+	private EffectApplicationContext? ReadEffectContext(BitReader reader, out bool isKnown)
 	{
-		if (!reader.ReadBool())
+		isKnown = reader.ReadBool();
+
+		if (!isKnown || !reader.ReadBool())
 		{
 			return null;
 		}
@@ -1632,21 +1707,86 @@ public sealed class ReplicationClient
 		long endTick = isTimed ? tick + reader.ReadVarInt() : 0;
 		uint ownerId = ReplicationCodec.ReadEntityId(reader);
 		uint sourceId = ReplicationCodec.ReadEntityId(reader);
-		int setByCallers = ReplicationCodec.ReadCount(reader);
 
-		_setByCallers.Clear();
+		ReadSetByCallers(reader, tagCount, _setByCallers);
+		int effectLevel = reader.ReadBool() ? ReplicationCodec.ReadInt(reader) : level;
+		_keptSetByCallers.Clear();
 
-		for (int i = 0; i < setByCallers; i++)
+		if (reader.ReadBool())
+		{
+			ReadSetByCallers(reader, tagCount, _keptSetByCallers);
+		}
+
+		return new EffectState(
+			level,
+			effectLevel,
+			stackCount,
+			isInhibited,
+			duration,
+			isTimed,
+			endTick,
+			ownerId,
+			sourceId);
+	}
+
+	private void ReadKeptAttributes(BitReader reader)
+	{
+		int count = ReplicationCodec.ReadCount(reader);
+		_keptAttributes.Clear();
+
+		for (int i = 0; i < count; i++)
+		{
+			int capture = ReplicationCodec.ReadCount(reader);
+			int calculationType = ReplicationCodec.ReadCount(reader);
+
+			if (calculationType > (int)AttributeCalculationType.MagnitudeEvaluatedUpToChannel)
+			{
+				throw new MalformedPacketException($"{calculationType} is not a calculation of an attribute.");
+			}
+
+			_keptAttributes.Add(new KeptAttribute(
+				capture,
+				(AttributeCalculationType)calculationType,
+				ReplicationCodec.ReadCount(reader),
+				ReplicationCodec.ReadInt(reader)));
+		}
+	}
+
+	private KeyValuePair<AttributeSnapshotKey, int>[] KeptAttributes(EffectData data)
+	{
+		AttributeCaptureDefinition[] captures = EffectEvaluatedData.SnapshotCaptures(data);
+
+		if (_keptAttributes.Exists(x => x.Capture >= captures.Length))
+		{
+			throw new MalformedPacketException($"{data.Name} takes {captures.Length} snapshots of attributes.");
+		}
+
+		return
+		[
+			.. _keptAttributes.Select(x => KeyValuePair.Create(
+				new AttributeSnapshotKey(
+					captures[x.Capture].Attribute,
+					captures[x.Capture].Source,
+					x.CalculationType,
+					x.FinalChannel),
+				x.Value)),
+		];
+	}
+
+	private void ReadSetByCallers(BitReader reader, int tagCount, Dictionary<Tag, float> setByCallers)
+	{
+		int count = ReplicationCodec.ReadCount(reader);
+		setByCallers.Clear();
+
+		for (int i = 0; i < count; i++)
 		{
 			Tag tag = TagAt(ReplicationCodec.ReadTagIndex(reader, tagCount));
 
-			if (!_setByCallers.TryAdd(tag, reader.ReadFloat()))
+			if (!setByCallers.TryAdd(tag, reader.ReadFloat()))
 			{
 				throw new MalformedPacketException($"An effect's state names {tag} twice.");
 			}
 		}
-
-		return new EffectState(level, stackCount, isInhibited, duration, isTimed, endTick, ownerId, sourceId);
 	}
 
 	private void ApplyEffect(
@@ -1663,7 +1803,7 @@ public sealed class ReplicationClient
 			if (data is EffectData effectData && state is EffectState first)
 			{
 				var created = new Effect(effectData, Ownership(first), first.Level);
-				created.RestoreSnapshot(first.Level, [.. _setByCallers]);
+				created.RestoreSnapshot(first.EffectLevel, [.. _setByCallers]);
 				ActiveEffect active = mirror.Entity.EffectsManager.AddMirrorEffect(
 					created,
 					context,
@@ -1698,7 +1838,7 @@ public sealed class ReplicationClient
 
 		effect.State = changed;
 		ExceptionDispatchInfo? failure = effect.Active.Effect.ChangeOwnership(Ownership(changed));
-		effect.Active.Effect.RestoreSnapshot(changed.Level, [.. _setByCallers]);
+		effect.Active.Effect.RestoreSnapshot(changed.EffectLevel, [.. _setByCallers]);
 		effect.Active.SetMirrored(changed.Level, changed.StackCount, changed.Duration, changed.IsInhibited);
 		effect.Active.RemainingDuration = RemainingDuration(changed, tick);
 		mirror.Entity.EffectsManager.RaiseMirrorEffect(effect.Active, added: false);
@@ -1774,7 +1914,7 @@ public sealed class ReplicationClient
 				throw new MalformedPacketException($"{instance} is not a graph instance.");
 			}
 
-			GraphCreation? creation = reader.ReadBool() ? ReadGraphCreation(reader, tick) : null;
+			GraphCreation? creation = reader.ReadBool() ? ReadGraphCreation(reader) : null;
 			_graphStates.Clear();
 			_graphValues.Clear();
 			_graphArrays.Clear();
@@ -1785,6 +1925,8 @@ public sealed class ReplicationClient
 			{
 				ReadGraphStates(reader);
 			}
+
+			int? level = reader.ReadBool() ? ReplicationCodec.ReadInt(reader) : null;
 
 			if (reader.ReadBool())
 			{
@@ -1798,19 +1940,14 @@ public sealed class ReplicationClient
 
 			bool removed = reader.ReadBool();
 
-			if (mirror?.Prediction is Prediction prediction
-				&& (creation?.AfterTick is not null || prediction.Runs.ContainsKey((uint)instance)))
+			if (mirror is not null)
 			{
-				KnowRun(prediction, (uint)instance, creation, removed);
-			}
-			else if (mirror is not null)
-			{
-				ApplyGraph(mirror, (uint)instance, creation, states, removed, tick);
+				ApplyGraph(mirror, (uint)instance, creation, level, states, removed, tick);
 			}
 		}
 	}
 
-	private GraphCreation ReadGraphCreation(BitReader reader, long tick)
+	private GraphCreation ReadGraphCreation(BitReader reader)
 	{
 		int ability = ReplicationCodec.ReadCount(reader, int.MaxValue);
 
@@ -1823,9 +1960,7 @@ public sealed class ReplicationClient
 		uint source = ReplicationCodec.ReadEntityId(reader);
 		int level = ReplicationCodec.ReadInt(reader);
 		float magnitude = reader.ReadFloat();
-		long? afterTick = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
-		uint number = afterTick is null ? 0 : ReplicationCodec.ReadUInt(reader);
-		return new GraphCreation(ability, target, source, level, magnitude, afterTick, number);
+		return new GraphCreation(ability, target, source, level, magnitude);
 	}
 
 	private void ReadGraphStates(BitReader reader)
@@ -1884,12 +2019,13 @@ public sealed class ReplicationClient
 		}
 	}
 
-	// Values first, so a state starting here reads what it read there, then states and actions as the server's run had
-	// them.
+	// The level and values first, so a state starting here reads what it read there, then states and actions as the
+	// server's run had them.
 	private void ApplyGraph(
 		Mirror mirror,
 		uint instance,
 		GraphCreation? creation,
+		int? level,
 		bool states,
 		bool removed,
 		long tick)
@@ -1908,6 +2044,7 @@ public sealed class ReplicationClient
 		}
 		else if (graph is not null)
 		{
+			graph.Context.Level = level ?? creation?.Level ?? graph.Context.Level;
 			ApplyValues(graph.Behavior.Processor.GraphContext.GraphVariables, graph.Table);
 		}
 
@@ -2094,8 +2231,10 @@ public sealed class ReplicationClient
 		uint instance,
 		EffectData? data,
 		EffectApplicationContext? context,
+		bool knowsContext,
 		long? afterTick,
 		EffectState? state,
+		bool kept,
 		int? executionCount)
 	{
 		if (!prediction.Effects.TryGetValue(instance, out ServerEffect? effect))
@@ -2106,13 +2245,19 @@ public sealed class ReplicationClient
 				return;
 			}
 
-			effect = new ServerEffect(effectData, context, afterTick is not null, afterTick ?? -1);
+			effect = new ServerEffect(
+				effectData,
+				context,
+				knowsContext,
+				afterTick is not null,
+				afterTick ?? -1);
 			prediction.Effects[instance] = effect;
 		}
 
 		if (state is EffectState known)
 		{
 			effect.Level = known.Level;
+			effect.EffectLevel = known.EffectLevel;
 			effect.StackCount = known.StackCount;
 			effect.IsInhibited = known.IsInhibited;
 			effect.IsTimed = known.IsTimed;
@@ -2120,6 +2265,12 @@ public sealed class ReplicationClient
 			effect.OwnerId = known.OwnerId;
 			effect.SourceId = known.SourceId;
 			effect.SetByCallers = [.. _setByCallers];
+			effect.KeptSetByCallers = [.. _keptSetByCallers];
+		}
+
+		if (kept)
+		{
+			effect.KeptAttributes = KeptAttributes(effect.Data);
 		}
 
 		if (executionCount is int count)
@@ -2241,15 +2392,6 @@ public sealed class ReplicationClient
 				}
 			}
 
-			foreach (KeyValuePair<uint, Prediction.ServerRun> run in prediction.Runs)
-			{
-				if (!prediction.TakenRuns.ContainsKey(run.Key))
-				{
-					from = Math.Min(from, Math.Max(run.Value.AfterTick, prediction.JoinTick));
-					correct = true;
-				}
-			}
-
 			// Blocked tags the entity lacks or keeps against the server's word, and abilities that aren't what it says,
 			// go right from the first tick a change heard of since the last check left them otherwise here, so the
 			// inputs since meet them as the server's ticks did.
@@ -2302,19 +2444,18 @@ public sealed class ReplicationClient
 				correct = true;
 			}
 
-			foreach (KeyValuePair<uint, AbilityInstance> taken in prediction.TakenRuns.ToArray())
+			// The runs, with their abilities known by the server's numbers. What's left is one the server doesn't have.
+			_runs.Clear();
+
+			prediction.AddRunsAt(tick, PredictionScope, _runs);
+			prediction.ForgetRunsBefore(floor);
+			prediction.MatchRunsSince(_runs, tick, PredictionScope, _resolve);
+			prediction.NoteShortRuns();
+			prediction.RunsHeardTo = tick;
+
+			if (prediction.FirstWrongRun(_runs, floor) is long wrong)
 			{
-				if (prediction.Runs.ContainsKey(taken.Key))
-				{
-					continue;
-				}
-
-				if (!taken.Value.IsActive)
-				{
-					prediction.TakenRuns.Remove(taken.Key);
-					continue;
-				}
-
+				from = Math.Min(from, wrong);
 				correct = true;
 			}
 		}
@@ -2324,6 +2465,7 @@ public sealed class ReplicationClient
 			foreach (Prediction prediction in checks)
 			{
 				prediction.ConfirmedTick = tick;
+				prediction.RunRetries.Clear();
 				Confirmations++;
 			}
 		}
@@ -2427,6 +2569,12 @@ public sealed class ReplicationClient
 
 				foreach (ActiveEffect active in prediction.Entity.EffectsManager.ActiveEffects.ToArray())
 				{
+					// It may have ended since, and another taken in for it.
+					if (active.ServerNumber is uint number)
+					{
+						prediction.Taken[number] = active;
+					}
+
 					ExceptionDispatchInfo? reading = active.ReadOthersAgain();
 					failure ??= reading;
 				}
@@ -2452,12 +2600,14 @@ public sealed class ReplicationClient
 						index,
 						x.Key))
 					.Concat(prediction.Runs
-						.Where(x => !prediction.TakenRuns.TryGetValue(x.Key, out AbilityInstance? run) || !run.IsActive)
+						.Where(x => prediction.HasToStart(x.Key, from))
 						.Select(x => new Arrival(
 							Math.Max(Math.Max(x.Value.AfterTick, prediction.JoinTick), from),
 							ArrivalKind.Run,
 							index,
 							x.Key)))
+					.Concat(Enumerable.Range(0, (int)Math.Max(Math.Min(prediction.RunsHeardTo, tick) - from + 1, 0))
+						.Select(x => new Arrival(from + x, ArrivalKind.RunEnds, index, 0)))
 					.Concat(Enumerable.Range(0, prediction.BlockedChanges.Count)
 						.Where(x => x + 1 == prediction.BlockedChanges.Count
 							|| prediction.BlockedChanges[x + 1].After > from)
@@ -2514,6 +2664,12 @@ public sealed class ReplicationClient
 					continue;
 				}
 
+				if (arrival.Kind == ArrivalKind.RunEnds)
+				{
+					EndRuns(prediction, arrival.After, ref failure);
+					continue;
+				}
+
 				if (arrival.Kind == ArrivalKind.Run)
 				{
 					StartRun(prediction, arrival.Key, ref failure);
@@ -2529,6 +2685,7 @@ public sealed class ReplicationClient
 					fromOutside: true,
 					ref failure) is ActiveEffect taken)
 				{
+					taken.ServerNumber = arrival.Key;
 					prediction.Taken[arrival.Key] = taken;
 				}
 			}
@@ -2740,16 +2897,16 @@ public sealed class ReplicationClient
 	{
 		var effect = new Effect(server.Data, Ownership(server.OwnerId, server.SourceId), server.Level);
 		effect.RestoreSnapshot(server.Level, server.SetByCallers);
+		effect.TakenIn = server;
 		Attempt(() => entity.EffectsManager.ApplyServerEffect(effect, server.Context, fromOutside), ref failure);
+		effect.TakenIn = null;
 
 		// Found rather than returned, since one a handler threw for as it landed is on the entity all the same.
 		ActiveEffect? taken = entity.EffectsManager.ActiveEffects.FirstOrDefault(x => x.Effect == effect);
 
+		taken?.FollowServer(server);
 		ExceptionDispatchInfo? settling = taken?.TakeServerState(
-			server.Level,
-			server.SetByCallers,
-			server.StackCount,
-			server.IsInhibited,
+			server,
 			server.IsTimed ? Math.Max(server.EndTick - after, 0) * _session.Clock.FixedDeltaTime : null,
 			taken.ExecutionCount);
 		failure ??= settling;
@@ -2757,7 +2914,7 @@ public sealed class ReplicationClient
 		return taken;
 	}
 
-	// A run the server started from outside the entity's ticks, started here as the server did.
+	// Starts a run of the server's here as the server did.
 	private void StartRun(Prediction prediction, uint id, ref ExceptionDispatchInfo? failure)
 	{
 		Prediction.ServerRun server = prediction.Runs[id];
@@ -2776,7 +2933,7 @@ public sealed class ReplicationClient
 		ExceptionDispatchInfo? raising = null;
 		Attempt(
 			() => run = ability?.ActivateForServer(
-				_resolve(new NetworkEntityId(server.TargetId)),
+				_resolve(new NetworkEntityId(server.TargetId ?? 0)),
 				server.Level,
 				server.Magnitude,
 				ref raising),
@@ -2786,6 +2943,11 @@ public sealed class ReplicationClient
 		if (run is not null)
 		{
 			prediction.TakenRuns[id] = run;
+			prediction.StartedRuns.Add(id);
+		}
+		else if (server.End is not null)
+		{
+			prediction.Runs.Remove(id);
 		}
 	}
 
@@ -2935,9 +3097,8 @@ public sealed class ReplicationClient
 	}
 
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its
-	// base values and ranges, and the effects that came from outside, the ones gone going, as the runs it took in that
-	// the server ended do. A handler that throws doesn't keep the rest from being settled, and the first exception is
-	// kept.
+	// values and ranges, and the effects that came from outside, the ones gone going, as the runs it took in that the
+	// server ended do. A handler that throws doesn't keep the rest from being settled, and the first exception is kept.
 	private void Settle(Mirror mirror, long tick, ref ExceptionDispatchInfo? failure)
 	{
 		Prediction prediction = mirror.Prediction!;
@@ -2982,6 +3143,7 @@ public sealed class ReplicationClient
 				continue;
 			}
 
+			taken.Value.FollowServer(server);
 			ExceptionDispatchInfo? following =
 				taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
 			failure ??= following;
@@ -2993,6 +3155,7 @@ public sealed class ReplicationClient
 
 				if (TakeIn(entity, server, tick, fromOutside: true, ref failure) is ActiveEffect again)
 				{
+					again.ServerNumber = taken.Key;
 					prediction.Taken[taken.Key] = again;
 				}
 
@@ -3000,30 +3163,43 @@ public sealed class ReplicationClient
 			}
 
 			ExceptionDispatchInfo? settling = taken.Value.TakeServerState(
-				server.Level,
-				server.SetByCallers,
-				server.StackCount,
-				server.IsInhibited,
+				server,
 				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
 				server.ExecutionCount);
 			failure ??= settling;
 		}
 
-		foreach (KeyValuePair<uint, AbilityInstance> taken in prediction.TakenRuns.ToArray())
-		{
-			if (!prediction.Runs.ContainsKey(taken.Key))
-			{
-				prediction.TakenRuns.Remove(taken.Key);
-				Attempt(taken.Value.Cancel, ref failure);
-			}
-		}
+		EndRuns(prediction, tick, ref failure);
 
+		prediction.NoteEndedRuns(tick);
 		SettleAbilities(prediction, tick, ref failure);
 		Attempt(() => SettleTags(entity.Tags, prediction.Tags), ref failure);
 		Attempt(
 			() => SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags),
 			ref failure);
 		prediction.SettleRuns(tick, ref failure);
+		SettleValues(mirror, ref failure);
+	}
+
+	// Ends the runs that the server had ended by the tick, and the ones it never had.
+	private void EndRuns(Prediction prediction, long tick, ref ExceptionDispatchInfo? failure)
+	{
+		_runs.Clear();
+
+		foreach (AbilityHandle handle in prediction.Entity.Abilities.GrantOrder)
+		{
+			if (PredictionScope.Lists(handle.Ability!))
+			{
+				handle.Ability!.AddRunsOnOwner(_runs);
+			}
+		}
+
+		prediction.MatchRuns(_runs, _resolve);
+
+		foreach (AbilityInstance run in prediction.WrongRuns(_runs, tick))
+		{
+			Attempt(run.Cancel, ref failure);
+		}
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
@@ -3075,6 +3251,8 @@ public sealed class ReplicationClient
 		{
 			ServerEffect server = there[i];
 
+			matches[i]?.FollowServer(server);
+
 			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
 			{
 				ExceptionDispatchInfo? following =
@@ -3090,10 +3268,7 @@ public sealed class ReplicationClient
 			}
 
 			ExceptionDispatchInfo? settling = match.TakeServerState(
-				server.Level,
-				server.SetByCallers,
-				server.StackCount,
-				server.IsInhibited,
+				server,
 				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
 				server.ExecutionCount);
 			failure ??= settling;
@@ -3287,6 +3462,7 @@ public sealed class ReplicationClient
 			mirror.RemoveAllCues,
 			() => WithdrawPredictedCues(mirror.Entity),
 			mirror.RemoveAllEffects,
+			.. mirror.Attributes.Select<EntityAttribute, Action>(x => x.ForgetServerValue),
 		])
 		{
 			try
@@ -3678,6 +3854,8 @@ public sealed class ReplicationClient
 	{
 		public GraphAbilityBehavior Behavior { get; } = behavior;
 
+		public AbilityBehaviorContext Context { get; } = context;
+
 		public GraphNetworkTable Table { get; } = behavior.Processor.Graph.NetworkTable;
 
 		public Dictionary<int, ulong> Applied { get; } = [];
@@ -3687,7 +3865,7 @@ public sealed class ReplicationClient
 		// What it still shows ends in the mirror's next presentation pass.
 		public void End(IForgeEntity entity)
 		{
-			Behavior.OnEnded(context);
+			Behavior.OnEnded(Context);
 			entity.Abilities.RemoveRemoteBehavior(Behavior);
 		}
 	}
@@ -3725,9 +3903,7 @@ public sealed class ReplicationClient
 		uint Target,
 		uint Source,
 		int Level,
-		float Magnitude,
-		long? AfterTick,
-		uint AbilityNumber);
+		float Magnitude);
 
 	// A state clients run, running on the server as an activation it numbered, for some ticks before the packet's.
 	private readonly record struct RunningState(int State, ulong Activation, int Ticks);
@@ -3737,6 +3913,7 @@ public sealed class ReplicationClient
 
 	private readonly record struct EffectState(
 		int Level,
+		int EffectLevel,
 		int StackCount,
 		bool IsInhibited,
 		float Duration,

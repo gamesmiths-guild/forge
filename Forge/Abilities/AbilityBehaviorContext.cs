@@ -32,7 +32,11 @@ public class AbilityBehaviorContext
 	/// <summary>
 	/// Gets the level of the ability at the time of execution.
 	/// </summary>
-	public int Level => AbilityHandle.IsValid ? AbilityHandle.Level : field;
+	public int Level
+	{
+		get => AbilityHandle.IsValid ? AbilityHandle.Level : field;
+		internal set;
+	}
 
 	/// <summary>
 	/// Gets the ownership configuration derived from the current ability activation.

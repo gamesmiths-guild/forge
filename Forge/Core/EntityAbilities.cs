@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Statescript;
 using Gamesmiths.Forge.Tags;
 
@@ -141,11 +142,20 @@ public class EntityAbilities(IForgeEntity owner)
 	// On the client that predicts the entity: only the abilities that client can predict activate.
 	internal bool IsPredicted { get; set; }
 
-	// Set on the server for an entity a client owns, and on that client: abilities that client doesn't predict count
-	// UnpredictedDepth while they run, so what they raise is told from what the client raises itself.
-	internal bool TracksPrediction { get; set; }
+	// The client that predicts the entity, set on the server and on that client. What that client doesn't run counts
+	// UnpredictedDepth while it runs, so what it raises is told from what the client raises itself.
+	internal PeerId Predictor { get; set; }
+
+	internal bool TracksPrediction => Predictor.IsValid;
 
 	internal int UnpredictedDepth { get; set; }
+
+	// The UnpredictedDepth a run starts or ends at that the client predicting the entity starts or ends too, while it
+	// does. What that sets off, it sets off there as well.
+	internal int? SharedRunDepth { get; set; }
+
+	// Whether what happens to the entity now happens on the client predicting it too.
+	internal bool HappensOnOwner => !Owner.EffectsManager.FromOutside || SharedRunDepth == UnpredictedDepth;
 
 	// Set while the client predicting the entity starts a run the server started from outside the entity's tick.
 	internal bool ActivatingForServer { get; set; }
@@ -1145,6 +1155,26 @@ public class EntityAbilities(IForgeEntity owner)
 				_ => false,
 			};
 		}
+	}
+
+	// Whether what a run of an entity does to this one now happens on the client predicting this one too. That client
+	// runs what another entity does in this one's ticks and shared runs, unless the server alone runs it or the other
+	// is a networked one it doesn't predict.
+	internal bool HappensOnOwnerFrom(EntityAbilities actor)
+	{
+		return actor == this
+			? HappensOnOwner
+			: (Owner.EffectsManager.RaisesOwnTick || SharedRunDepth == UnpredictedDepth)
+				&& actor.UnpredictedDepth == 0
+				&& (actor.Predictor == Predictor || !actor.Owner.NetworkId.IsValid);
+	}
+
+	// Returns what the exit puts back.
+	internal int? EnterRunChange(bool runsOnOwner)
+	{
+		int? outer = SharedRunDepth;
+		SharedRunDepth = runsOnOwner ? UnpredictedDepth : null;
+		return outer;
 	}
 
 	internal void BeginChange()

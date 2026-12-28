@@ -42,7 +42,7 @@ public sealed class EntitySnapshot
 
 	internal EntityInputSnapshot? Input { get; }
 
-	internal DeterministicRandom.State? Random { get; }
+	internal DeterministicRandom.Snapshot? Random { get; }
 
 	internal BodyState? Body { get; }
 
@@ -87,8 +87,14 @@ public sealed class EntitySnapshot
 			writer.Write("Current", value.CurrentValue);
 			writer.Write("Min", value.Min);
 			writer.Write("Max", value.Max);
-			writer.Write("Modifier", value.Modifier);
-			writer.Write("Overflow", value.Overflow);
+
+			// How a predicting client's value came to be the server's can differ.
+			if (scope is null)
+			{
+				writer.Write("Modifier", value.Modifier);
+				writer.Write("Overflow", value.Overflow);
+			}
+
 			writer.Close();
 		}
 
@@ -111,7 +117,8 @@ public sealed class EntitySnapshot
 			EffectOwnership ownership = effect.EffectEvaluatedData.Effect.Ownership;
 			writer.Open("Effects", i);
 			writer.Write("Effect", Effects[i].Key.EffectData.Name);
-			writer.Write("Level", effect.EffectLevel);
+			writer.Write("Level", effect.EffectEvaluatedData.Level);
+			writer.Write("Effect level", effect.EffectLevel);
 			writer.Write("Stacks", effect.StackCount);
 			writer.Write("Remaining duration", effect.RemainingDuration);
 			writer.Write("Next periodic tick", effect.NextPeriodicTick);
@@ -128,6 +135,15 @@ public sealed class EntitySnapshot
 			}
 
 			writer.Close();
+			writer.OpenSet("Kept set by caller");
+
+			foreach (KeyValuePair<Tag, float> value in effect.EffectEvaluatedData.SnapshotSetByCallers)
+			{
+				writer.Write(value.Key.ToString(), value.Value);
+			}
+
+			writer.Close();
+			WriteKeptAttributes(writer, Effects[i].Key, effect);
 			writer.Close();
 		}
 
@@ -163,14 +179,10 @@ public sealed class EntitySnapshot
 			writer.Close();
 		}
 
-		if (Random is DeterministicRandom.State random)
+		if (Random is DeterministicRandom.Snapshot random)
 		{
-			writer.Open("Random");
-			writer.Write("S0", unchecked((long)random.S0));
-			writer.Write("S1", unchecked((long)random.S1));
-			writer.Write("S2", unchecked((long)random.S2));
-			writer.Write("S3", unchecked((long)random.S3));
-			writer.Close();
+			WriteRandom(writer, "Random", random.State);
+			WriteRandom(writer, "Outside random", random.Outside);
 		}
 
 		if (Body is BodyState body)
@@ -364,6 +376,32 @@ public sealed class EntitySnapshot
 		writer.Close();
 	}
 
+	private static void WriteRandom(IStateWriter writer, string name, DeterministicRandom.State state)
+	{
+		writer.Open(name);
+		writer.Write("S0", unchecked((long)state.S0));
+		writer.Write("S1", unchecked((long)state.S1));
+		writer.Write("S2", unchecked((long)state.S2));
+		writer.Write("S3", unchecked((long)state.S3));
+		writer.Close();
+	}
+
+	// Without one a custom calculator read and didn't declare, which the server can't name to a client.
+	private static void WriteKeptAttributes(IStateWriter writer, ActiveEffect active, ActiveEffectSnapshot effect)
+	{
+		writer.OpenSet("Kept attributes");
+
+		foreach (KeyValuePair<AttributeSnapshotKey, int> kept in effect.EffectEvaluatedData.SnapshotAttributes)
+		{
+			if (active.SnapshotCaptures.Contains(kept.Key.Capture))
+			{
+				writer.Write(kept.Key.ToString(), kept.Value);
+			}
+		}
+
+		writer.Close();
+	}
+
 	private void WritePredicted(IStateWriter writer, PredictionScope scope)
 	{
 		writer.OpenSet("Effects");
@@ -378,7 +416,8 @@ public sealed class EntitySnapshot
 			ActiveEffectSnapshot effect = entry.Value;
 			EffectOwnership ownership = effect.EffectEvaluatedData.Effect.Ownership;
 			writer.Open(entry.Key.EffectData.Name);
-			writer.Write("Level", effect.EffectLevel);
+			writer.Write("Level", effect.EffectEvaluatedData.Level);
+			writer.Write("Effect level", effect.EffectLevel);
 			writer.Write("Stacks", effect.StackCount);
 			writer.Write("Remaining ticks", scope.Ticks(effect.RemainingDuration));
 			writer.Write("Executions", effect.ExecutionCount);
@@ -400,6 +439,15 @@ public sealed class EntitySnapshot
 			}
 
 			writer.Close();
+			writer.OpenSet("Kept set by caller");
+
+			foreach (KeyValuePair<Tag, float> value in effect.EffectEvaluatedData.SnapshotSetByCallers)
+			{
+				writer.Write(value.Key.ToString(), value.Value);
+			}
+
+			writer.Close();
+			WriteKeptAttributes(writer, entry.Key, effect);
 			writer.Close();
 		}
 
@@ -432,14 +480,10 @@ public sealed class EntitySnapshot
 
 		writer.Close();
 
-		if (Random is DeterministicRandom.State random)
+		// Only the server draws from the other sequence.
+		if (Random is DeterministicRandom.Snapshot random)
 		{
-			writer.Open("Random");
-			writer.Write("S0", unchecked((long)random.S0));
-			writer.Write("S1", unchecked((long)random.S1));
-			writer.Write("S2", unchecked((long)random.S2));
-			writer.Write("S3", unchecked((long)random.S3));
-			writer.Close();
+			WriteRandom(writer, "Random", random.State);
 		}
 	}
 }

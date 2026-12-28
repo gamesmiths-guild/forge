@@ -6,11 +6,19 @@ using Gamesmiths.Forge.Tags;
 namespace Gamesmiths.Forge.Networking.Replication;
 
 // An effect the server says is on a predicted entity, as it last said, with when it landed for one from outside.
-internal sealed class ServerEffect(EffectData data, EffectApplicationContext? context, bool fromOutside, long afterTick)
+internal sealed class ServerEffect(
+	EffectData data,
+	EffectApplicationContext? context,
+	bool knowsContext,
+	bool fromOutside,
+	long afterTick)
 {
 	public EffectData Data { get; } = data;
 
 	public EffectApplicationContext? Context { get; } = context;
+
+	// Whether that's what it was applied with. If not, it was with data the server can't send.
+	public bool KnowsContext { get; } = knowsContext;
 
 	public bool FromOutside { get; } = fromOutside;
 
@@ -18,6 +26,9 @@ internal sealed class ServerEffect(EffectData data, EffectApplicationContext? co
 	public long AfterTick { get; } = afterTick;
 
 	public int Level { get; set; }
+
+	// The level of the effect itself, which the level it's applied at doesn't always follow.
+	public int EffectLevel { get; set; }
 
 	public int StackCount { get; set; }
 
@@ -34,4 +45,20 @@ internal sealed class ServerEffect(EffectData data, EffectApplicationContext? co
 	public int ExecutionCount { get; set; }
 
 	public KeyValuePair<Tag, float>[] SetByCallers { get; set; } = [];
+
+	// The values the application keeps that its effect's changed from since.
+	public KeyValuePair<Tag, float>[] KeptSetByCallers { get; set; } = [];
+
+	// The values the application keeps of the attributes it took a snapshot of.
+	public KeyValuePair<AttributeSnapshotKey, int>[] KeptAttributes { get; set; } = [];
+
+	// Whether both can be applications of the same effect.
+	public bool CanShareEffectWith(ServerEffect other)
+	{
+		return EffectLevel == other.EffectLevel
+			&& OwnerId == other.OwnerId
+			&& SourceId == other.SourceId
+			&& SetByCallers.Length == other.SetByCallers.Length
+			&& Array.TrueForAll(SetByCallers, x => Array.IndexOf(other.SetByCallers, x) >= 0);
+	}
 }

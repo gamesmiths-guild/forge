@@ -7,6 +7,7 @@ using Gamesmiths.Forge.Effects.Calculator;
 using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Effects;
@@ -67,6 +68,9 @@ public class Effect
 	/// Gets the mapping for custom <see cref="SetByCallerFloat"/> magnitudes.
 	/// </summary>
 	public Dictionary<Tag, float> DataTag { get; } = [];
+
+	// What the server's application keeps, while a client that predicts the target takes it in from there.
+	internal ServerEffect? TakenIn { get; set; }
 
 	internal TagContainer? CachedGrantedTags { get; }
 
@@ -203,7 +207,8 @@ public class Effect
 				if (CustomExecution.ExecutionHasInvalidAttributeCaptures(
 					execution,
 					effectEvaluatedData.Effect,
-					effectEvaluatedData.Target))
+					effectEvaluatedData.Target,
+					effectEvaluatedData))
 				{
 					continue;
 				}
@@ -279,6 +284,31 @@ public class Effect
 
 		targetAttributes.ReleaseChanges(changes);
 		targetAttributes.ApplyPendingValueChanges();
+	}
+
+	// Another effect with the same data, ownership, level, values and last reads, applied to nothing.
+	internal Effect Copy()
+	{
+		Effect copy = CreateLinkedEffect(EffectData, this, Level);
+		copy._lastReads = _lastReads?.ToDictionary(x => x.Key, x => (int[])x.Value.Clone());
+		return copy;
+	}
+
+	// Whether the server says that one of this effect's other applications has another effect than this one does. One
+	// it says nothing of yet has the effect as it is here, whose owner and source never change there.
+	internal bool IsAnotherOnServer(ActiveEffect application, ServerEffect server)
+	{
+		bool isHandedOver = Ownership.OwnerId.Value != server.OwnerId || Ownership.SourceId.Value != server.SourceId;
+
+		for (ActiveEffect? other = _firstApplication; other is not null; other = other.NextApplication)
+		{
+			if (other != application && !(other.Server?.CanShareEffectWith(server) ?? !isHandedOver))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	// Adds a live application at the end of the list. Each ActiveEffect attaches once per application and detaches

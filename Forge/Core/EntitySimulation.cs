@@ -45,6 +45,10 @@ public static class EntitySimulation
 	[ThreadStatic]
 	private static StateChecksum? _predictionChecksum;
 
+	// The abilities of the entity whose tick runs now.
+	[field: ThreadStatic]
+	internal static EntityAbilities? Advancing { get; private set; }
+
 	/// <summary>
 	/// Advances the entity by one fixed tick.
 	/// </summary>
@@ -83,7 +87,12 @@ public static class EntitySimulation
 	/// <param name="tick">The number of the tick being simulated.</param>
 	public static void BeginTick(IForgeEntity entity, long tick)
 	{
-		entity.Random?.BeginTick(tick);
+		if (entity.Random is DeterministicRandom random)
+		{
+			random.Effects = entity.EffectsManager;
+			random.BeginTick(tick);
+		}
+
 		entity.Input?.BeginTick(tick);
 		entity.EffectsManager.BeginTick(tick);
 	}
@@ -421,7 +430,9 @@ public static class EntitySimulation
 	{
 		EffectsManager effects = entity.EffectsManager;
 		bool advancing = effects.IsAdvancing;
+		EntityAbilities? outer = Advancing;
 		effects.IsAdvancing = true;
+		Advancing = entity.Abilities;
 
 		if (entity.Input is EntityInput input)
 		{
@@ -436,6 +447,7 @@ public static class EntitySimulation
 		RunStage(static (x, step) => x.Shots?.Advance(step), entity, fixedDeltaTime, ref failure);
 		effects.EndAdvance();
 		effects.IsAdvancing = advancing;
+		Advancing = outer;
 	}
 
 	private static void RunStage<TArgument>(

@@ -6,6 +6,8 @@ using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Effects.Components;
+using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Events;
 using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Networking.Replication;
@@ -119,6 +121,38 @@ public class GraphReplicationTests
 
 		cast.IsActive.Should().BeFalse();
 		client.Assets.Log.Should().EndWith(["glow off", "glow hidden"]);
+	}
+
+	[Theory]
+	[Trait("Networking", "Graphs")]
+	[InlineData(0)]
+	[InlineData(1)]
+	public void A_mirror_s_graph_reads_the_level_the_server_s_ability_has_now(float lostAcknowledgements)
+	{
+		var rig = new Rig();
+		Client client = rig.Join(up: new NetworkConditions(0.01));
+		Entity entity = rig.Spawn();
+		rig.Step(10);
+		client.Link!.Conditions = new NetworkConditions(0.01, 0, lostAcknowledgements);
+		Activate(entity, rig.Assets.Climb);
+		rig.Step(5);
+
+		entity.Abilities.GrantAbilityPermanently(rig.Assets.Climb, 3, LevelComparison.Higher, null);
+		rig.Step(5);
+		TagContainer casting = new(rig.Assets.Tags, [Tag.RequestTag(rig.Assets.Tags, "state.casting")]);
+		entity.EffectsManager.ApplyEffect(new Effect(
+			new EffectData(
+				"Casting",
+				new DurationData(DurationType.Infinite),
+				effectComponents: [new ModifierTagsEffectComponent(casting)]),
+			new EffectOwnership(null, null)));
+		rig.Step(5);
+		Client late = rig.Join();
+		rig.Step(60);
+
+		rig.Assets.Log.Should().Equal("climb 3");
+		client.Assets.Log.Should().Equal("climb 3");
+		late.Assets.Log.Should().Equal("climb 3");
 	}
 
 	[Fact]
@@ -574,6 +608,9 @@ public class GraphReplicationTests
 		// Glows for ten seconds and chimes in a client-only region as it starts, every activation on one behavior.
 		public AbilityData Shared { get; }
 
+		// Half a second in, flashes its level.
+		public AbilityData Climb { get; }
+
 		// Shows the target it aims at, as it's presented.
 		public AbilityData Aim { get; }
 
@@ -589,6 +626,7 @@ public class GraphReplicationTests
 				instancingPolicy: AbilityInstancingPolicy.PerExecution,
 				behaviorFactory: () => shared);
 			Aim = Ability("Aim", BuildAim());
+			Climb = Ability("Climb", BuildClimb());
 			Fault = Ability("Fault", BuildFault());
 			Cast = Ability("Cast", BuildCast(glowLength));
 			Linger = Ability("Linger", Glow("linger", 10));
@@ -609,6 +647,7 @@ public class GraphReplicationTests
 			Registry.Register(AssetKind.Ability, "uid://shared", Shared);
 			Registry.Register(AssetKind.Ability, "uid://aim", Aim);
 			Registry.Register(AssetKind.Ability, "uid://fault", Fault);
+			Registry.Register(AssetKind.Ability, "uid://climb", Climb);
 			Registry.Seal();
 		}
 
@@ -741,6 +780,22 @@ public class GraphReplicationTests
 			var aim = new AimNode(Log);
 			graph.AddNode(aim);
 			graph.AddConnection(Link(graph.EntryNode, EntryNode.OutputPort, aim));
+			return graph;
+		}
+
+		private Graph BuildClimb()
+		{
+			var graph = new Graph();
+			var windup = new TimerNode();
+			var climb = new FlashNode("climb", Log);
+			graph.AddNode(windup);
+			graph.AddNode(climb);
+			Constant(graph, "windup", new Variant128(0.5), typeof(double));
+			graph.VariableDefinitions.DefineProperty("level", new AbilityLevelResolver());
+			windup.BindInput(TimerNode.DurationInput, "windup");
+			climb.BindInput(0, "level");
+			graph.AddConnection(Link(graph.EntryNode, EntryNode.OutputPort, windup));
+			graph.AddConnection(Link(windup, TimerNode.OnTimerEndPort, climb));
 			return graph;
 		}
 

@@ -9,6 +9,7 @@ using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
 using Gamesmiths.Forge.Effects.Periodic;
 using Gamesmiths.Forge.Effects.Stacking;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Effects;
@@ -23,8 +24,6 @@ public sealed class EffectEvaluatedData
 {
 	private const string InvalidPeriodicDataException = "Evaluated period must be greater than zero. A non-positive" +
 		" value would cause the effect to loop indefinitely.";
-
-	private readonly int _snapshotLevel;
 
 	/// <summary>
 	/// Gets the effect for this evaluated data.
@@ -87,7 +86,7 @@ public sealed class EffectEvaluatedData
 	/// </summary>
 	internal int ModifierCount { get; private set; }
 
-	internal EffectApplicationContext? ApplicationContext { get; }
+	internal EffectApplicationContext? ApplicationContext { get; private set; }
 
 	internal Dictionary<AttributeSnapshotKey, int> SnapshotAttributes { get; private set; } = [];
 
@@ -114,9 +113,10 @@ public sealed class EffectEvaluatedData
 		Level = level ?? effect.Level;
 		ApplicationContext = applicationContext;
 
-		if (effect.EffectData.SnapshotLevel)
+		if (effect.TakenIn is ServerEffect server)
 		{
-			_snapshotLevel = Level;
+			KeepSetByCallers(server.KeptSetByCallers);
+			KeepAttributes(server.KeptAttributes);
 		}
 
 		Duration = EvaluateDuration(effect.EffectData.DurationData);
@@ -173,23 +173,106 @@ public sealed class EffectEvaluatedData
 		return false;
 	}
 
+	// Whether the values have the very same one for the tag.
+	internal static bool Has(Dictionary<Tag, float> values, KeyValuePair<Tag, float> setByCaller)
+	{
+		return values.TryGetValue(setByCaller.Key, out float value)
+			&& BitConverter.SingleToInt32Bits(value) == BitConverter.SingleToInt32Bits(setByCaller.Value);
+	}
+
+	// The attributes an effect takes a snapshot of, as the server and its clients number them.
+	internal static AttributeCaptureDefinition[] SnapshotCaptures(EffectData effectData)
+	{
+		IEnumerable<ModifierMagnitude> magnitudes = effectData.Modifiers.Select(x => x.Magnitude);
+
+		if (effectData.DurationData.DurationMagnitude is ModifierMagnitude duration)
+		{
+			magnitudes = magnitudes.Prepend(duration);
+		}
+
+		return
+		[
+			.. magnitudes.SelectMany(Captures)
+				.Concat(effectData.CustomExecutions.SelectMany(x => x.AttributesToCapture))
+				.Where(x => x.Snapshot)
+				.Distinct(),
+		];
+
+		static IEnumerable<AttributeCaptureDefinition> Captures(ModifierMagnitude magnitude)
+		{
+			if (magnitude.AttributeBasedFloat is AttributeBasedFloat attributeBased)
+			{
+				return [attributeBased.BackingAttribute];
+			}
+
+			return magnitude.CustomCalculationBasedFloat?.MagnitudeCalculatorClass.AttributesToCapture ?? [];
+		}
+	}
+
+	// The level is the application's own, which its effect's can differ from: it stays unless another is given.
 	internal void ReEvaluate(Effect effect, int stack = 1, int? level = null)
 	{
 		Effect = effect;
 		Stack = stack;
-		Level = level ?? effect.Level;
+		Level = level ?? Level;
 		ModifiersEvaluatedData = [];
-
-		if (level is null && effect.EffectData.SnapshotLevel)
-		{
-			Level = _snapshotLevel;
-		}
 
 		Duration = EvaluateDuration(effect.EffectData.DurationData);
 		Period = EvaluatePeriod(effect.EffectData.PeriodicData);
 		ModifiersEvaluatedData = EvaluateModifiers();
 
 		CustomCueParameters = EvaluateCustomCueParameters();
+	}
+
+	// Keeps the values the server's application does: the given ones, and its effect's for the others. Returns whether
+	// that changed any.
+	internal bool KeepSetByCallers(KeyValuePair<Tag, float>[] kept)
+	{
+		var values = new Dictionary<Tag, float>(kept);
+
+		foreach (KeyValuePair<Tag, float> current in SnapshotSetByCallers)
+		{
+			values.TryAdd(current.Key, Effect.DataTag.GetValueOrDefault(current.Key, current.Value));
+		}
+
+		bool changed = values.Count != SnapshotSetByCallers.Count
+			|| values.Any(x => !Has(SnapshotSetByCallers, x));
+		SnapshotSetByCallers = values;
+		return changed;
+	}
+
+	// Keeps the attributes' values the server's application does. Returns whether that changed any.
+	internal bool KeepAttributes(KeyValuePair<AttributeSnapshotKey, int>[] kept)
+	{
+		bool changed = false;
+
+		foreach (KeyValuePair<AttributeSnapshotKey, int> value in kept)
+		{
+			changed |= !SnapshotAttributes.TryGetValue(value.Key, out int current) || current != value.Value;
+			SnapshotAttributes[value.Key] = value.Value;
+		}
+
+		return changed;
+	}
+
+	// Has what the server's was applied with, which can be nothing. Returns whether that changed any.
+	internal bool KeepContext(EffectApplicationContext? kept)
+	{
+		if (kept?.GetType() == ApplicationContext?.GetType()
+			&& Equals(kept?.UntypedData, ApplicationContext?.UntypedData))
+		{
+			return false;
+		}
+
+		ApplicationContext = kept;
+		return true;
+	}
+
+	// Whether the application kept what the attribute was, so it needs no entity to read it from.
+	internal bool HasKept(AttributeCaptureDefinition capture)
+	{
+		return capture.Snapshot
+			&& SnapshotAttributes.Keys.Any(x => x.Attribute == capture.Attribute && x.Source == capture.Source);
 	}
 
 	// Has what's evaluated from here on read the level the effect went to.
@@ -236,6 +319,13 @@ public sealed class EffectEvaluatedData
 		ModifierCount = snapshot.ModifierCount;
 		SnapshotAttributes = new Dictionary<AttributeSnapshotKey, int>(snapshot.SnapshotAttributes);
 		SnapshotSetByCallers = new Dictionary<Tag, float>(snapshot.SnapshotSetByCallers);
+		ApplicationContext = snapshot.ApplicationContext;
+	}
+
+	// Goes on with another effect that has the same level, values and ownership, so nothing changes.
+	internal void HandTo(Effect effect)
+	{
+		Effect = effect;
 	}
 
 	internal HashSet<AttributeCaptureSource> CollectLiveCaptureSources()
@@ -378,7 +468,7 @@ public sealed class EffectEvaluatedData
 
 		foreach (CustomExecution execution in Effect.EffectData.CustomExecutions)
 		{
-			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, Effect, Target))
+			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, Effect, Target, this))
 			{
 				continue;
 			}
@@ -564,7 +654,7 @@ public sealed class EffectEvaluatedData
 
 		foreach (CustomExecution execution in Effect.EffectData.CustomExecutions)
 		{
-			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, Effect, Target))
+			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, Effect, Target, this))
 			{
 				continue;
 			}

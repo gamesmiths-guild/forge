@@ -693,6 +693,33 @@ public class EffectReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Effects")]
+	public void A_mirror_isn_t_sent_the_values_an_effect_was_applied_with()
+	{
+		var rig = new Rig();
+		Client client = rig.Join();
+		Entity entity = rig.Spawn();
+		Effect effect = Rig.Effect(rig.Assets.Fixed, entity);
+		effect.SetSetByCallerMagnitude(rig.Tag("set.power"), 7);
+		entity.EffectsManager.ApplyEffect(effect);
+		rig.Step(10);
+
+		long elsewhere = BytesToSet(9);
+		long back = BytesToSet(7);
+
+		elsewhere.Should().Be(back);
+
+		long BytesToSet(float value)
+		{
+			long bytes = rig.Server.Replication!.BytesSent;
+			effect.SetSetByCallerMagnitude(rig.Tag("set.power"), value);
+			rig.Step(10);
+			client.Only().EffectsManager.GetActiveEffects().Single().Effect!.DataTag.Values.Should().Equal(value);
+			return rig.Server.Replication.BytesSent - bytes;
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Effects")]
 	public void Custom_data_travels_by_the_codec_registered_for_it()
 	{
 		var rig = new Rig();
@@ -995,8 +1022,9 @@ public class EffectReplicationTests
 			writer.WriteFloat(1);
 		}
 
-		// Its executions, then graphs, a body and a checksum.
-		for (int i = 0; i < 4; i++)
+		// A level of the effect's own, the values and attributes it keeps and its executions, then graphs, runs, a
+		// body and a checksum.
+		for (int i = 0; i < 8; i++)
 		{
 			writer.WriteBool(false);
 		}
@@ -1062,6 +1090,9 @@ public class EffectReplicationTests
 
 		// Forever: Attribute1 reads 50 whatever its base value.
 		public EffectData Pinned { get; }
+
+		// Keeps the set by caller value it was applied with.
+		public EffectData Fixed { get; }
 
 		// Forever, for nobody, and changing nothing anyone can see.
 		public EffectData Silent { get; }
@@ -1145,6 +1176,19 @@ public class EffectReplicationTests
 				],
 				visibility: EffectVisibility.Public);
 
+			Fixed = new EffectData(
+				"Fixed",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						"TestAttributeSet.Attribute3",
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.SetByCaller,
+							setByCallerFloat: new SetByCallerFloat(Tag.RequestTag(Tags, "set.power")))),
+				],
+				visibility: EffectVisibility.Public);
+
 			Pinned = new EffectData(
 				"Pinned",
 				new DurationData(DurationType.Infinite),
@@ -1183,6 +1227,7 @@ public class EffectReplicationTests
 			Registry.Register(AssetKind.Effect, "uid://hidden", Hidden);
 			Registry.Register(AssetKind.Effect, "uid://scaled", Scaled);
 			Registry.Register(AssetKind.Effect, "uid://pinned", Pinned);
+			Registry.Register(AssetKind.Effect, "uid://fixed", Fixed);
 			Registry.Register(AssetKind.Effect, "uid://silent", Silent);
 			Registry.Register(AssetKind.Effect, "uid://noted", Noted);
 			Registry.Register(
