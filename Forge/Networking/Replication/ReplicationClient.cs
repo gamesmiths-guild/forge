@@ -2430,8 +2430,7 @@ public sealed class ReplicationClient
 
 			prediction.AddRunsAt(tick, PredictionScope, _runs);
 			prediction.ForgetRunsBefore(floor);
-			prediction.MatchRuns(_runs, _resolve);
-			prediction.MatchPastRuns(_runs, tick, PredictionScope, _resolve);
+			prediction.MatchRunsSince(_runs, tick, PredictionScope, _resolve);
 			prediction.NoteShortRuns();
 			prediction.RunsHeardTo = tick;
 

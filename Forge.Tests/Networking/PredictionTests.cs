@@ -1167,6 +1167,60 @@ public class PredictionTests
 		}
 	}
 
+	// The server refuses one of two started in one tick, and the other is over here before the owner hears of it.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(1f, 2f)]
+	[InlineData(2f, 1f)]
+	public void A_run_the_server_refused_is_not_taken_for_one_that_is_over(float accepted, float refused)
+	{
+		// Those going on here at the second press, as it last ran.
+		float[] going = [];
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Assets.OnEcho = x =>
+		{
+			going = [.. rig.Assets.Charges.Where(x => x.InstanceHandle.IsActive).Select(x => x.Magnitude)];
+			Act(x, rig.Assets, [1, 2]);
+		};
+
+		rig.ServerAssets.OnEcho = x => Act(x, rig.ServerAssets, [accepted]);
+		rig.Idle(20);
+
+		// The first press starts them, and the second ends the one the server has.
+		rig.LosesServerPackets = true;
+		rig.Press("right");
+		rig.Idle(10);
+		rig.Press("right");
+		rig.Idle(20);
+		rig.Assets.Charges.Should().ContainSingle(x => x.InstanceHandle.IsActive)
+			.Which.Magnitude.Should().Be(refused);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+
+		rig.ServerAssets.Charges.Should().ContainSingle().Which.InstanceHandle.IsActive.Should().BeFalse();
+		rig.Assets.Charges.Should().NotContain(x => x.InstanceHandle.IsActive);
+		going.Should().ContainSingle().Which.Should().Be(accepted);
+
+		void Act(Player player, Assets assets, float[] magnitudes)
+		{
+			if (assets.Charges.Count == 0)
+			{
+				foreach (float magnitude in magnitudes)
+				{
+					Find(player, assets.Charge)!.TryActivate(out _, magnitude: magnitude);
+				}
+
+				return;
+			}
+
+			assets.Charges.Single(x => x.InstanceHandle.IsActive && Math.Abs(x.Magnitude - accepted) < 0.5f)
+				.InstanceHandle.End();
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_gets_the_target_the_server_s_has_once_the_owner_hears_of_it()

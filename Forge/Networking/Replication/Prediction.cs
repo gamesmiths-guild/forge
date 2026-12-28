@@ -37,6 +37,10 @@ internal sealed class Prediction(
 
 	private readonly List<AbilityInstance> _past = [];
 
+	private readonly List<RunMatch> _matches = [];
+
+	private readonly HashSet<AbilityInstance> _matched = [];
+
 	public IForgeEntity Entity { get; } = entity;
 
 	public EntityHistory History { get; } = new EntityHistory(entity, capacity, fixedDeltaTime);
@@ -290,30 +294,36 @@ internal sealed class Prediction(
 	// machine has no id for its target, it can be the other's, and one the client doesn't have can be none here.
 	public void MatchRuns(List<AbilityInstance> here, Func<NetworkEntityId, IForgeEntity?> resolve)
 	{
-		_unmatched.Clear();
+		_past.Clear();
+		MatchWithPast(here, resolve);
+	}
 
-		foreach (KeyValuePair<uint, ServerRun> run in Runs)
+	// The same for a check, whose runs can be over here by its tick: those since the last one count too, and the ones
+	// the server never had join the list.
+	public void MatchRunsSince(
+		List<AbilityInstance> here,
+		long tick,
+		PredictionScope scope,
+		Func<NetworkEntityId, IForgeEntity?> resolve)
+	{
+		_past.Clear();
+
+		long since = Math.Max(RunsHeardTo, JoinTick) + 1;
+
+		for (long at = Math.Max(since, History.OldestTick ?? tick); at < tick; at++)
 		{
-			if (TakenRuns.TryGetValue(run.Key, out AbilityInstance? taken) && here.Contains(taken))
+			AddRunsAt(at, scope, _past);
+		}
+
+		for (int i = _past.Count - 1; i >= 0; i--)
+		{
+			if (_past[i].IsActive || here.Contains(_past[i]) || TakenRuns.ContainsValue(_past[i]))
 			{
-				if (DoubtOfTarget(run.Value.TargetId, taken, resolve) is not null)
-				{
-					here.Remove(taken);
-					continue;
-				}
-
-				// Its target, or the server's, has an id here only now, and it isn't the other's.
-				TakenRuns.Remove(run.Key);
+				_past.RemoveAt(i);
 			}
-
-			_unmatched.Add(run.Key);
 		}
 
-		// The surest first, so that a target only one machine has an id for goes with one the other lacks.
-		for (int doubt = 0; doubt <= 2; doubt++)
-		{
-			MatchOwnRuns(here, resolve, doubt);
-		}
+		MatchWithPast(here, resolve);
 	}
 
 	// Adds the runs the server has too, or should, that a tick left here.
@@ -334,47 +344,6 @@ internal sealed class Prediction(
 				}
 			}
 		}
-	}
-
-	// Matches those since the last check that are over here by the tick, and adds the ones the server never had to the
-	// list.
-	public void MatchPastRuns(
-		List<AbilityInstance> here,
-		long tick,
-		PredictionScope scope,
-		Func<NetworkEntityId, IForgeEntity?> resolve)
-	{
-		_past.Clear();
-
-		long since = Math.Max(RunsHeardTo, JoinTick) + 1;
-
-		for (long at = Math.Max(since, History.OldestTick ?? tick); at < tick; at++)
-		{
-			AddRunsAt(at, scope, _past);
-		}
-
-		foreach (uint id in _unmatched)
-		{
-			if (TakenRuns.ContainsKey(id))
-			{
-				_unmatched.Remove(id);
-			}
-		}
-
-		for (int i = _past.Count - 1; i >= 0; i--)
-		{
-			if (_past[i].IsActive || here.Contains(_past[i]) || TakenRuns.ContainsValue(_past[i]))
-			{
-				_past.RemoveAt(i);
-			}
-		}
-
-		for (int doubt = 0; doubt <= 2; doubt++)
-		{
-			MatchOwnRuns(_past, resolve, doubt);
-		}
-
-		here.AddRange(_past);
 	}
 
 	// The first tick after which a run started or ended here otherwise than on the server, or null if none did. The
@@ -609,50 +578,102 @@ internal sealed class Prediction(
 		};
 	}
 
-	// The nearest in magnitude first, as either machine can have some the other doesn't.
-	private void MatchOwnRuns(
-		List<AbilityInstance> here,
-		Func<NetworkEntityId, IForgeEntity?> resolve,
-		int doubt)
+	private static int CompareMatches(RunMatch one, RunMatch other)
 	{
-		while (true)
+		int order = one.Doubt.CompareTo(other.Doubt);
+		order = order != 0 ? order : one.Distance.CompareTo(other.Distance);
+		order = order != 0 ? order : one.Id.CompareTo(other.Id);
+		return order != 0 ? order : one.Index.CompareTo(other.Index);
+	}
+
+	// The surest first, so that a target only one machine has an id for goes with one the other lacks, and then the
+	// nearest in magnitude, as either machine can have some the other doesn't.
+	private void MatchWithPast(List<AbilityInstance> here, Func<NetworkEntityId, IForgeEntity?> resolve)
+	{
+		_unmatched.Clear();
+
+		foreach (KeyValuePair<uint, ServerRun> run in Runs)
 		{
-			uint nearest = 0;
-			int nearestHere = -1;
-			float least = 0;
-
-			foreach (uint id in _unmatched)
+			if (TakenRuns.TryGetValue(run.Key, out AbilityInstance? taken) && here.Contains(taken))
 			{
-				ServerRun run = Runs[id];
-
-				for (int i = 0; i < here.Count && !run.IsFromOutside; i++)
+				if (DoubtOfTarget(run.Value.TargetId, taken, resolve) is not null)
 				{
-					if (here[i].ServerAbilityNumber != run.AbilityNumber
-						|| Math.Max(here[i].AfterTick, JoinTick) != Math.Max(run.AfterTick, JoinTick)
-						|| DoubtOfTarget(run.TargetId, here[i], resolve) != doubt)
-					{
-						continue;
-					}
-
-					float distance = Math.Abs(here[i].Magnitude - run.Magnitude);
-
-					if (nearestHere < 0 || distance < least)
-					{
-						nearest = id;
-						nearestHere = i;
-						least = distance;
-					}
+					here.Remove(taken);
+					continue;
 				}
+
+				// Its target, or the server's, has an id here only now, and it isn't the other's.
+				TakenRuns.Remove(run.Key);
 			}
 
-			if (nearestHere < 0)
+			if (!run.Value.IsFromOutside)
 			{
+				_unmatched.Add(run.Key);
+			}
+		}
+
+		int current = here.Count;
+		here.AddRange(_past);
+		_matches.Clear();
+		_matched.Clear();
+
+		foreach (uint id in _unmatched)
+		{
+			// One that had its run here has it still, though it's over.
+			FindMatches(id, here, TakenRuns.ContainsKey(id) ? current : here.Count, resolve);
+		}
+
+		_matches.Sort(CompareMatches);
+
+		foreach (RunMatch match in _matches)
+		{
+			AbilityInstance run = here[match.Index];
+
+			if (_matched.Contains(run) || !_unmatched.Remove(match.Id))
+			{
+				continue;
+			}
+
+			TakenRuns[match.Id] = run;
+			_matched.Add(run);
+		}
+
+		if (_matched.Count > 0)
+		{
+			here.RemoveAll(_matched.Contains);
+		}
+	}
+
+	// Notes the runs here that can be the server's, or only the first that can't be any nearer to it.
+	private void FindMatches(
+		uint id,
+		List<AbilityInstance> here,
+		int count,
+		Func<NetworkEntityId, IForgeEntity?> resolve)
+	{
+		ServerRun run = Runs[id];
+
+		for (int i = 0; i < count; i++)
+		{
+			if (here[i].ServerAbilityNumber != run.AbilityNumber
+				|| Math.Max(here[i].AfterTick, JoinTick) != Math.Max(run.AfterTick, JoinTick)
+				|| _matched.Contains(here[i])
+				|| DoubtOfTarget(run.TargetId, here[i], resolve) is not int doubt)
+			{
+				continue;
+			}
+
+			float distance = Math.Abs(here[i].Magnitude - run.Magnitude);
+
+			if (doubt == 0 && distance <= 0)
+			{
+				TakenRuns[id] = here[i];
+				_matched.Add(here[i]);
+				_unmatched.Remove(id);
 				return;
 			}
 
-			TakenRuns[nearest] = here[nearestHere];
-			here.RemoveAt(nearestHere);
-			_unmatched.Remove(nearest);
+			_matches.Add(new RunMatch(doubt, distance, id, i));
 		}
 	}
 
@@ -680,4 +701,7 @@ internal sealed class Prediction(
 
 	// The tick a run ended after, or in, and the tick of the packet that said so.
 	public readonly record struct RunEnd(long AfterTick, long HeardAt);
+
+	// A run of the server's and one here that can be it, by its place in the list.
+	private readonly record struct RunMatch(int Doubt, float Distance, uint Id, int Index);
 }
