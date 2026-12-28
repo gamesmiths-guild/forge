@@ -37,10 +37,12 @@ public sealed class CuesManager
 
 	private readonly List<PendingCue> _pendingCues = [];
 
-	private readonly List<PendingCue> _dispatchBuffer = [];
+	// What's being dispatched, in the order it fired: a cue a handler fires waits for the ones before it to reach all
+	// of their handlers.
+	private readonly Queue<PendingCue> _dispatching = [];
 
 	private readonly List<ICueObserver> _observers = [];
-	private bool _presenting;
+	private bool _isDispatching;
 
 	// While a predicting client puts its entity right and runs the entity's ticks again: see BeginCorrection.
 	private int _correcting;
@@ -80,6 +82,7 @@ public sealed class CuesManager
 			if (!value)
 			{
 				_pendingCues.Clear();
+				_dispatching.Clear();
 			}
 		}
 	} = true;
@@ -178,36 +181,17 @@ public sealed class CuesManager
 	/// </remarks>
 	public void PresentCues()
 	{
-		// The buffers are reused per pass, so a nested pass would clear the walk in progress.
-		if (_presenting)
+		if (_isDispatching)
 		{
 			Validation.Fail(
-				"A cue presentation pass was re-entered while one was already running, which would corrupt the walk " +
-				"in progress. Run PresentCues from the host's end of frame, never from inside a cue handler.");
+				"A cue presentation pass was started while cues were being dispatched, which would present the " +
+				"pending ones out of turn. Run PresentCues from the host's end of frame, never from inside a cue " +
+				"handler.");
 
 			return;
 		}
 
-		_presenting = true;
-		_dispatchBuffer.AddRange(_pendingCues);
-		_pendingCues.Clear();
-
-		ExceptionDispatchInfo? failure = null;
-
-		try
-		{
-			foreach (PendingCue pending in _dispatchBuffer)
-			{
-				Dispatch(pending, ref failure);
-			}
-		}
-		finally
-		{
-			_dispatchBuffer.Clear();
-			_presenting = false;
-		}
-
-		failure?.Throw();
+		DispatchFrom(0)?.Throw();
 	}
 
 	/// <summary>
@@ -811,7 +795,8 @@ public sealed class CuesManager
 			return;
 		}
 
-		Dispatch(pending, ref failure);
+		_dispatching.Enqueue(pending);
+		DispatchQueued(ref failure);
 	}
 
 	// The ticks a client predicts play each cue once, however often corrections run them. A correction plays nothing
@@ -823,6 +808,23 @@ public sealed class CuesManager
 		return shown is not null && pending.Target?.Abilities.ShowsOwnTick != false
 			? shown.Shows(pending.CueTag, pending.Target, _correcting > 0)
 			: _correcting == 0;
+	}
+
+	private void DispatchQueued(ref ExceptionDispatchInfo? failure)
+	{
+		if (_isDispatching)
+		{
+			return;
+		}
+
+		_isDispatching = true;
+
+		while (_dispatching.TryDequeue(out PendingCue pending))
+		{
+			Dispatch(pending, ref failure);
+		}
+
+		_isDispatching = false;
 	}
 
 	private void Dispatch(in PendingCue pending, ref ExceptionDispatchInfo? failure)
@@ -867,20 +869,17 @@ public sealed class CuesManager
 		}
 	}
 
-	// Dispatches the pending cues from the index on, as the presentation pass would, for a host that dispatches as cues
-	// fire.
 	private ExceptionDispatchInfo? DispatchFrom(int from)
 	{
 		ExceptionDispatchInfo? failure = null;
-		_dispatchBuffer.AddRange(_pendingCues.Skip(from));
-		_pendingCues.RemoveRange(from, _pendingCues.Count - from);
 
-		foreach (PendingCue pending in _dispatchBuffer)
+		for (int i = from; i < _pendingCues.Count; i++)
 		{
-			Dispatch(pending, ref failure);
+			_dispatching.Enqueue(_pendingCues[i]);
 		}
 
-		_dispatchBuffer.Clear();
+		_pendingCues.RemoveRange(from, _pendingCues.Count - from);
+		DispatchQueued(ref failure);
 		return failure;
 	}
 

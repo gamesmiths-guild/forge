@@ -92,6 +92,34 @@ public class CueHandlerTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAnd
 		last.RemoveCount.Should().Be(1);
 	}
 
+	[Theory]
+	[Trait("Cues", "Handlers")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_cue_a_handler_removes_as_it_starts_ends_for_every_handler(bool isDeferred)
+	{
+		var cues = new CuesManager { DeferDispatch = isDeferred };
+		var last = new RecordingCueHandler();
+		bool removes = true;
+		cues.RegisterCue(Cue(1), new CallbackCueHandler(() =>
+		{
+			if (removes)
+			{
+				removes = false;
+				cues.RemoveCue(Cue(1), null, false);
+			}
+		}));
+		cues.RegisterCue(Cue(1), last);
+
+		cues.ApplyCue(Cue(1), null, null);
+		cues.PresentCues();
+		cues.PresentCues();
+
+		last.ApplyCount.Should().Be(1);
+		last.RemoveCount.Should().Be(1);
+		last.IsApplied.Should().BeFalse();
+	}
+
 	private static CallbackCueHandler Throwing()
 	{
 		return new CallbackCueHandler(() => throw new InvalidOperationException("handler"));
