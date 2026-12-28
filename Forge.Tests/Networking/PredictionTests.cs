@@ -6598,6 +6598,8 @@ public class PredictionTests
 		Pass(rig.ServerAssets, rig.ServerPlayer, one, one, 10);
 		rig.Idle(8);
 		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+		var told = new List<int>();
+		rig.Assets.Followed = _ => told.Add(player.Attributes[Morale].CurrentValue);
 		Player? source = hasSource ? other : null;
 
 		if (isPredicted)
@@ -6615,6 +6617,7 @@ public class PredictionTests
 
 		rig.ServerPlayer.Attributes[Morale].CurrentValue.Should().Be(morale);
 		player.Attributes[Morale].CurrentValue.Should().Be(morale);
+		told.Distinct().Should().Equal([morale], "a component hears of the owner with its values in place");
 		rig.Mirror.Corrections.Should().Be(corrections);
 
 		static void Pass(Assets assets, Player target, Player owner, Player? source, int? magnitude)

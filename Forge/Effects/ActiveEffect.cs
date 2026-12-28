@@ -597,20 +597,9 @@ internal sealed class ActiveEffect
 		int executionCount)
 	{
 		ExceptionDispatchInfo? failure = null;
-		bool reevaluate = StackCount != server.StackCount
-			|| EffectEvaluatedData.Level != server.Level
-			|| !SameDataTags(server.SetByCallers);
 
-		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
-
-		reevaluate |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
-		reevaluate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes, SnapshotCaptures);
-		reevaluate |= server.KnowsContext && EffectEvaluatedData.KeepContext(server.Context);
-
-		if (reevaluate)
+		if (TakeServerValues(server))
 		{
-			StackCount = server.StackCount;
-
 			try
 			{
 				ReapplyEffect(Effect, server.Level);
@@ -653,10 +642,23 @@ internal sealed class ActiveEffect
 		return failure;
 	}
 
+	// Hands the effect to the owner and source the server has it from, with the values its magnitudes keep there, so
+	// the components that hear of the new owner find them in place.
+	internal ExceptionDispatchInfo? FollowServerOwner(ServerEffect server, EffectOwnership ownership)
+	{
+		if (Effect.IsFrom(ownership))
+		{
+			return null;
+		}
+
+		ActiveEffect? changed = TakeServerValues(server) ? this : null;
+		return Effect.ChangeOwnership(ownership, changed, server.Level);
+	}
+
 	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
 	// duration stays: this happens on a client, which has it from the server. The components hear of it even if a
 	// handler of the re-application throws, and the first exception is handed back.
-	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates)
+	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates, int? level = null)
 	{
 		ExceptionDispatchInfo? failure = null;
 
@@ -666,7 +668,7 @@ internal sealed class ActiveEffect
 
 			if (reevaluates)
 			{
-				ReapplyEffect(Effect);
+				ReapplyEffect(Effect, level);
 			}
 		}
 		catch (Exception exception)
@@ -1250,6 +1252,21 @@ internal sealed class ActiveEffect
 					break;
 			}
 		}
+	}
+
+	// Has what the server evaluates the effect from, without evaluating it. Returns whether that changed any.
+	private bool TakeServerValues(ServerEffect server)
+	{
+		bool changed = StackCount != server.StackCount
+			|| EffectEvaluatedData.Level != server.Level
+			|| !SameDataTags(server.SetByCallers);
+
+		StackCount = server.StackCount;
+		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
+		changed |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
+		changed |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes, SnapshotCaptures);
+		changed |= server.KnowsContext && EffectEvaluatedData.KeepContext(server.Context);
+		return changed;
 	}
 
 	private bool SameDataTags(KeyValuePair<Tag, float>[] setByCallers)

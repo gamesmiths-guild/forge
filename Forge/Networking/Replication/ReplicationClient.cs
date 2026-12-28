@@ -3266,7 +3266,7 @@ public sealed class ReplicationClient
 
 			taken.Value.FollowServer(server);
 			ExceptionDispatchInfo? following =
-				taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+				taken.Value.FollowServerOwner(server, Ownership(server.OwnerId, server.SourceId));
 			failure ??= following;
 
 			// Handing it over can end it here, as a requirement its new source meets, though the server still has it.
@@ -3379,7 +3379,7 @@ public sealed class ReplicationClient
 				&& (!IsFrom(handed, server) || handed.Handovers != server.Handovers))
 			{
 				ExceptionDispatchInfo? following =
-					handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+					handed.FollowServerOwner(server, Ownership(server.OwnerId, server.SourceId));
 				failure ??= following;
 			}
 

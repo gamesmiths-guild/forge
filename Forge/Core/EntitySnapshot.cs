@@ -127,6 +127,7 @@ public sealed class EntitySnapshot
 			writer.Write("Inhibited", effect.IsInhibited ? 1 : 0);
 			writer.WriteEntity("Owner", ownership.Owner);
 			writer.WriteEntity("Source", ownership.Source);
+			writer.Write("Handovers", effect.Handovers);
 			writer.OpenSet("Set by caller");
 
 			foreach (KeyValuePair<Tag, float> value in effect.EffectDataTags)

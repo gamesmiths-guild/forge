@@ -538,17 +538,21 @@ public class Effect
 	}
 
 	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with. Each one
-	// follows even if one before it throws, and the first exception is handed back.
-	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership)
+	// follows even if one before it throws, and the first exception is handed back. The one whose values changed too
+	// is evaluated whoever the owner is, at its level.
+	internal ExceptionDispatchInfo? ChangeOwnership(
+		EffectOwnership ownership,
+		ActiveEffect? changed = null,
+		int? level = null)
 	{
-		EffectOwnership previous = Ownership;
-		Ownership = ownership;
-
-		if (ownership.Owner == previous.Owner && ownership.Source == previous.Source
-			&& ownership.MissingOwner == previous.MissingOwner && ownership.MissingSource == previous.MissingSource)
+		if (IsFrom(ownership))
 		{
+			Ownership = ownership;
 			return null;
 		}
+
+		EffectOwnership previous = Ownership;
+		Ownership = ownership;
 
 		// What a magnitude last read from an entity this client no longer has is closer than reading nothing.
 		bool reevaluates = (ownership.Owner != previous.Owner && !ownership.IsOwnerMissing)
@@ -560,13 +564,22 @@ public class Effect
 		{
 			if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
 			{
-				ExceptionDispatchInfo? following = applications[i].FollowOwnership(reevaluates);
+				bool isChanged = applications[i] == changed;
+				ExceptionDispatchInfo? following =
+					applications[i].FollowOwnership(reevaluates || isChanged, isChanged ? level : null);
 				failure ??= following;
 			}
 		}
 
 		ReleaseApplications(applications, count);
 		return failure;
+	}
+
+	internal bool IsFrom(EffectOwnership ownership)
+	{
+		return ownership.Owner == Ownership.Owner && ownership.Source == Ownership.Source
+			&& ownership.MissingOwner == Ownership.MissingOwner
+			&& ownership.MissingSource == Ownership.MissingSource;
 	}
 
 	// Puts back whose effect it was, before its applications take hold of that owner and source again.

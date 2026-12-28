@@ -427,6 +427,38 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
+	public void A_checksum_tells_how_often_an_effect_was_handed_over()
+	{
+		var stacking = new StackingData(
+			new ScalableInt(1),
+			new ScalableInt(1),
+			StackPolicy.AggregateByTarget,
+			StackLevelPolicy.SegregateLevels,
+			StackMagnitudePolicy.DontStack,
+			StackOverflowPolicy.AllowApplication,
+			StackExpirationPolicy.ClearEntireStack,
+			StackOwnerDenialPolicy.AlwaysAllow,
+			StackOwnerOverridePolicy.Override,
+			StackOwnerOverrideStackCountPolicy.IncreaseStacks);
+		var data = new EffectData("Shared", new DurationData(DurationType.Infinite), stackingData: stacking);
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		Pass();
+		ulong first = EntitySimulation.Checksum(target);
+
+		Pass();
+
+		target.EffectsManager.GetActiveEffects().Should().ContainSingle().Which.StackCount.Should().Be(1);
+		EntitySimulation.Checksum(target).Should().NotBe(first);
+
+		void Pass()
+		{
+			var owner = new TestEntity(_tagsManager, _cuesManager);
+			target.EffectsManager.ApplyEffect(new Effect(data, new EffectOwnership(owner, owner)));
+		}
+	}
+
+	[Fact]
+	[Trait("Simulation", "Snapshot")]
 	public void A_checksum_tells_whether_an_ability_waits_to_be_removed()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
