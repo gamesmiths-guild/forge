@@ -484,10 +484,14 @@ public sealed class EntityAttribute
 		TakeServerDifference((long)currentValue - Math.Clamp(Evaluate(), Min, Max));
 	}
 
-	// Goes back to what the entity's effects make the value here, as the client stops predicting it.
+	// Goes back to what the entity's effects make the value here, as the client stops predicting it. A mirror's is the
+	// server's whatever they make it, and has no difference.
 	internal void ForgetServerValue()
 	{
-		TakeServerDifference(0);
+		if (_serverDifference != 0)
+		{
+			TakeServerDifference(0);
+		}
 	}
 
 	// Takes every modifier away without raising OnValueChanged, for an entity restore that takes the attribute's set

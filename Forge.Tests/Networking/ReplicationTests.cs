@@ -3,6 +3,7 @@
 using System.Numerics;
 using System.Reflection;
 using FluentAssertions;
+using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
@@ -635,6 +636,38 @@ public class ReplicationTests
 
 		IForgeEntity mirror = client.Session.Mirror!.Find(new NetworkEntityId(1000))!;
 		client.Session.Mirror.OwnerOf(mirror).Should().Be(new PeerId(7));
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_despawned_mirror_its_client_owns_keeps_the_values_it_showed()
+	{
+		var rig = new Rig();
+		Client client = rig.Join(null, new NetworkEntityId(1000));
+		Entity placed = rig.Place(new NetworkEntityId(1000), client.Peer);
+		placed.EffectsManager.ApplyEffect(new Effect(
+			new EffectData(
+				"Boost",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						"TestAttributeSet.Attribute3",
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
+				]),
+			new EffectOwnership(null, null)));
+		rig.Step(6);
+		IForgeEntity mirror = client.Session.Mirror!.Find(placed.NetworkId)!;
+		EntityAttribute attribute = mirror.Attributes["TestAttributeSet.Attribute3"];
+		attribute.CurrentValue.Should().Be(attribute.BaseValue + 5);
+		var changes = new List<int>();
+		attribute.OnValueChanged += (_, change) => changes.Add(change);
+
+		rig.Server.Replication!.Unregister(placed);
+		rig.Step(6);
+
+		client.Despawns.Should().Be(1);
+		changes.Should().BeEmpty();
 	}
 
 	[Fact]
