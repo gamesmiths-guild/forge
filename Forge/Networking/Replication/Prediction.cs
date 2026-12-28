@@ -346,12 +346,11 @@ internal sealed class Prediction(
 	{
 		_past.Clear();
 
-		for (long at = Math.Max(RunsHeardTo, JoinTick) + 1; at < tick; at++)
+		long since = Math.Max(RunsHeardTo, JoinTick) + 1;
+
+		for (long at = Math.Max(since, History.OldestTick ?? tick); at < tick; at++)
 		{
-			if (History.Holds(at))
-			{
-				AddRunsAt(at, scope, _past);
-			}
+			AddRunsAt(at, scope, _past);
 		}
 
 		foreach (uint id in _unmatched)
