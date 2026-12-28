@@ -819,19 +819,9 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
-	public void A_run_a_snapshot_cannot_reach_goes_on_when_a_restore_brings_its_tag_back()
+	public void A_run_a_snapshot_cannot_reach_starts_again_when_a_restore_brings_its_tag_back()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
-		bool throws = false;
-
-		entity.Tags.OnTagsChanged += _ =>
-		{
-			if (throws)
-			{
-				throws = false;
-				throw new InvalidOperationException("listener");
-			}
-		};
 
 		AbilityHandle ability = Grant(entity, new AbilityData(
 			"Coded",
@@ -841,8 +831,8 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 		ActiveEffectHandle red = Apply(entity, Tagged("Red", "color.red"))!;
 		EntitySnapshot running = EntitySimulation.CaptureSnapshot(entity);
 
-		throws = true;
-		entity.Invoking(x => x.EffectsManager.RemoveEffect(red)).Should().Throw<InvalidOperationException>();
+		entity.EffectsManager.RemoveEffect(red);
+		ability.IsActive.Should().BeFalse();
 		EntitySimulation.RestoreSnapshot(entity, running);
 		Apply(entity, Tagged("Blue", "color.blue"));
 		ability.IsActive.Should().BeTrue("the restored entity has the tag");
@@ -898,32 +888,20 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Simulation", "Snapshot")]
-	public void A_run_started_since_the_snapshot_goes_on_when_a_restore_brings_its_tag_back()
+	public void A_run_started_since_the_snapshot_goes_on_after_a_restore_as_its_tag_is_there()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
-		bool throws = false;
-
-		entity.Tags.OnTagsChanged += _ =>
-		{
-			if (throws)
-			{
-				throws = false;
-				throw new InvalidOperationException("listener");
-			}
-		};
 
 		AbilityHandle ability = Grant(entity, new AbilityData(
 			"Coded",
 			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
 			behaviorFactory: () => new CodedBehavior()));
 
-		ActiveEffectHandle red = Apply(entity, Tagged("Red", "color.red"))!;
+		Apply(entity, Tagged("Red", "color.red"));
 		ability.Cancel();
 		EntitySnapshot before = EntitySimulation.CaptureSnapshot(entity);
 		ability.TryActivate(out _).Should().BeTrue();
 
-		throws = true;
-		entity.Invoking(x => x.EffectsManager.RemoveEffect(red)).Should().Throw<InvalidOperationException>();
 		EntitySimulation.RestoreSnapshot(entity, before);
 		Apply(entity, Tagged("Blue", "color.blue"));
 		ability.IsActive.Should().BeTrue("the restored entity has the tag");
@@ -948,43 +926,6 @@ public class EntitySnapshotTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 		EntitySnapshot running = EntitySimulation.CaptureSnapshot(entity);
 		source.Cancel();
 		ability.IsActive.Should().BeFalse();
-
-		EntitySimulation.RestoreSnapshot(entity, running);
-		ability.IsActive.Should().BeTrue();
-		Apply(entity, Tagged("Blue", "color.blue"));
-		ability.IsActive.Should().BeFalse("the restored entity doesn't have the tag");
-	}
-
-	[Fact]
-	[Trait("Simulation", "Snapshot")]
-	public void A_kept_run_whose_tag_went_as_a_listener_threw_ends_when_the_tag_is_not_back()
-	{
-		var entity = new TestEntity(_tagsManager, _cuesManager);
-		bool throws = false;
-
-		entity.Tags.OnTagsChanged += _ =>
-		{
-			if (throws)
-			{
-				throws = false;
-				throw new InvalidOperationException("listener");
-			}
-		};
-
-		AbilityHandle source = Grant(entity, new AbilityData(
-			"Source",
-			activationOwnedTags: Tags("color.red"),
-			behaviorFactory: () => new CodedBehavior()));
-
-		AbilityHandle ability = Grant(entity, new AbilityData(
-			"Follower",
-			abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
-			behaviorFactory: () => new CodedBehavior()));
-
-		source.TryActivate(out _).Should().BeTrue();
-		EntitySnapshot running = EntitySimulation.CaptureSnapshot(entity);
-		throws = true;
-		source.Invoking(x => x.Cancel()).Should().Throw<InvalidOperationException>();
 
 		EntitySimulation.RestoreSnapshot(entity, running);
 		ability.IsActive.Should().BeTrue();

@@ -92,6 +92,51 @@ public class SessionTests
 
 	[Fact]
 	[Trait("Networking", "Session")]
+	public void A_refused_client_leaves_after_the_linger_though_a_listener_throws()
+	{
+		var network = new LoopbackNetwork();
+		NetworkSession server = Server(network);
+		server.PeerRefused += (_, _) => throw new InvalidOperationException("listener");
+		INetworkTransport raw = network.Connect();
+		var writer = new BitWriter();
+		new HelloMessage(Protocol.Version + 1, 0, 0, 0, BodyPrecision.Default).Write(writer);
+		raw.Send(PeerId.Server, Protocol.ControlChannel, reliable: true, writer.WrittenBytes);
+
+		server.Invoking(x => x.Update(0)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+		server.Update(NetworkSession.RefusalLinger);
+
+		network.Server.Peers.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void Every_client_s_input_is_taken_though_a_listener_throws()
+	{
+		var network = new LoopbackNetwork();
+		NetworkSession server = Server(network);
+		NetworkSession[] clients = [Client(network.Connect()), Client(network.Connect())];
+
+		foreach (NetworkSession client in clients)
+		{
+			client.Update(0);
+		}
+
+		server.Update(0);
+		var taken = new List<PeerId>();
+		server.InputTaken += (peer, _, _) =>
+		{
+			taken.Add(peer.Id);
+			throw new InvalidOperationException("listener");
+		};
+
+		server.Invoking(x => x.TakeInput(x.Clock.Tick)).Should().Throw<InvalidOperationException>()
+			.WithMessage("listener");
+
+		taken.Should().Equal(clients.Select(x => x.Transport.LocalPeer));
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
 	public void A_hello_of_an_older_protocol_is_refused_for_its_version()
 	{
 		var network = new LoopbackNetwork();

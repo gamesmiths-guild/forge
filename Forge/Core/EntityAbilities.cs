@@ -234,6 +234,7 @@ public class EntityAbilities(IForgeEntity owner)
 	{
 		TagContainer? requiredTags = withTags?.IsEmpty == false ? withTags : null;
 		TagContainer? blockingTags = withoutTags?.IsEmpty == false ? withoutTags : null;
+		ExceptionDispatchInfo? failure = null;
 
 		foreach (AbilityHandle? handle in GrantedAbilities.ToArray())
 		{
@@ -255,8 +256,17 @@ public class EntityAbilities(IForgeEntity owner)
 				continue;
 			}
 
-			ability.CancelAllInstances();
+			try
+			{
+				ability.CancelAllInstances();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -278,6 +288,7 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 
 		bool anyActivated = false;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < handles.Length; i++)
 		{
@@ -287,9 +298,17 @@ public class EntityAbilities(IForgeEntity owner)
 				continue;
 			}
 
-			anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], 0f);
+			try
+			{
+				anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], 0f);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
+		failure?.Throw();
 		return anyActivated;
 	}
 
@@ -321,6 +340,7 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 
 		bool anyActivated = false;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < handles.Length; i++)
 		{
@@ -330,9 +350,17 @@ public class EntityAbilities(IForgeEntity owner)
 				continue;
 			}
 
-			anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], data, 0f);
+			try
+			{
+				anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], data, 0f);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
+		failure?.Throw();
 		return anyActivated;
 	}
 
@@ -1089,6 +1117,12 @@ public class EntityAbilities(IForgeEntity owner)
 		ClearAllAbilities();
 	}
 
+	// The ability the source grants, or a handle of none.
+	internal AbilityHandle GrantedBy(IAbilityGrantSource grantSource)
+	{
+		return _grantSources.FirstOrDefault(x => x.Value.Contains(grantSource)).Key?.Handle ?? new AbilityHandle(null);
+	}
+
 	internal void RemoveGrantedAbility(AbilityHandle abilityHandle, IAbilityGrantSource grantSource)
 	{
 		RemoveGrantedAbility(GrantedAbilities.FirstOrDefault(x => x == abilityHandle)?.Ability, grantSource);
@@ -1189,7 +1223,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 	internal void NotifyAbilityEnded(AbilityEndedData abilityEndedData)
 	{
-		OnAbilityEnded?.Invoke(abilityEndedData);
+		Listeners.Raise(OnAbilityEnded, abilityEndedData);
 	}
 
 	internal void NotifyStateChanged()
@@ -1199,7 +1233,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 	internal void NotifyAbilityActivated(AbilityHandle abilityHandle)
 	{
-		OnAbilityActivated?.Invoke(abilityHandle);
+		Listeners.Raise(OnAbilityActivated, abilityHandle);
 	}
 
 	// A refusal changes nothing, so the ticks a correction runs again only repeat the ones already raised.
@@ -1207,7 +1241,7 @@ public class EntityAbilities(IForgeEntity owner)
 	{
 		if (!IsReplaying)
 		{
-			OnAbilityActivationFailed?.Invoke(abilityHandle, failureFlags);
+			Listeners.Raise(OnAbilityActivationFailed, abilityHandle, failureFlags);
 		}
 	}
 
@@ -1415,7 +1449,7 @@ public class EntityAbilities(IForgeEntity owner)
 		GrantOrder.Add(ability.Handle);
 		_grantSources[ability] = grantSources;
 		NotifyStateChanged();
-		OnAbilityGranted?.Invoke(ability.Handle);
+		Listeners.Raise(OnAbilityGranted, ability.Handle);
 
 		return ability;
 	}
@@ -1611,7 +1645,7 @@ public class EntityAbilities(IForgeEntity owner)
 
 			// Raised once the ability is off the entity, so a handler that grants it again adds a new one, and before
 			// the handle is freed, so handlers can still read what went away.
-			OnAbilityRemoved?.Invoke(abilityToRemove.Handle);
+			Listeners.Raise(OnAbilityRemoved, abilityToRemove.Handle);
 		}
 		finally
 		{
@@ -1650,7 +1684,7 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			try
 			{
-				OnAbilityChanged?.Invoke(ability.Handle);
+				Listeners.Raise(OnAbilityChanged, ability.Handle);
 			}
 			catch (Exception) when (failure is not null)
 			{

@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Events;
@@ -13,7 +14,8 @@ namespace Gamesmiths.Forge.Events;
 /// </summary>
 /// <remarks>
 /// Handlers may subscribe and unsubscribe while an event is being raised. A handler unsubscribed mid-raise is not
-/// invoked for the rest of it, and one subscribed mid-raise is first invoked by the next raise.
+/// invoked for the rest of it, and one subscribed mid-raise is first invoked by the next raise. A handler that throws
+/// keeps no other from being invoked: the first exception comes out after them all.
 /// </remarks>
 public sealed class EventManager
 {
@@ -29,7 +31,9 @@ public sealed class EventManager
 	/// <param name="data">The event data to raise.</param>
 	public void Raise(in EventData data)
 	{
-		InvokeNonGenericHandlers(_nonGeneric, data);
+		ExceptionDispatchInfo? failure = null;
+		InvokeNonGenericHandlers(_nonGeneric, data, ref failure);
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -41,6 +45,7 @@ public sealed class EventManager
 	{
 		// Taken before the typed handlers run, so a catch-all one of them subscribes waits for the next raise.
 		Subscription[] nonGeneric = _nonGeneric;
+		ExceptionDispatchInfo? failure = null;
 
 		if (_genericByType.TryGetValue(typeof(TPayload), out Subscription[]? typedSubscriptions))
 		{
@@ -52,7 +57,14 @@ public sealed class EventManager
 					continue;
 				}
 
-				((Action<EventData<TPayload>>)subscription.Handler).Invoke(data);
+				try
+				{
+					((Action<EventData<TPayload>>)subscription.Handler).Invoke(data);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 		}
 
@@ -60,15 +72,18 @@ public sealed class EventManager
 		// the boxed event when such subscribers exist, so typed-only buses pay no boxing cost.
 		if (nonGeneric.Length > 0)
 		{
-			InvokeNonGenericHandlers(nonGeneric, new EventData
+			var boxed = new EventData
 			{
 				EventTags = data.EventTags,
 				Source = data.Source,
 				Target = data.Target,
 				EventMagnitude = data.EventMagnitude,
 				Payload = data.Payload,
-			});
+			};
+			InvokeNonGenericHandlers(nonGeneric, boxed, ref failure);
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -184,7 +199,10 @@ public sealed class EventManager
 		return true;
 	}
 
-	private static void InvokeNonGenericHandlers(Subscription[] subscriptions, in EventData data)
+	private static void InvokeNonGenericHandlers(
+		Subscription[] subscriptions,
+		in EventData data,
+		ref ExceptionDispatchInfo? failure)
 	{
 		for (int i = 0; i < subscriptions.Length; i++)
 		{
@@ -194,7 +212,14 @@ public sealed class EventManager
 				continue;
 			}
 
-			((Action<EventData>)sub.Handler).Invoke(data);
+			try
+			{
+				((Action<EventData>)sub.Handler).Invoke(data);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 	}
 

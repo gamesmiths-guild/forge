@@ -173,6 +173,8 @@ Use cases:
 - Setting up event subscriptions.
 - Initializing effect-specific game state.
 
+Anything that reacts here, such as a listener of a tag the effect gives, can end the effect while it's still being added. The components after this one aren't told of it then, `OnPostActiveEffectAdded` isn't called, and the effect applies nothing.
+
 #### OnPostActiveEffectAdded
 
 `OnPostActiveEffectAdded` is called after all components’ `OnActiveEffectAdded` callbacks have completed, and the effect has finished its initial application logic. At this point, the effect is fully initialized.
@@ -524,7 +526,7 @@ var complexEffectData = new EffectData(
 5. **Leverage Existing Components**: Combine with built-in components when possible.
 6. **Component Composition**: Use multiple simple components instead of one complex component.
 7. **Avoid Circular Dependencies**: Be careful not to create recursive loops with components that apply effects. See [Application cycles](#application-cycles) below.
-8. **Error Handling**: Components should be robust against unexpected states and not throw exceptions.
+8. **Error Handling**: Components should be robust against unexpected states and not throw exceptions. One that throws doesn't keep the effect from landing, changing, or ending whole: everything else follows, and the first exception comes out of the call that set it off.
 9. **Documentation**: Document any requirements or assumptions your custom components make.
 10. **Testing**: Test components in isolation and in combination with other components.
 

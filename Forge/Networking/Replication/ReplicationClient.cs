@@ -288,8 +288,8 @@ public sealed class ReplicationClient
 			{
 				int capacity = PredictionHistoryTicks > 0 ? PredictionHistoryTicks : MaxHistoryTicks;
 				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime);
-				_timeline.EnteredLimbo += x => EnteredLimbo?.Invoke(x);
-				_timeline.LeftLimbo += x => LeftLimbo?.Invoke(x);
+				_timeline.EnteredLimbo += x => Listeners.Raise(EnteredLimbo, x);
+				_timeline.LeftLimbo += x => Listeners.Raise(LeftLimbo, x);
 			}
 
 			return _timeline;
@@ -1288,7 +1288,7 @@ public sealed class ReplicationClient
 		}
 		else
 		{
-			Spawned?.Invoke(entity);
+			Listeners.Raise(Spawned, entity);
 		}
 
 		if (mirror.Attributes.Length != attributeCount)
@@ -2806,11 +2806,11 @@ public sealed class ReplicationClient
 			prediction.ConfirmedTick = tick;
 		}
 
-		Attempt(() => Replayed?.Invoke(from), ref failure);
+		Attempt(() => Listeners.Raise(Replayed, from), ref failure);
 
 		foreach (IForgeEntity entity in timeline.Live.ToArray())
 		{
-			Attempt(() => Corrected?.Invoke(entity), ref failure);
+			Attempt(() => Listeners.Raise(Corrected, entity), ref failure);
 		}
 
 		failure?.Throw();
@@ -2934,7 +2934,7 @@ public sealed class ReplicationClient
 	// The host takes the entity away even if a listener throws, since nothing here names it anymore.
 	private void HandOver(IForgeEntity entity, ref ExceptionDispatchInfo? failure)
 	{
-		Attempt(() => Despawned?.Invoke(entity), ref failure);
+		Attempt(() => Listeners.Raise(Despawned, entity), ref failure);
 		Attempt(() => Host?.Despawn(entity), ref failure);
 	}
 

@@ -1,0 +1,388 @@
+// Copyright © Gamesmiths Guild.
+
+using FluentAssertions;
+using Gamesmiths.Forge.Abilities;
+using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Cues;
+using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Effects.Components;
+using Gamesmiths.Forge.Effects.Duration;
+using Gamesmiths.Forge.Effects.Magnitudes;
+using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Effects.Periodic;
+using Gamesmiths.Forge.Effects.Stacking;
+using Gamesmiths.Forge.Tags;
+using Gamesmiths.Forge.Tests.Core;
+using Gamesmiths.Forge.Tests.Helpers;
+
+namespace Gamesmiths.Forge.Tests.Effects;
+
+// An effect lands and ends whole: a handler can end it while it lands, and one that throws keeps nothing from
+// following.
+public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture<TagsAndCuesFixture>
+{
+	private const string TargetAttribute = "TestAttributeSet.Attribute1";
+	private const string BackingAttribute = "TestAttributeSet.Attribute2";
+
+	private readonly TagsManager _tagsManager = tagsAndCuesFixture.TagsManager;
+	private readonly CuesManager _cuesManager = tagsAndCuesFixture.CuesManager;
+
+	private Tag Burning => Tag.RequestTag(_tagsManager, "simple.tag");
+
+	[Theory]
+	[Trait("Lifecycle", null)]
+	[InlineData(ModifierOperation.FlatBonus)]
+	[InlineData(ModifierOperation.Override)]
+	public void An_effect_cleansed_as_it_lands_leaves_no_modifier(ModifierOperation operation)
+	{
+		TestEntity target = CreateCleansedEntity();
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+
+		Apply(target, CreateBurning(new Modifier(TargetAttribute, operation, Magnitude(50))));
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value);
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_cleansed_as_it_lands_follows_no_attribute()
+	{
+		TestEntity target = CreateCleansedEntity();
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+		var capture = new AttributeCaptureDefinition(BackingAttribute, AttributeCaptureSource.Target, false);
+
+		Apply(target, CreateBurning(new Modifier(
+			TargetAttribute,
+			ModifierOperation.FlatBonus,
+			new ModifierMagnitude(
+				MagnitudeCalculationType.AttributeBased,
+				attributeBasedFloat: new AttributeBasedFloat(
+					capture,
+					AttributeCalculationType.CurrentValue,
+					new ScalableFloat(1),
+					new ScalableFloat(0),
+					new ScalableFloat(0))))));
+		Apply(
+			target,
+			new EffectData(
+				"Surge",
+				new DurationData(DurationType.Instant),
+				[new Modifier(BackingAttribute, ModifierOperation.FlatBonus, Magnitude(7))]));
+
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value);
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_cleansed_as_it_lands_never_executes()
+	{
+		TestEntity target = CreateCleansedEntity();
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+
+		Apply(target, CreateBurning(
+			new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5)),
+			isPeriodic: true));
+
+		target.PlayerAttributeSet.Attribute1.BaseValue.Should().Be(value);
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_cleansed_as_it_lands_leaves_nothing_of_its_components()
+	{
+		TestEntity target = CreateCleansedEntity();
+		var blocked = Tag.RequestTag(_tagsManager, "tag");
+		var granted = new AbilityData("Smolder");
+
+		Apply(target, CreateBurning(
+			new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5)),
+			components:
+			[
+				new BlockAbilityTagsEffectComponent(new TagContainer(_tagsManager, [blocked])),
+				new GrantAbilityEffectComponent([
+					new GrantAbilityConfig(
+						granted,
+						new ScalableInt(1),
+						AbilityDeactivationPolicy.CancelImmediately,
+						AbilityDeactivationPolicy.CancelImmediately),
+				]),
+			]));
+
+		target.Abilities.BlockedAbilityTags.AllTags.IsEmpty.Should().BeTrue();
+		target.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_cleansed_as_it_lands_leaves_no_cue()
+	{
+		TestEntity target = CreateCleansedEntity();
+		var cue = Tag.RequestTag(_tagsManager, "test.cue1");
+		var handler = new RecordingCueHandler();
+		_cuesManager.RegisterCue(cue, handler);
+
+		Apply(target, CreateBurning(
+			new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5)),
+			cues: [new CueData(new TagContainer(_tagsManager, [cue]), 0, 10, CueMagnitudeType.EffectLevel)]));
+		_cuesManager.UnregisterCue(cue, handler);
+
+		handler.IsApplied.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_that_ends_as_it_executes_grants_nothing_for_good()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		ActiveEffectHandle handle = Apply(target, new EffectData(
+			"Ember",
+			new DurationData(DurationType.Infinite),
+			[new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5))],
+			periodicData: new PeriodicData(new ScalableFloat(1), false, PeriodInhibitionRemovedPolicy.NeverReset),
+			effectComponents:
+			[
+				new EndingAsItExecutesComponent(),
+				new GrantAbilityEffectComponent([
+					new GrantAbilityConfig(
+						new AbilityData("Smolder"),
+						new ScalableInt(1),
+						AbilityDeactivationPolicy.CancelImmediately,
+						AbilityDeactivationPolicy.CancelImmediately),
+				]),
+			]))!;
+
+		target.EffectsManager.UpdateEffects(1);
+
+		handle.IsValid.Should().BeFalse();
+		target.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_a_grants_listener_ends_leaves_none_of_its_grants()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		target.Abilities.OnAbilityGranted += _ => RemoveAll(target);
+
+		Apply(target, new EffectData(
+			"Loadout",
+			new DurationData(DurationType.Infinite),
+			effectComponents:
+			[
+				new GrantAbilityEffectComponent([
+					.. new[] { "First", "Second" }.Select(x => new GrantAbilityConfig(
+						new AbilityData(x),
+						new ScalableInt(1),
+						AbilityDeactivationPolicy.CancelImmediately,
+						AbilityDeactivationPolicy.CancelImmediately)),
+				]),
+			]));
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+		target.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
+	[Theory]
+	[Trait("Lifecycle", null)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void An_effect_lands_whole_despite_a_throw(bool byComponent)
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+		ActiveEffectHandle? added = null;
+		target.EffectsManager.OnActiveEffectAdded += handle => added = handle;
+		target.EffectsManager.OnEffectApplied += _ => throw new InvalidOperationException("handler");
+
+		Action apply = () => Apply(target, CreateBurning(
+			new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5)),
+			components: byComponent ? [new ThrowingAsItLandsComponent()] : []));
+
+		apply.Should().Throw<InvalidOperationException>().WithMessage(byComponent ? "component" : "handler");
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value + 5);
+		target.Tags.AllTags.HasTag(Burning).Should().BeTrue();
+		added!.IsValid.Should().BeTrue();
+
+		target.EffectsManager.RemoveEffect(added);
+
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value);
+		target.Tags.AllTags.HasTag(Burning).Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_instant_effect_executes_despite_a_throw()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+		target.EffectsManager.OnEffectApplied += _ => throw new InvalidOperationException("handler");
+
+		Action apply = () => Apply(target, new EffectData(
+			"Surge",
+			new DurationData(DurationType.Instant),
+			[new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(7))]));
+
+		apply.Should().Throw<InvalidOperationException>().WithMessage("handler");
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value + 7);
+	}
+
+	[Fact]
+	[Trait("Periodic", null)]
+	public void A_periodic_effect_executes_once_a_period_despite_a_throw()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+		Apply(target, new EffectData(
+			"Regeneration",
+			new DurationData(DurationType.Infinite),
+			[new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5))],
+			periodicData: new PeriodicData(new ScalableFloat(1), false, PeriodInhibitionRemovedPolicy.NeverReset)));
+		target.EffectsManager.OnEffectExecuted += _ => throw new InvalidOperationException("handler");
+
+		Action update = () => target.EffectsManager.UpdateEffects(1);
+		update.Should().Throw<InvalidOperationException>().WithMessage("handler");
+		target.EffectsManager.UpdateEffects(0.5);
+
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value + 5);
+	}
+
+	[Fact]
+	[Trait("Stacking", null)]
+	public void Several_stacks_come_off_despite_a_throw()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+		var poison = new EffectData(
+			"Poison",
+			new DurationData(DurationType.Infinite),
+			[new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5))],
+			new StackingData(
+				new ScalableInt(3),
+				new ScalableInt(3),
+				StackPolicy.AggregateBySource,
+				StackLevelPolicy.SegregateLevels,
+				StackMagnitudePolicy.Sum,
+				StackOverflowPolicy.DenyApplication,
+				StackExpirationPolicy.RemoveSingleStackAndRefreshDuration));
+		ActiveEffectHandle handle = Apply(target, poison)!;
+		target.EffectsManager.OnActiveEffectChanged += _ => throw new InvalidOperationException("handler");
+
+		Action remove = () => target.EffectsManager.RemoveEffects(new EffectQuery { EffectDefinition = poison }, 2);
+
+		remove.Should().Throw<InvalidOperationException>().WithMessage("handler");
+		handle.StackCount.Should().Be(1);
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value + 5);
+	}
+
+	[Theory]
+	[Trait("Level", null)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_change_to_an_effect_reaches_every_target_despite_a_throw(bool isLevel)
+	{
+		var first = new TestEntity(_tagsManager, _cuesManager);
+		var second = new TestEntity(_tagsManager, _cuesManager);
+		int value = second.PlayerAttributeSet.Attribute1.CurrentValue;
+		var perLevel = new ScalableFloat(5, new Curve([new CurveKey(1, 1), new CurveKey(2, 2)]));
+		ModifierMagnitude magnitude = isLevel
+			? new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, perLevel)
+			: new ModifierMagnitude(
+				MagnitudeCalculationType.SetByCaller,
+				setByCallerFloat: new SetByCallerFloat(Burning, false));
+		var data = new EffectData(
+			"Aura",
+			new DurationData(DurationType.Infinite),
+			[new Modifier(TargetAttribute, ModifierOperation.FlatBonus, magnitude)],
+			snapshotLevel: false);
+		var aura = new Effect(data, new EffectOwnership(first, first));
+		aura.SetSetByCallerMagnitude(Burning, 5);
+		first.EffectsManager.ApplyEffect(aura);
+		second.EffectsManager.ApplyEffect(aura);
+		int heard = 0;
+		aura.OnLevelChanged += _ => heard++;
+		aura.OnSetByCallerFloatChanged += (_, _) => heard++;
+		first.PlayerAttributeSet.Attribute1.OnValueChanged += (_, _) => throw new InvalidOperationException("handler");
+		second.PlayerAttributeSet.Attribute1.OnValueChanged += (_, _) => throw new InvalidOperationException("later");
+
+		Action change = isLevel ? aura.LevelUp : () => aura.SetSetByCallerMagnitude(Burning, 10);
+
+		change.Should().Throw<InvalidOperationException>().WithMessage("handler");
+		second.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value + 10);
+		heard.Should().Be(1);
+	}
+
+	private static ModifierMagnitude Magnitude(float value)
+	{
+		return new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(value));
+	}
+
+	private static ActiveEffectHandle? Apply(TestEntity target, EffectData effectData)
+	{
+		return target.EffectsManager.ApplyEffect(new Effect(effectData, new EffectOwnership(target, target)));
+	}
+
+	private static void RemoveAll(TestEntity target)
+	{
+		foreach (ActiveEffectHandle handle in target.EffectsManager.GetActiveEffects().ToArray())
+		{
+			target.EffectsManager.RemoveEffect(handle);
+		}
+	}
+
+	private EffectData CreateBurning(
+		Modifier modifier,
+		bool isPeriodic = false,
+		IEffectComponent[]? components = null,
+		CueData[]? cues = null)
+	{
+		PeriodicData? periodicData = isPeriodic
+			? new PeriodicData(new ScalableFloat(1), true, PeriodInhibitionRemovedPolicy.NeverReset)
+			: null;
+
+		return new EffectData(
+			"Burning",
+			new DurationData(DurationType.Infinite),
+			[modifier],
+			periodicData: periodicData,
+			effectComponents:
+			[
+				.. components ?? [],
+				new ModifierTagsEffectComponent(new TagContainer(_tagsManager, [Burning])),
+				.. components ?? [],
+			],
+			cues: cues);
+	}
+
+	// Removes what burns it as soon as it does.
+	private TestEntity CreateCleansedEntity()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+
+		target.Tags.OnTagsChanged += tags =>
+		{
+			if (tags.HasTag(Burning))
+			{
+				RemoveAll(target);
+			}
+		};
+
+		return target;
+	}
+
+	private sealed class EndingAsItExecutesComponent : IEffectComponent
+	{
+		public void OnEffectExecuted(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData)
+		{
+			RemoveAll((TestEntity)target);
+		}
+	}
+
+	private sealed class ThrowingAsItLandsComponent : IEffectComponent
+	{
+		public bool OnActiveEffectAdded(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+		{
+			throw new InvalidOperationException("component");
+		}
+	}
+}

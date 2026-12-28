@@ -2,6 +2,7 @@
 
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Effects;
 
@@ -18,11 +19,13 @@ namespace Gamesmiths.Forge.Core;
 /// <param name="owner">The owner of this manager.</param>
 public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 {
-	private readonly Dictionary<StringKey, EntityAttribute> _attributes = [];
 	private readonly List<AttributeSet> _attributeSets = [];
 	private readonly HashSet<ActiveEffect> _dependentEffects = [];
 	private readonly List<AttributeChangeSet> _openChanges = [];
 	private readonly Stack<AttributeChangeSet> _changeSetPool = new();
+
+	// Replaced rather than changed as a set comes or goes, since a listener can do that while a loop goes over it.
+	private Dictionary<StringKey, EntityAttribute> _attributes = [];
 
 	/// <summary>
 	/// Event invoked when an attribute set is added to this entity, carrying the set.
@@ -127,9 +130,19 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 				nameof(attributeSet));
 		}
 
-		Owner.EffectsManager.RebuildAroundAttributeChange(() => AttachAttributeSet(attributeSet));
+		ExceptionDispatchInfo? failure = null;
 
-		OnAttributeSetAdded?.Invoke(attributeSet);
+		try
+		{
+			Owner.EffectsManager.RebuildAroundAttributeChange(() => AttachAttributeSet(attributeSet));
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
+
+		Listeners.Raise(OnAttributeSetAdded, attributeSet);
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -163,14 +176,20 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 			return false;
 		}
 
-		Owner.EffectsManager.RebuildAroundAttributeChange(() => DetachAttributeSet(attributeSet));
+		ExceptionDispatchInfo? failure = null;
 
-		foreach (EntityAttribute attribute in attributeSet.AttributesMap.Values)
+		try
 		{
-			attribute.ApplyPendingValueChanges();
+			Owner.EffectsManager.RebuildAroundAttributeChange(() => DetachAttributeSet(attributeSet));
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
-		OnAttributeSetRemoved?.Invoke(attributeSet);
+		ApplyPendingValueChanges(attributeSet.AttributesMap, ref failure);
+		Listeners.Raise(OnAttributeSetRemoved, attributeSet);
+		failure?.Throw();
 
 		return true;
 	}
@@ -200,12 +219,12 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 	}
 
 #pragma warning disable T0009 // Internal Styling Rule T0009
+	// A listener that throws doesn't keep the other changes from being announced, and the first exception comes out.
 	internal void ApplyPendingValueChanges()
 	{
-		foreach (EntityAttribute attribute in _attributes.Values)
-		{
-			attribute.ApplyPendingValueChanges();
-		}
+		ExceptionDispatchInfo? failure = null;
+		ApplyPendingValueChanges(_attributes, ref failure);
+		failure?.Throw();
 	}
 
 	internal bool ContainsAttribute(StringKey attributeKey)
@@ -322,8 +341,27 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 	}
 #pragma warning restore T0009 // Internal Styling Rule T0009
 
+	private static void ApplyPendingValueChanges(
+		Dictionary<StringKey, EntityAttribute> attributes,
+		ref ExceptionDispatchInfo? failure)
+	{
+		foreach (EntityAttribute attribute in attributes.Values)
+		{
+			try
+			{
+				attribute.ApplyPendingValueChanges();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+	}
+
 	private void AttachAttributeSet(AttributeSet attributeSet)
 	{
+		_attributes = new Dictionary<StringKey, EntityAttribute>(_attributes);
+
 		foreach (KeyValuePair<StringKey, EntityAttribute> attribute in attributeSet.AttributesMap)
 		{
 			_attributes.Add(attribute.Key, attribute.Value);
@@ -335,6 +373,8 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 
 	private void DetachAttributeSet(AttributeSet attributeSet)
 	{
+		_attributes = new Dictionary<StringKey, EntityAttribute>(_attributes);
+
 		foreach (KeyValuePair<StringKey, EntityAttribute> attribute in attributeSet.AttributesMap)
 		{
 			_attributes.Remove(attribute.Key);

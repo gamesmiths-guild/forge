@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Networking.Messages;
 using Gamesmiths.Forge.Networking.Replication;
@@ -388,6 +389,8 @@ public sealed class NetworkSession
 			throw new InvalidOperationException("Only the server takes input.");
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (NetworkPeer peer in _readyPeers)
 		{
 			InputDelivery delivery = peer.Input.Take(tick, out InputCommand command);
@@ -399,8 +402,19 @@ public sealed class NetworkSession
 			}
 
 			Replication.DeliverInput(peer.Id, command, raisableEvents);
-			InputTaken?.Invoke(peer, command, delivery);
+
+			// A listener that throws costs the other clients no input.
+			try
+			{
+				Listeners.Raise(InputTaken, peer, command, delivery);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -477,7 +491,7 @@ public sealed class NetworkSession
 				_readyPeers.Remove(left);
 				Replication!.RemoveClient(left);
 				Replication.LagCompensation.ForgetPeer(left.Id);
-				PeerLeft?.Invoke(left);
+				Listeners.Raise(PeerLeft, left);
 			}
 
 			return;
@@ -515,6 +529,25 @@ public sealed class NetworkSession
 		}
 	}
 
+	private void RaiseGamePacket(PeerId from, byte channel, ReadOnlyMemory<byte> payload)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (GamePacketHandler listener in Delegate.EnumerateInvocationList(GamePacketReceived))
+		{
+			try
+			{
+				listener(from, channel, payload);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		failure?.Throw();
+	}
+
 	private void OnServerPacket(in TransportEvent received)
 	{
 		if (!_peers.TryGetValue(received.Peer, out NetworkPeer? peer))
@@ -527,7 +560,7 @@ public sealed class NetworkSession
 
 		if (channel >= Protocol.FirstGameChannel)
 		{
-			GamePacketReceived?.Invoke(received.Peer, channel, received.Payload);
+			RaiseGamePacket(received.Peer, channel, received.Payload);
 			return;
 		}
 
@@ -606,9 +639,9 @@ public sealed class NetworkSession
 		{
 			new RefusedMessage(reason).Write(_writer);
 			Transport.Send(peer.Id, Protocol.ControlChannel, reliable: true, _writer.WrittenBytes);
-			PeerRefused?.Invoke(peer.Id, reason);
 			_peers.Remove(peer.Id);
 			_refused.Add(new RefusedPeer(peer.Id, _localTime + RefusalLinger));
+			Listeners.Raise(PeerRefused, peer.Id, reason);
 			return;
 		}
 
@@ -618,7 +651,7 @@ public sealed class NetworkSession
 		peer.IsReady = true;
 		_readyPeers.Add(peer);
 		Replication!.AddClient(peer);
-		PeerJoined?.Invoke(peer);
+		Listeners.Raise(PeerJoined, peer);
 	}
 
 	private void OnPing(NetworkPeer peer, PingMessage ping)
@@ -635,7 +668,7 @@ public sealed class NetworkSession
 
 		if (channel >= Protocol.FirstGameChannel)
 		{
-			GamePacketReceived?.Invoke(received.Peer, channel, received.Payload);
+			RaiseGamePacket(received.Peer, channel, received.Payload);
 			return;
 		}
 

@@ -473,7 +473,7 @@ public sealed class ReplicationServer
 
 				if (_effectsNotListed.Add(data))
 				{
-					EffectNotListed?.Invoke(data);
+					Listeners.Raise(EffectNotListed, data);
 				}
 			}
 		}
@@ -497,7 +497,7 @@ public sealed class ReplicationServer
 
 			if (assetIndex < 0 && _abilitiesNotListed.Add(ability.AbilityData))
 			{
-				AbilityNotListed?.Invoke(ability.AbilityData);
+				Listeners.Raise(AbilityNotListed, ability.AbilityData);
 			}
 		}
 

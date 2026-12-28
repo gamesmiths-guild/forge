@@ -222,18 +222,22 @@ public class SpawnPredictionTests
 		rig.Press("fire");
 		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
 		bool throws = true;
+		var heard = new List<IForgeEntity>();
 
 		if (entering)
 		{
 			rig.Mirror.EnteredLimbo += Fail;
+			rig.Mirror.EnteredLimbo += heard.Add;
 		}
 		else
 		{
 			rig.Mirror.LeftLimbo += Fail;
+			rig.Mirror.LeftLimbo += heard.Add;
 		}
 
 		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "the correction was made whole");
+		heard.Should().Equal(bolt);
 		rig.Mirror.Predicted.Should().Contain(bolt);
 		rig.Idle(30);
 

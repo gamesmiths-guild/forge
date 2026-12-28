@@ -229,7 +229,8 @@ public static class EntitySimulation
 	/// <para>A shared <see cref="Effect"/> holds every application of it that is still active, so an entity dropped
 	/// with effects still on it stays reachable through them unless it's torn down. Don't tear down an entity a
 	/// <see cref="WorldHistory"/> keeps in limbo: it has let go of everything already, and its cues ended then.</para>
-	/// <para>Tear it down from the host, between ticks, like <see cref="CaptureSnapshot"/>.</para>
+	/// <para>Tear it down from the host, between ticks, like <see cref="CaptureSnapshot"/>. A listener that throws does
+	/// not keep the rest from ending, and the first exception is rethrown after.</para>
 	/// </remarks>
 	/// <param name="entity">The entity to tear down.</param>
 	/// <exception cref="InvalidOperationException">Thrown while the entity's abilities, effects or attributes are
@@ -243,9 +244,28 @@ public static class EntitySimulation
 				"from the host, between ticks.");
 		}
 
-		entity.Abilities.Teardown();
-		entity.EffectsManager.Teardown();
+		ExceptionDispatchInfo? failure = null;
+
+		try
+		{
+			entity.Abilities.Teardown();
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
+
+		try
+		{
+			entity.EffectsManager.Teardown();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
 		entity.Input?.Clear();
+		failure?.Throw();
 	}
 
 	// Puts several entities back as one. Every hold of the detaching entities lets go, newest first across all of them,

@@ -319,7 +319,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	{
 		try
 		{
-			announcement?.Invoke(entity);
+			Listeners.Raise(announcement, entity);
 		}
 		catch (Exception exception)
 		{

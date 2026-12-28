@@ -30,13 +30,13 @@ public sealed class CuesManager
 		Update = 3,
 	}
 
-	private readonly Dictionary<Tag, HashSet<ICueHandler>> _registeredCues = [];
+	// The handlers of each cue, in the order they registered. Replaced rather than changed, since a handler can
+	// register or unregister one as they're called.
+	private readonly Dictionary<Tag, ICueHandler[]> _registeredCues = [];
 
 	private readonly List<PendingCue> _pendingCues = [];
 
 	private readonly List<PendingCue> _dispatchBuffer = [];
-
-	private readonly List<ICueHandler> _handlerBuffer = [];
 
 	private readonly List<ICueObserver> _observers = [];
 	private bool _presenting;
@@ -88,13 +88,12 @@ public sealed class CuesManager
 	/// <param name="cue">The cue to be registered to listen for the given tag.</param>
 	public void RegisterCue(Tag cueTag, ICueHandler cue)
 	{
-		if (_registeredCues.TryGetValue(cueTag, out HashSet<ICueHandler>? value))
-		{
-			value.Add(cue);
-			return;
-		}
+		ICueHandler[] handlers = _registeredCues.GetValueOrDefault(cueTag, []);
 
-		_registeredCues[cueTag] = [cue];
+		if (!handlers.Contains(cue))
+		{
+			_registeredCues[cueTag] = [.. handlers, cue];
+		}
 	}
 
 	/// <summary>
@@ -104,16 +103,20 @@ public sealed class CuesManager
 	/// <param name="cue">The cue to be unregistered.</param>
 	public void UnregisterCue(Tag cueTag, ICueHandler cue)
 	{
-		if (!_registeredCues.TryGetValue(cueTag, out HashSet<ICueHandler>? value))
+		if (!_registeredCues.TryGetValue(cueTag, out ICueHandler[]? handlers))
 		{
 			return;
 		}
 
-		value.Remove(cue);
+		ICueHandler[] others = [.. handlers.Where(x => !x.Equals(cue))];
 
-		if (value.Count == 0)
+		if (others.Length == 0)
 		{
 			_registeredCues.Remove(cueTag);
+		}
+		else
+		{
+			_registeredCues[cueTag] = others;
 		}
 	}
 
@@ -125,27 +128,7 @@ public sealed class CuesManager
 	/// <param name="parameters">The optional parameters for the cue.</param>>
 	public void ExecuteCue(Tag cueTag, IForgeEntity? target, CueParameters? parameters)
 	{
-		foreach (ICueObserver observer in _observers)
-		{
-			observer.CueExecuted(cueTag, target, parameters);
-		}
-
-		// The ticks a correction runs again ran once already, and played their cues then.
-		if (!Presents || _correcting > 0 || !_registeredCues.TryGetValue(cueTag, out HashSet<ICueHandler>? cues))
-		{
-			return;
-		}
-
-		if (DeferDispatch)
-		{
-			_pendingCues.Add(new PendingCue(PendingCueKind.Execute, cueTag, target, parameters, false, null));
-			return;
-		}
-
-		foreach (ICueHandler cue in cues)
-		{
-			cue.OnExecute(target, parameters);
-		}
+		Fire(new PendingCue(PendingCueKind.Execute, cueTag, target, parameters, false, null));
 	}
 
 	/// <summary>
@@ -212,27 +195,7 @@ public sealed class CuesManager
 		{
 			foreach (PendingCue pending in _dispatchBuffer)
 			{
-				if (!_registeredCues.TryGetValue(pending.CueTag, out HashSet<ICueHandler>? cues))
-				{
-					continue;
-				}
-
-				// Copied, so a handler that registers or unregisters one for this cue does not end the pass.
-				_handlerBuffer.AddRange(cues);
-
-				foreach (ICueHandler cue in _handlerBuffer)
-				{
-					try
-					{
-						Dispatch(cue, pending);
-					}
-					catch (Exception exception)
-					{
-						failure ??= ExceptionDispatchInfo.Capture(exception);
-					}
-				}
-
-				_handlerBuffer.Clear();
+				Dispatch(pending, ref failure);
 			}
 		}
 		finally
@@ -381,21 +344,21 @@ public sealed class CuesManager
 
 		foreach (PersistentCue cue in ended)
 		{
-			cue.Target.CuesManager.Reconcile(
+			cue.Target.CuesManager.Fire(
 				new PendingCue(PendingCueKind.Remove, cue.CueTag, cue.Target, null, true, cue.Application),
 				ref failure);
 		}
 
 		foreach (PersistentCue cue in updated)
 		{
-			cue.Target.CuesManager.Reconcile(
+			cue.Target.CuesManager.Fire(
 				new PendingCue(PendingCueKind.Update, cue.CueTag, cue.Target, cue.Parameters, false, cue.Application),
 				ref failure);
 		}
 
 		foreach (PersistentCue cue in started)
 		{
-			cue.Target.CuesManager.Reconcile(
+			cue.Target.CuesManager.Fire(
 				new PendingCue(PendingCueKind.Apply, cue.CueTag, cue.Target, cue.Parameters, false, cue.Application),
 				ref failure);
 		}
@@ -457,79 +420,17 @@ public sealed class CuesManager
 	// removal can tell its own pending apply from another one of the same cue on the same target.
 	internal void ApplyCue(Tag cueTag, IForgeEntity? target, CueParameters? parameters, object? application)
 	{
-		foreach (ICueObserver observer in _observers)
-		{
-			observer.CueApplied(cueTag, target, parameters, application);
-		}
-
-		if (!Presents || !_registeredCues.TryGetValue(cueTag, out HashSet<ICueHandler>? cues))
-		{
-			return;
-		}
-
-		if (DeferDispatch)
-		{
-			_pendingCues.Add(new PendingCue(PendingCueKind.Apply, cueTag, target, parameters, false, application));
-			return;
-		}
-
-		foreach (ICueHandler cue in cues)
-		{
-			cue.OnApply(target, parameters);
-		}
+		Fire(new PendingCue(PendingCueKind.Apply, cueTag, target, parameters, false, application));
 	}
 
 	internal void RemoveCue(Tag cueTag, IForgeEntity? target, bool interrupted, object? application)
 	{
-		foreach (ICueObserver observer in _observers)
-		{
-			observer.CueRemoved(cueTag, target, interrupted, application);
-		}
-
-		if (!Presents || !_registeredCues.TryGetValue(cueTag, out HashSet<ICueHandler>? cues))
-		{
-			return;
-		}
-
-		if (DeferDispatch)
-		{
-			if (!CancelPendingApply(cueTag, target, application))
-			{
-				_pendingCues.Add(
-					new PendingCue(PendingCueKind.Remove, cueTag, target, null, interrupted, application));
-			}
-
-			return;
-		}
-
-		foreach (ICueHandler cue in cues)
-		{
-			cue.OnRemove(target, interrupted);
-		}
+		Fire(new PendingCue(PendingCueKind.Remove, cueTag, target, null, interrupted, application));
 	}
 
 	internal void UpdateCue(Tag cueTag, IForgeEntity? target, CueParameters? parameters, object? application)
 	{
-		foreach (ICueObserver observer in _observers)
-		{
-			observer.CueUpdated(cueTag, target, parameters, application);
-		}
-
-		if (!Presents || !_registeredCues.TryGetValue(cueTag, out HashSet<ICueHandler>? cues))
-		{
-			return;
-		}
-
-		if (DeferDispatch)
-		{
-			_pendingCues.Add(new PendingCue(PendingCueKind.Update, cueTag, target, parameters, false, application));
-			return;
-		}
-
-		foreach (ICueHandler cue in cues)
-		{
-			cue.OnUpdate(target, parameters);
-		}
+		Fire(new PendingCue(PendingCueKind.Update, cueTag, target, parameters, false, application));
 	}
 
 	/// <summary>
@@ -560,6 +461,7 @@ public sealed class CuesManager
 
 		CueParameters[] parameters = ParametersOf(in effectEvaluatedData, magnitudes);
 		activeEffect.AppliedCues = parameters;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < cues.Length; i++)
 		{
@@ -572,14 +474,31 @@ public sealed class CuesManager
 
 			foreach (Tag cueTag in cueData.CueTags)
 			{
-				ApplyCue(cueTag, effectEvaluatedData.Target, parameters[i], effectEvaluatedData);
+				// A handler can end the effect, and its cues are removed by then.
+				if (!activeEffect.Handle.IsValid)
+				{
+					break;
+				}
+
+				Fire(
+					new PendingCue(
+						PendingCueKind.Apply,
+						cueTag,
+						effectEvaluatedData.Target,
+						parameters[i],
+						false,
+						effectEvaluatedData),
+					ref failure);
 			}
 		}
+
+		failure?.Throw();
 	}
 
 	internal void RemoveCues(in EffectEvaluatedData effectEvaluatedData, bool interrupted)
 	{
 		EffectData effectData = effectEvaluatedData.Effect.EffectData;
+		ExceptionDispatchInfo? failure = null;
 
 		foreach (TagContainer? cueTags in effectData.Cues.Select(x => x.CueTags))
 		{
@@ -590,9 +509,19 @@ public sealed class CuesManager
 
 			foreach (Tag cueTag in cueTags)
 			{
-				RemoveCue(cueTag, effectEvaluatedData.Target, interrupted, effectEvaluatedData);
+				Fire(
+					new PendingCue(
+						PendingCueKind.Remove,
+						cueTag,
+						effectEvaluatedData.Target,
+						null,
+						interrupted,
+						effectEvaluatedData),
+					ref failure);
 			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -604,6 +533,7 @@ public sealed class CuesManager
 	internal void ExecuteCues(in EffectEvaluatedData effectEvaluatedData, ReadOnlySpan<int> magnitudes)
 	{
 		CueData[] cues = effectEvaluatedData.Effect.EffectData.Cues;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < cues.Length; i++)
 		{
@@ -616,16 +546,23 @@ public sealed class CuesManager
 
 			foreach (Tag cueTag in cueData.CueTags)
 			{
-				ExecuteCue(
-				cueTag,
-				effectEvaluatedData.Target,
-				new CueParameters(
-					magnitudes[i],
-					cueData.NormalizedMagnitude(magnitudes[i]),
-					effectEvaluatedData.Effect.Ownership.Source,
-					CustomParameters: effectEvaluatedData.CustomCueParameters));
+				Fire(
+					new PendingCue(
+						PendingCueKind.Execute,
+						cueTag,
+						effectEvaluatedData.Target,
+						new CueParameters(
+							magnitudes[i],
+							cueData.NormalizedMagnitude(magnitudes[i]),
+							effectEvaluatedData.Effect.Ownership.Source,
+							CustomParameters: effectEvaluatedData.CustomCueParameters),
+						false,
+						null),
+					ref failure);
 			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -637,6 +574,7 @@ public sealed class CuesManager
 	internal void UpdateCues(in EffectEvaluatedData effectEvaluatedData, ReadOnlySpan<int> magnitudes)
 	{
 		CueData[] cues = effectEvaluatedData.Effect.EffectData.Cues;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < cues.Length; i++)
 		{
@@ -649,13 +587,19 @@ public sealed class CuesManager
 
 			foreach (Tag cueTag in cueData.CueTags)
 			{
-				UpdateCue(
-					cueTag,
-					effectEvaluatedData.Target,
-					ParametersOf(in effectEvaluatedData, cueData, magnitudes[i]),
-					effectEvaluatedData);
+				Fire(
+					new PendingCue(
+						PendingCueKind.Update,
+						cueTag,
+						effectEvaluatedData.Target,
+						ParametersOf(in effectEvaluatedData, cueData, magnitudes[i]),
+						false,
+						effectEvaluatedData),
+					ref failure);
 			}
 		}
+
+		failure?.Throw();
 	}
 
 	private static void Dispatch(ICueHandler cue, in PendingCue pending)
@@ -812,14 +756,25 @@ public sealed class CuesManager
 		}
 	}
 
-	// Dispatches one cue of a reconciliation: queued for the presentation pass when dispatch is deferred, otherwise to
-	// each handler on its own, as the pass does, so one that throws keeps none of the others from getting it.
-	private void Reconcile(in PendingCue pending, ref ExceptionDispatchInfo? failure)
+	private void Fire(in PendingCue pending)
+	{
+		ExceptionDispatchInfo? failure = null;
+		Fire(pending, ref failure);
+		failure?.Throw();
+	}
+
+	// Tells the observers and the handlers of a cue: in the presentation pass when dispatch is deferred, otherwise now.
+	// A handler that throws keeps none of the others from getting it, and the first exception is handed back.
+	private void Fire(in PendingCue pending, ref ExceptionDispatchInfo? failure)
 	{
 		foreach (ICueObserver observer in _observers)
 		{
 			switch (pending.Kind)
 			{
+				case PendingCueKind.Execute:
+					observer.CueExecuted(pending.CueTag, pending.Target, pending.Parameters);
+					break;
+
 				case PendingCueKind.Apply:
 					observer.CueApplied(pending.CueTag, pending.Target, pending.Parameters, pending.Application);
 					break;
@@ -834,7 +789,10 @@ public sealed class CuesManager
 			}
 		}
 
-		if (!Presents || !_registeredCues.TryGetValue(pending.CueTag, out HashSet<ICueHandler>? cues))
+		// The ticks a correction runs again ran once already, and played their cues then.
+		if (!Presents
+			|| (pending.Kind == PendingCueKind.Execute && _correcting > 0)
+			|| !_registeredCues.ContainsKey(pending.CueTag))
 		{
 			return;
 		}
@@ -850,11 +808,16 @@ public sealed class CuesManager
 			return;
 		}
 
-		foreach (ICueHandler cue in cues.ToArray())
+		Dispatch(pending, ref failure);
+	}
+
+	private void Dispatch(in PendingCue pending, ref ExceptionDispatchInfo? failure)
+	{
+		foreach (ICueHandler handler in _registeredCues.GetValueOrDefault(pending.CueTag, []))
 		{
 			try
 			{
-				Dispatch(cue, pending);
+				Dispatch(handler, pending);
 			}
 			catch (Exception exception)
 			{
@@ -900,26 +863,7 @@ public sealed class CuesManager
 
 		foreach (PendingCue pending in _dispatchBuffer)
 		{
-			if (!_registeredCues.TryGetValue(pending.CueTag, out HashSet<ICueHandler>? cues))
-			{
-				continue;
-			}
-
-			_handlerBuffer.AddRange(cues);
-
-			foreach (ICueHandler cue in _handlerBuffer)
-			{
-				try
-				{
-					Dispatch(cue, pending);
-				}
-				catch (Exception exception)
-				{
-					failure ??= ExceptionDispatchInfo.Capture(exception);
-				}
-			}
-
-			_handlerBuffer.Clear();
+			Dispatch(pending, ref failure);
 		}
 
 		_dispatchBuffer.Clear();

@@ -717,7 +717,7 @@ internal sealed class Ability
 
 			try
 			{
-				OnAbilityDeactivated?.Invoke(this);
+				Listeners.Raise(OnAbilityDeactivated, this);
 			}
 			finally
 			{

@@ -3159,6 +3159,50 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 
 	[Fact]
 	[Trait("CancelAbilities", null)]
+	public void CancelAbilities_goes_on_past_a_listener_that_throws()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityHandle first = ActivateTaggedAbility(entity, "FirstRed", ["color.red"]);
+		AbilityHandle second = ActivateTaggedAbility(entity, "SecondRed", ["color.red"]);
+		entity.Abilities.OnAbilityEnded += x => throw new InvalidOperationException(
+			x.Ability == first ? "the first ends" : "the second ends");
+
+		entity.Abilities.Invoking(x => x.CancelAbilities(TagsOf("color.red"), null))
+			.Should().Throw<InvalidOperationException>().WithMessage("the first ends");
+
+		first.IsActive.Should().BeFalse();
+		second.IsActive.Should().BeFalse();
+	}
+
+	[Theory]
+	[Trait("Activate by tag", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Activating_abilities_by_tag_goes_on_past_a_listener_that_throws(bool withData)
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityHandle first = ActivateTaggedAbility(entity, "FirstRed", ["color.red"]);
+		AbilityHandle second = ActivateTaggedAbility(entity, "SecondRed", ["color.red"]);
+		entity.Abilities.CancelAbilities(null, null);
+		entity.Abilities.OnAbilityActivated += x =>
+		{
+			if (x == first)
+			{
+				throw new InvalidOperationException("the first starts");
+			}
+		};
+
+		entity.Abilities.Invoking(x => withData
+				? x.TryActivateAbilitiesByTag(TagsOf("color.red"), null, 1, out _)
+				: x.TryActivateAbilitiesByTag(TagsOf("color.red"), null, out _))
+			.Should().Throw<InvalidOperationException>().WithMessage("the first starts");
+
+		first.IsActive.Should().BeFalse();
+		second.IsActive.Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("CancelAbilities", null)]
 	public void CancelAbilities_without_tags_only_spares_the_abilities_carrying_them()
 	{
 		TestEntity entity = new(_tagsManager, _cuesManager);
