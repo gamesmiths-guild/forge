@@ -856,6 +856,74 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_late_takes_the_place_of_one_only_the_owner_started()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Trinket);
+		GrantOnBoth(rig, player, x => x.Echo);
+		GrantScheme(player, rig.Assets, "update", _ => { });
+		GrantScheme(
+			rig.ServerPlayer,
+			rig.ServerAssets,
+			"update",
+			x => Find(x, rig.ServerAssets.Trinket)!.TryActivate(out _).Should().BeTrue());
+		rig.Assets.OnEcho = x => Find(x, rig.Assets.Trinket)!.TryActivate(out _).Should().BeTrue();
+		rig.Idle(10);
+		var ended = new List<long>();
+		var endedThere = new List<long>();
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+		rig.Idle(12);
+		player.Abilities.OnAbilityEnded += _ => ended.Add(rig.Client.Clock.Tick);
+		rig.ServerPlayer.Abilities.OnAbilityEnded += _ => endedThere.Add(rig.Server.Clock.Tick);
+		rig.Idle(60);
+
+		endedThere.Should().HaveCount(2);
+		ended.Should().Equal(endedThere, "the run here is the server's");
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_the_server_starts_late_starts_though_a_handler_throws_as_the_wrong_one_ends()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Trinket);
+		GrantOnBoth(rig, player, x => x.Echo);
+		GrantScheme(player, rig.Assets, "update", _ => { });
+		GrantScheme(
+			rig.ServerPlayer,
+			rig.ServerAssets,
+			"update",
+			x => Find(x, rig.ServerAssets.Trinket)!.TryActivate(out _).Should().BeTrue());
+		rig.Assets.OnEcho = x => Find(x, rig.Assets.Trinket)!.TryActivate(out _).Should().BeTrue();
+		rig.Idle(10);
+		int throws = 0;
+		player.Abilities.OnAbilityEnded += x =>
+		{
+			if (x.Ability == Find(player, rig.Assets.Trinket) && throws++ == 0)
+			{
+				throw new InvalidOperationException("the handler fails");
+			}
+		};
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Invoking(x =>
+		{
+			x.Press("right");
+			x.Idle(24);
+		}).Should().Throw<InvalidOperationException>().WithMessage("the handler fails");
+
+		Find(player, rig.Assets.Trinket)!.IsActive.Should().BeTrue();
+		rig.Idle(12);
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "nothing was left to put right");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_starts_though_a_handler_throws_as_its_ability_is_granted()
 	{
 		var rig = new Rig(NetworkConditions.Good);

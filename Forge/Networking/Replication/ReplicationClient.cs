@@ -2763,6 +2763,14 @@ public sealed class ReplicationClient
 		Prediction.ServerRun server = prediction.Runs[id];
 		prediction.TakenRuns.Remove(id);
 		Ability? ability = AbilityFor(prediction, server.AbilityNumber, ref failure);
+
+		// The server had no other run of an ability with one at a time as it started this one, so what runs here is a
+		// start it refused.
+		if (ability?.AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
+		{
+			Attempt(ability.CancelAllInstances, ref failure);
+		}
+
 		AbilityInstance? run = null;
 		ExceptionDispatchInfo? raising = null;
 		Attempt(
