@@ -410,6 +410,42 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
 	}
 
+	[Fact]
+	[Trait("Stacking", null)]
+	public void What_a_stack_threshold_applies_comes_back_if_a_stack_lands_after_a_later_one_took_it_away()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		var chill = new EffectData("Chill", new DurationData(DurationType.Infinite));
+		var storm = new EffectData(
+			"Storm",
+			new DurationData(DurationType.Infinite),
+			stackingData: CreateStacking().StackingData,
+			effectComponents:
+			[
+				new StackThresholdEffectComponent(
+					2,
+					[
+						new ConditionalEffect(chill, RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
+						new ConditionalEffect(new EffectData("Thaw", new DurationData(DurationType.Instant))),
+					]),
+			]);
+		var landed = new List<string>();
+		target.EffectsManager.OnEffectApplied += x => landed.Add(x.Effect.EffectData.Name);
+		target.EffectsManager.OnEffectApplied += x =>
+		{
+			if (x.Effect.EffectData.Name == "Thaw")
+			{
+				target.EffectsManager.RemoveEffect(FindStorm(target, chill));
+				Apply(target, storm);
+			}
+		};
+
+		Apply(target, storm);
+
+		landed.Should().Equal("Storm", "Chill", "Thaw", "Storm", "Chill");
+		target.EffectsManager.GetActiveEffects().Should().HaveCount(2);
+	}
+
 	[Theory]
 	[Trait("Lifecycle", null)]
 	[InlineData(false, false)]

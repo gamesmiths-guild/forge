@@ -69,6 +69,8 @@ public class StackThresholdEffectComponent(
 
 	private bool _isApplying;
 
+	private bool _changedApplying;
+
 	internal int Threshold { get; } = threshold;
 
 	internal ConditionalEffect[] ThresholdEffects { get; } = thresholdEffects;
@@ -136,9 +138,10 @@ public class StackThresholdEffectComponent(
 	private void Evaluate(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
 	{
 		// What hears of an effect landing here can change the stacks, or end the effect that has them. The one applying
-		// looks again after each.
+		// looks at the count after each, and at every entry again once done.
 		if (_isApplying)
 		{
+			_changedApplying = true;
 			return;
 		}
 
@@ -148,10 +151,16 @@ public class StackThresholdEffectComponent(
 
 		try
 		{
-			for (int i = 0; i < ThresholdEffects.Length && IsReached(handle); i++)
+			do
 			{
-				ApplyThresholdEffect(i, target, activeEffectEvaluatedData.EffectEvaluatedData, ref failure);
+				_changedApplying = false;
+
+				for (int i = 0; i < ThresholdEffects.Length && IsReached(handle); i++)
+				{
+					ApplyThresholdEffect(i, target, handle.ActiveEffect!.EffectEvaluatedData, ref failure);
+				}
 			}
+			while (_changedApplying);
 		}
 		finally
 		{
