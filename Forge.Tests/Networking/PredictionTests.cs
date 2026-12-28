@@ -331,6 +331,103 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void Input_lost_while_the_server_cannot_take_a_checksum_is_replayed_as_lost()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Lantern, 1, LevelComparison.None, null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Lantern)!;
+		rig.Press("right");
+		rig.Idle(20);
+
+		rig.ServerAssets.FailsCapture = true;
+		rig.Press("dash");
+		rig.LosesClientPackets = true;
+		rig.Press("chant");
+		here.IsActive.Should().BeFalse();
+		rig.Idle(12);
+		rig.LosesClientPackets = false;
+		int ends = 0;
+		player.Abilities.OnAbilityEnded += x => ends += x.Ability == here ? 1 : 0;
+		rig.Idle(30);
+
+		here.IsActive.Should().BeTrue("the press never arrived");
+		ends.Should().Be(0, "no tick ran the press again");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_for_lost_input_is_made_once_though_a_handler_throws()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(rig.ServerAssets.Lantern, 1, LevelComparison.None, null);
+		rig.Idle(20);
+		AbilityHandle here = Find(player, rig.Assets.Lantern)!;
+		rig.Press("right");
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+		int announced = 0;
+		rig.Mirror.Corrected += _ =>
+		{
+			if (announced++ == 0)
+			{
+				throw new InvalidOperationException("the handler fails");
+			}
+		};
+
+		rig.LosesClientPackets = true;
+		rig.Press("chant");
+		rig.Invoking(x => x.Idle(20)).Should().Throw<InvalidOperationException>().WithMessage("the handler fails");
+		rig.LosesClientPackets = false;
+		rig.Idle(40);
+
+		here.IsActive.Should().BeTrue();
+		announced.Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_for_lost_input_that_failed_part_way_is_made_again()
+	{
+		int steps = 0;
+		Rig first = Lose();
+		long corrections = first.Mirror.Corrections;
+
+		while (first.Mirror.Corrections == corrections)
+		{
+			first.Idle(1);
+			steps++;
+		}
+
+		Rig rig = Lose();
+		rig.Idle(steps - 1);
+		rig.Assets.FailsCapture = true;
+		rig.Invoking(x => x.Idle(1)).Should().Throw<InvalidOperationException>();
+		rig.Mirror.Corrections.Should().Be(corrections);
+		rig.Assets.FailsCapture = false;
+		rig.Idle(30);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+		rig.Mirror.LastCorrectionTicks.Should().BeGreaterThanOrEqualTo(
+			first.Mirror.LastCorrectionTicks,
+			"it goes back to the lost press");
+
+		static Rig Lose()
+		{
+			var rig = new Rig(NetworkConditions.Good);
+			rig.JoinWithPlayer();
+			rig.Press("dash");
+			rig.LosesClientPackets = true;
+			rig.Press("chant");
+			return rig;
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void Lost_input_that_changes_nothing_needs_no_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -9681,7 +9778,15 @@ public class PredictionTests
 			ClientCues.PresentCues();
 
 			Server.Update(_time);
-			Server.Replication!.Send(Server.Clock.Tick - 1);
+			try
+			{
+				Server.Replication!.Send(Server.Clock.Tick - 1);
+			}
+			catch (InvalidOperationException) when (ServerAssets.FailsCapture)
+			{
+				// The send went out without the checksum.
+			}
+
 			Server.TakeInput(Server.Clock.Tick, _inputEvents);
 
 			if (_serverPress is not null)

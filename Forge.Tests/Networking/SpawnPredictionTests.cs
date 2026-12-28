@@ -186,6 +186,9 @@ public class SpawnPredictionTests
 
 		rig.Despawned.Should().Contain(bolt, "no correction reaches the tick it was made in anymore");
 		rig.Returned.Should().NotContain(bolt);
+
+		bolt.Abilities.GrantAbilityPermanently(new AbilityData("Own", serverOnly: true), 1, LevelComparison.None, null)
+			.TryActivate(out _).Should().BeTrue("it's the host's again, with nothing left to the server");
 	}
 
 	[Fact]

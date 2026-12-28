@@ -95,6 +95,9 @@ internal sealed class Prediction(
 	// did since the last check.
 	public long? LostEffectAfter { get; set; }
 
+	// The tick before the first whose input was put as the server ran it, if one was since the last check.
+	public long? InputRewrittenAfter { get; set; }
+
 	// The effects the server says are on the entity, by instance, for the ones it heard of.
 	public Dictionary<uint, ServerEffect> Effects { get; } = [];
 

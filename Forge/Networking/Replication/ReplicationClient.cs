@@ -459,7 +459,7 @@ public sealed class ReplicationClient
 
 		try
 		{
-			ReleaseUnreachable();
+			ReleaseUnreachable(ref failure);
 		}
 		catch (Exception exception)
 		{
@@ -1407,8 +1407,14 @@ public sealed class ReplicationClient
 			return;
 		}
 
-		ulong checksum = reader.ReadBits(64);
 		ReadMissedInput(reader, mirror?.Prediction, tick);
+
+		if (!reader.ReadBool())
+		{
+			return;
+		}
+
+		ulong checksum = reader.ReadBits(64);
 
 		if (mirror?.Prediction is Prediction prediction)
 		{
@@ -2425,7 +2431,13 @@ public sealed class ReplicationClient
 		{
 			if (prediction.TakeMissedInput(floor) is long missed)
 			{
-				from = Math.Min(from, missed - 1);
+				long after = missed - 1;
+				prediction.InputRewrittenAfter = Math.Min(prediction.InputRewrittenAfter ?? after, after);
+			}
+
+			if (prediction.InputRewrittenAfter is long rewritten)
+			{
+				from = Math.Min(from, rewritten);
 				correct = true;
 			}
 
@@ -2512,6 +2524,8 @@ public sealed class ReplicationClient
 			}
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		if (!correct && AllAgree(checks, tick))
 		{
 			foreach (Prediction prediction in checks)
@@ -2523,17 +2537,19 @@ public sealed class ReplicationClient
 		}
 		else
 		{
-			Correct(Math.Max(from, floor), tick, timeline.NewestTick!.Value, checks);
+			failure = Correct(Math.Max(from, floor), tick, timeline.NewestTick!.Value, checks);
 		}
 
-		// Only now are the changes checked: a correction that threw leaves them for the next packet.
+		// Only now are the changes checked: a correction that failed part way leaves them for the next packet.
 		foreach (Prediction prediction in checks)
 		{
 			prediction.ChangesCheckFrom = long.MaxValue;
 			prediction.LostEffectAfter = null;
+			prediction.InputRewrittenAfter = null;
 		}
 
-		ReleaseUnreachable();
+		ReleaseUnreachable(ref failure);
+		failure?.Throw();
 	}
 
 	// Whether the blocked tags a tick left the entity with here, whatever gives them, are the ones the server says.
@@ -2593,8 +2609,9 @@ public sealed class ReplicationClient
 	// Rolls the timeline back to the earliest tick it has to change after, takes in at the tick each came after the
 	// effects and runs that came from outside and that an entity lacks, runs the ticks to the packet's and makes each
 	// entity the packet checked what the server says there, then runs the ticks since again. What the entities show
-	// changes only by the net change. All of it happens even if a handler throws, and the first exception comes out.
-	private void Correct(long from, long tick, long newest, List<Prediction> checks)
+	// changes only by the net change. All of it happens even if a handler throws, and the first exception is handed
+	// back. It comes out instead if the correction failed part way.
+	private ExceptionDispatchInfo? Correct(long from, long tick, long newest, List<Prediction> checks)
 	{
 		PredictionTimeline timeline = Timeline;
 		ExceptionDispatchInfo? failure = null;
@@ -2814,7 +2831,7 @@ public sealed class ReplicationClient
 			Attempt(() => Listeners.Raise(Corrected, entity), ref failure);
 		}
 
-		failure?.Throw();
+		return failure;
 	}
 
 	// An entity a correction runs ticks of again: what it shows changes only by the net change, and it shows nothing as
@@ -2866,7 +2883,7 @@ public sealed class ReplicationClient
 
 	// Lets go for good of what no correction can reach anymore: a spawn this client made that the server didn't, once
 	// the timeline no longer holds the tick it was made in, and the keys of the spawns the server despawned.
-	private void ReleaseUnreachable()
+	private void ReleaseUnreachable(ref ExceptionDispatchInfo? failure)
 	{
 		if (_timeline?.OldestTick is not long oldest)
 		{
@@ -2885,8 +2902,6 @@ public sealed class ReplicationClient
 			}
 		}
 
-		ExceptionDispatchInfo? failure = null;
-
 		if (unreachable is not null)
 		{
 			foreach (Prediction prediction in unreachable)
@@ -2902,8 +2917,6 @@ public sealed class ReplicationClient
 		{
 			prediction.Entity.Shots?.ForgetConfirmedBefore(oldest);
 		}
-
-		failure?.Throw();
 	}
 
 	// Forgets the keys of despawned spawns made before the tick. Apart from the method that calls it, so the lambda's
@@ -2929,6 +2942,7 @@ public sealed class ReplicationClient
 	private void Release(Prediction prediction, ref ExceptionDispatchInfo? failure)
 	{
 		_timeline!.Remove(prediction);
+		MarkPredicted(prediction.Entity, predicted: false);
 		HandOver(prediction.Entity, ref failure);
 	}
 

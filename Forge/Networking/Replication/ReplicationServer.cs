@@ -1072,13 +1072,20 @@ public sealed class ReplicationServer
 			}
 		}
 
-		ulong? checksum = ChecksPrediction(view) ? entity.PredictionChecksum : null;
-		_entry.WriteBool(checksum is not null);
+		bool checksPrediction = ChecksPrediction(view);
+		_entry.WriteBool(checksPrediction);
 
-		if (checksum is ulong value)
+		if (checksPrediction)
 		{
-			_entry.WriteBits(value, 64);
 			WriteMissedInput(client, view, tick);
+
+			// None could be made if the entity couldn't be captured.
+			_entry.WriteBool(entity.PredictionChecksum is not null);
+
+			if (entity.PredictionChecksum is ulong checksum)
+			{
+				_entry.WriteBits(checksum, 64);
+			}
 		}
 
 		_entry.Align();
