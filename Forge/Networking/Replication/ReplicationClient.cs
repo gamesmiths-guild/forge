@@ -87,6 +87,7 @@ public sealed class ReplicationClient
 	private readonly SpawnKeys _spawnKeys = new();
 	private readonly List<PredictedCue> _predictedCues = [];
 	private readonly MirrorPresenter _presenter;
+	private readonly ClientInput _input;
 	private PredictionTimeline? _timeline;
 	private long _shownTick = -1;
 	private uint _ackMask;
@@ -287,7 +288,7 @@ public sealed class ReplicationClient
 			if (_timeline is null)
 			{
 				int capacity = PredictionHistoryTicks > 0 ? PredictionHistoryTicks : MaxHistoryTicks;
-				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime);
+				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime, _input);
 				_timeline.EnteredLimbo += x => Listeners.Raise(EnteredLimbo, x);
 				_timeline.LeftLimbo += x => Listeners.Raise(LeftLimbo, x);
 			}
@@ -299,6 +300,7 @@ public sealed class ReplicationClient
 	internal ReplicationClient(NetworkSession session)
 	{
 		_session = session;
+		_input = new ClientInput(MaxHistoryTicks);
 		_resolve = id => _mirrors.GetValueOrDefault(id)?.Entity;
 		_presenter = new MirrorPresenter(this);
 		InterpolationDelay = new InterpolationDelay(session.Clock);
@@ -640,6 +642,7 @@ public sealed class ReplicationClient
 		_spawnKeys.ForgetAfter(long.MinValue);
 
 		_timeline = null;
+		_input.Clear();
 		_unjoined.Clear();
 		_rejoining.Clear();
 		_ended.Clear();
@@ -734,6 +737,12 @@ public sealed class ReplicationClient
 		}
 
 		failure?.Throw();
+	}
+
+	// Keeps the frame sent for a tick, for the entities that join behind it.
+	internal void NoteInput(in InputCommand command)
+	{
+		_input.Note(command.Tick, command.Frame);
 	}
 
 	internal bool TryWriteAck(BitWriter writer)
@@ -965,28 +974,6 @@ public sealed class ReplicationClient
 				: at;
 	}
 
-	private static void ReadMissedInput(
-		BitReader reader,
-		Prediction? prediction,
-		InputActionSet actions,
-		long tick)
-	{
-		if (!reader.ReadBool())
-		{
-			return;
-		}
-
-		int count = ReplicationCodec.ReadCount(reader);
-
-		for (int i = 0; i < count; i++)
-		{
-			long last = tick - ReplicationCodec.ReadUInt(reader);
-			long first = last - ReplicationCodec.ReadUInt(reader);
-			InputFrame held = InputCodec.ReadFrame(reader, default, actions);
-			prediction?.MissedInput.Add(new MissedInput(first, last, held));
-		}
-	}
-
 	private static SpawnKey ReadSpawnKey(BitReader reader, long tick)
 	{
 		var spawner = new NetworkEntityId(ReplicationCodec.ReadEntityId(reader));
@@ -1011,6 +998,28 @@ public sealed class ReplicationClient
 
 		long granted = reader.ReadBool() ? -1 : tick - reader.ReadVarInt();
 		return new GrantKey(granted, ReplicationCodec.ReadCount(reader, int.MaxValue));
+	}
+
+	private void ReadMissedInput(BitReader reader, bool isPredicted, long tick)
+	{
+		if (!reader.ReadBool())
+		{
+			return;
+		}
+
+		int count = ReplicationCodec.ReadCount(reader);
+
+		for (int i = 0; i < count; i++)
+		{
+			long last = tick - ReplicationCodec.ReadUInt(reader);
+			long first = last - ReplicationCodec.ReadUInt(reader);
+			InputFrame held = InputCodec.ReadFrame(reader, default, _session.Actions);
+
+			if (isPredicted)
+			{
+				_input.NoteMissed(new MissedInput(first, last, held));
+			}
+		}
 	}
 
 	private void MarkPredicted(IForgeEntity entity, bool predicted)
@@ -1412,7 +1421,7 @@ public sealed class ReplicationClient
 			return;
 		}
 
-		ReadMissedInput(reader, mirror?.Prediction, _session.Actions, tick);
+		ReadMissedInput(reader, mirror?.Prediction is not null, tick);
 
 		if (!reader.ReadBool())
 		{
@@ -2435,7 +2444,7 @@ public sealed class ReplicationClient
 		// Checked by the packet or not: a correction runs the ticks of them all.
 		foreach (Prediction prediction in timeline.Members)
 		{
-			prediction.TakeMissedInput(floor);
+			prediction.TakeMissedInput(_input.Missed, floor);
 
 			if (prediction.InputRewrittenAfter is long rewritten)
 			{
@@ -2443,6 +2452,8 @@ public sealed class ReplicationClient
 				correct = true;
 			}
 		}
+
+		_input.Missed.Clear();
 
 		foreach (Prediction prediction in checks)
 		{

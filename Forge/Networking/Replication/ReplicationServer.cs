@@ -1092,10 +1092,17 @@ public sealed class ReplicationServer
 		return maxEvent;
 	}
 
-	// The ticks since what the owner acknowledged that ran without its input, which it runs again without it too.
+	// The ticks since what the owner acknowledged that an entity with input ran without the owner's, which runs them
+	// again without it too.
 	private void WriteMissedInput(ClientState client, EntityView view, long tick)
 	{
 		_missed.Clear();
+
+		if (view.Entity.Entity.Input is null)
+		{
+			_entry.WriteBool(false);
+			return;
+		}
 
 		foreach (MissedInput missed in client.Peer.Input.MissedTicks)
 		{

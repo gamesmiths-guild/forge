@@ -17,6 +17,8 @@ internal sealed class PredictionTimeline
 
 	// What a tick's record captured, kept between ticks so recording allocates no list of its own.
 	private readonly List<Recorded> _recorded = [];
+	private readonly ClientInput _input;
+
 	private IForgeEntity[] _live = [];
 
 	// What was thrown first in the tick being advanced through, by it or by a listener as a member came back in it.
@@ -56,8 +58,9 @@ internal sealed class PredictionTimeline
 	// The tick the members are advancing through, while they are.
 	public long? Advancing { get; private set; }
 
-	public PredictionTimeline(int capacity, double fixedDeltaTime)
+	public PredictionTimeline(int capacity, double fixedDeltaTime, ClientInput input)
 	{
+		_input = input;
 		Capacity = capacity;
 		FixedDeltaTime = fixedDeltaTime;
 		Shown = new ShownLog(this);
@@ -135,15 +138,15 @@ internal sealed class PredictionTimeline
 		return failure;
 	}
 
-	// Advances the members through a tick no input was submitted for, each holding what it held, without presses or
-	// releases, as the server runs a tick whose input never arrived. A frame waiting for a later tick waits on.
+	// Advances the members through a tick no input was submitted for, with the frame the server runs it with: what was
+	// held, without presses or releases, unless one was sent for it. A frame waiting for a later tick waits on.
 	public ExceptionDispatchInfo? TickHeld(long tick, double deltaTime)
 	{
 		List<WaitingFrame> waiting = WaitingFrame.Of(_live);
 
 		foreach (WaitingFrame frame in waiting)
 		{
-			frame.Input.Waiting = null;
+			frame.Input.Waiting = _input.At(tick);
 		}
 
 		try
@@ -213,9 +216,9 @@ internal sealed class PredictionTimeline
 	}
 
 	// Runs the ticks after the one the members are at again, up to the given one, each member with the input frame it
-	// first ran with, and records each tick anew. The tick they're at is recorded anew first, so what was put right
-	// there is what a later rollback to it brings back. A tick a handler throws in doesn't keep the ones after it from
-	// running, and the first exception is handed back.
+	// first ran with, or this client's for a tick it wasn't here for, and records each tick anew. The tick they're at
+	// is recorded anew first, so what was put right there is what a later rollback to it brings back. A tick a handler
+	// throws in doesn't keep the ones after it from running, and the first exception is handed back.
 	public ExceptionDispatchInfo? Replay(long toTick)
 	{
 		ExceptionDispatchInfo? failure = null;
@@ -228,8 +231,9 @@ internal sealed class PredictionTimeline
 			{
 				if (IsInWorld(member))
 				{
-					member.Entity
-						.Input?.SubmitForReplay(member.History.Holds(tick) ? member.History.InputAt(tick) : default);
+					member.Entity.Input?.Waiting = member.History.Holds(tick)
+						? member.History.InputAt(tick)
+						: _input.At(tick);
 				}
 			}
 #pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions

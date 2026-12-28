@@ -448,6 +448,69 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_entity_that_joins_runs_the_ticks_it_missed_with_what_its_owner_sent()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer(holding: "right");
+		rig.Hold("right", 20, holdsOn: true);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.AddPet(holding: "right");
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "it only joins");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_entity_that_joins_runs_the_ticks_whose_input_was_lost_as_the_server_did()
+	{
+		Rig joined = LetGoUnheard(joins: true);
+		Rig alone = LetGoUnheard(joins: false);
+
+		joined.Mirror.Corrections.Should().Be(alone.Mirror.Corrections, "it joins in a correction there is anyway");
+		joined.Mirror.LastCorrectionTicks.Should().Be(
+			alone.Mirror.LastCorrectionTicks,
+			"the ticks it joined behind are right already");
+
+		static Rig LetGoUnheard(bool joins)
+		{
+			var rig = new Rig(NetworkConditions.Good);
+			rig.JoinWithPlayer(holding: "right");
+			rig.Hold("right", 20, holdsOn: true);
+			rig.LosesClientPackets = true;
+			rig.LosesServerPackets = true;
+
+			if (joins)
+			{
+				rig.RegisterPet();
+			}
+
+			rig.Idle(12);
+			rig.LosesClientPackets = false;
+			rig.LosesServerPackets = false;
+			rig.Idle(60);
+			return rig;
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_player_that_respawns_runs_with_what_the_server_held_since_the_last_one()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer(holding: "right");
+		rig.Hold("right", 20, holdsOn: true);
+		rig.Server.Replication!.Unregister(rig.ServerPlayer);
+		rig.Hold("right", 30, holdsOn: true);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.JoinWithPlayer(holding: "right");
+
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "it only joins");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void Lost_input_that_changes_nothing_needs_no_correction()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -9726,11 +9789,17 @@ public class PredictionTests
 			Step(waits: true);
 		}
 
-		public (Player Here, Player There) AddPet(string? holding = null)
+		// The server's spawn of it alone, which the client hears of in the steps after.
+		public void RegisterPet()
 		{
 			NetworkEntityId id = Server.Replication!.AllocateId();
 			ServerPet = new Player(ServerAssets, ServerCues) { NetworkId = id, Random = Seeded(id) };
 			Server.Replication.Register(ServerPet, 0, Server.Peers[0].Id);
+		}
+
+		public (Player Here, Player There) AddPet(string? holding = null)
+		{
+			RegisterPet();
 
 			if (holding is null)
 			{
@@ -9741,7 +9810,7 @@ public class PredictionTests
 				Hold(holding, 60, holdsOn: true);
 			}
 
-			return (ClientPet!, ServerPet);
+			return (ClientPet!, ServerPet!);
 		}
 
 		public Player AddDummy()

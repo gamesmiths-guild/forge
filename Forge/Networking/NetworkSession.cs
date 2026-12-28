@@ -361,6 +361,7 @@ public sealed class NetworkSession
 	public void SendInput(in InputCommand command)
 	{
 		Input.Add(command);
+		Mirror?.NoteInput(in command);
 
 		if (State != SessionState.Ready)
 		{
