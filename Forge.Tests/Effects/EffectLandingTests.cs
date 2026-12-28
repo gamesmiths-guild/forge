@@ -142,7 +142,7 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 			periodicData: new PeriodicData(new ScalableFloat(1), false, PeriodInhibitionRemovedPolicy.NeverReset),
 			effectComponents:
 			[
-				new EndingAsItExecutesComponent(),
+				new EndingAsItExecutesComponent(throws: false),
 				new GrantAbilityEffectComponent([
 					new GrantAbilityConfig(
 						new AbilityData("Smolder"),
@@ -312,9 +312,11 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		heard.Should().Be(1);
 	}
 
-	[Fact]
+	[Theory]
 	[Trait("Periodic", null)]
-	public void A_periodic_effect_its_own_execution_ends_executes_no_more()
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_periodic_effect_its_own_execution_ends_executes_no_more(bool throws)
 	{
 		var target = new TestEntity(_tagsManager, _cuesManager);
 		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
@@ -323,9 +325,18 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 			new DurationData(DurationType.Infinite),
 			[new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5))],
 			periodicData: new PeriodicData(new ScalableFloat(1), false, PeriodInhibitionRemovedPolicy.NeverReset),
-			effectComponents: [new EndingAsItExecutesComponent()]));
+			effectComponents: [new EndingAsItExecutesComponent(throws)]));
 
-		target.EffectsManager.UpdateEffects(3);
+		Action update = () => target.EffectsManager.UpdateEffects(3);
+
+		if (throws)
+		{
+			update.Should().Throw<InvalidOperationException>().WithMessage("component");
+		}
+		else
+		{
+			update();
+		}
 
 		target.PlayerAttributeSet.Attribute1.BaseValue.Should().Be(value + 5);
 	}
@@ -723,11 +734,16 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		return target;
 	}
 
-	private sealed class EndingAsItExecutesComponent : IEffectComponent
+	private sealed class EndingAsItExecutesComponent(bool throws) : IEffectComponent
 	{
 		public void OnEffectExecuted(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData)
 		{
 			RemoveAll((TestEntity)target);
+
+			if (throws)
+			{
+				throw new InvalidOperationException("component");
+			}
 		}
 	}
 
