@@ -11,6 +11,8 @@ internal sealed class OwnerChanges<T>(long ticksKept)
 {
 	private readonly List<Change> _changes = [];
 
+	private uint _made;
+
 	public void Note(List<T> values, long after)
 	{
 		Change? last = _changes.Count > 0 ? _changes[^1] : null;
@@ -28,9 +30,10 @@ internal sealed class OwnerChanges<T>(long ticksKept)
 		if (last is not null && last.After == after && last.Stamp == ReplicatedEntity.Pending)
 		{
 			_changes.RemoveAt(_changes.Count - 1);
+			_made--;
 		}
 
-		_changes.Add(new Change(after, [.. values]));
+		_changes.Add(new Change(after, [.. values], _made++));
 		ForgetBefore(after - ticksKept);
 	}
 
@@ -53,6 +56,18 @@ internal sealed class OwnerChanges<T>(long ticksKept)
 	// The changes since what the owner acknowledged.
 	public ReadOnlySpan<Change> Since(long acked)
 	{
+		return CollectionsMarshal.AsSpan(_changes)[FirstSince(acked)..];
+	}
+
+	// What the owner acknowledged the set was before those, or null when that's forgotten or it acknowledged none.
+	public T[]? Before(long acked)
+	{
+		int first = FirstSince(acked);
+		return first > 0 ? _changes[first - 1].Values : null;
+	}
+
+	private int FirstSince(long acked)
+	{
 		int first = _changes.Count;
 
 		while (first > 0 && _changes[first - 1].Stamp > acked)
@@ -60,7 +75,7 @@ internal sealed class OwnerChanges<T>(long ticksKept)
 			first--;
 		}
 
-		return CollectionsMarshal.AsSpan(_changes)[first..];
+		return first;
 	}
 
 	// Forgets the changes before the last one a tick had.
@@ -72,9 +87,12 @@ internal sealed class OwnerChanges<T>(long ticksKept)
 		}
 	}
 
-	// The set as a change left it, with the tick it came after and the send that took it.
-	public sealed class Change(long after, T[] values)
+	// The set as a change left it, with the tick it came after, its place among all the changes and the send that took
+	// it.
+	public sealed class Change(long after, T[] values, uint sequence)
 	{
+		public uint Sequence { get; } = sequence;
+
 		public long After { get; } = after;
 
 		public T[] Values { get; } = values;

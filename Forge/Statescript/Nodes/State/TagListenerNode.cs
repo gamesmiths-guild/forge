@@ -156,7 +156,7 @@ public class TagListenerNode : StateNode<TagListenerNodeContext>
 
 		// Counted as running for this activation, so a listener aborted and started again from a report starts once the
 		// rest of the change has been gone through.
-		EnterFrame(graphContext, nodeContext);
+		EntityAbilities? unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -189,7 +189,7 @@ public class TagListenerNode : StateNode<TagListenerNodeContext>
 			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
-		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext);
+		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext, unpredicted);
 		(failure ?? exit)?.Throw();
 	}
 

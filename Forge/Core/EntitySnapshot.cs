@@ -281,14 +281,6 @@ public sealed class EntitySnapshot
 
 		foreach (Ability.BehaviorSnapshot behavior in ability.State.Behaviors)
 		{
-			if (predicted
-				&& !Array.Exists(
-					ability.State.ActiveInstances,
-					x => x.Instance == behavior.Instance && x.RunsOnOwner))
-			{
-				continue;
-			}
-
 			if (behavior.State is GraphSnapshot graph)
 			{
 				writer.Open("Graphs", index);
@@ -416,9 +408,7 @@ public sealed class EntitySnapshot
 
 		foreach (GrantedAbilitySnapshot ability in Abilities.Abilities)
 		{
-			int runs = ability.State.ActiveInstances.Count(x => x.RunsOnOwner);
-
-			if (runs == 0 && !scope.OwnerHasAny(ability.GrantSources))
+			if (!scope.Lists(ability.Ability))
 			{
 				continue;
 			}
@@ -426,12 +416,13 @@ public sealed class EntitySnapshot
 			writer.Open(ability.Ability.AbilityData.Name);
 			writer.Write("Level", ability.State.Level);
 			writer.Write("Inhibited", ability.State.IsInhibited ? 1 : 0);
+			writer.Write("Permanent", Array.Exists(ability.GrantSources, x => x is PermanentGrantSource) ? 1 : 0);
 
 			if (ability.Ability.IsPredictable())
 			{
 				bool waits = ability.Ability.FollowsTag
 					&& ability.State.TriggerTagState == Ability.TriggerTagState.Appeared;
-				writer.Write("Instances", runs);
+				writer.Write("Instances", ability.State.ActiveInstances.Length);
 				writer.Write("Waits for its tag", waits ? 1 : 0);
 				WriteGraphs(writer, ability, predicted: true);
 			}

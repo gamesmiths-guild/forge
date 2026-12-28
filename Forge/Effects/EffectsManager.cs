@@ -7,6 +7,7 @@ using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Stacking;
+using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
@@ -192,6 +193,27 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 	internal bool IsAdvancing { get; set; }
 
+	// The clock of the server the owner replicates from, for an owner whose client predicts it.
+	internal SimulationClock? ServerClock { get; set; }
+
+	// The tick a change made now comes after: the one the owner advances through, or, from outside its ticks, the last
+	// one done.
+	internal long ChangeTick => IsAdvancing ? OnServer(Tick) : LastTick;
+
+	// The tick what starts now starts after: the last one done.
+	internal long LastTick
+	{
+		get
+		{
+			if (ServerClock is null)
+			{
+				return AdvancedTick;
+			}
+
+			return OnServer(IsAdvancing ? Tick - 1 : Math.Max(AdvancedTick, ServerClock.Tick - 1));
+		}
+	}
+
 	// Set while an effect that landed from outside the owner's ticks executes, so what it raises isn't taken for the
 	// owner's own doing.
 	internal bool IsExecutingOutsideEffect { get; set; }
@@ -200,8 +222,8 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	internal bool RaisesOwnTick => IsAdvancing && !IsExecutingOutsideEffect && Owner.Abilities.UnpredictedDepth == 0;
 
 	// Whether what lands on the owner now comes from outside its ticks: from another entity, the host between ticks or
-	// what the owner doesn't predict. Before its first tick, it's how the owner starts.
-	internal bool FromOutside => Tick >= 0 && !RaisesOwnTick;
+	// what the owner doesn't predict. The rest before its first tick is how the owner starts.
+	internal bool FromOutside => Owner.Abilities.UnpredictedDepth > 0 || (Tick >= 0 && !RaisesOwnTick);
 
 	// Who hears of an effect whose data leaves it to the session, for the effects that go active from here on.
 	internal EffectVisibility DefaultVisibility { get; set; }
@@ -209,6 +231,10 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	// On the client that predicts the owner, only what the owner's own ticks apply lands, and what the server applied
 	// from elsewhere arrives through ApplyServerEffect.
 	internal bool IsPredicted { get; set; }
+
+	// The spawn the owner came from, one the server and a client each make: what it grants before that client hears of
+	// its id is known by it.
+	internal PredictedSpawn? Spawn { get; set; }
 
 	// The server's lag compensation, on an entity it replicates: while a compensated hit is tested, an application's
 	// checks read the effects that count as the instigator saw them as they were.
@@ -640,11 +666,13 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	internal void BeginTick(long tick)
 	{
 		Tick = tick;
+		Owner.Abilities.ForgetGrantsInTick();
 	}
 
 	internal void EndAdvance()
 	{
 		AdvancedTick = Tick;
+		Owner.Abilities.ForgetGrantsInTick();
 
 		if (FirstTick < 0)
 		{
@@ -1284,6 +1312,13 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		return _activeEffects.Where(x => query.Matches(x.Handle));
 	}
 
+	// None comes after the server's clock: an owner can carry ticks from ahead of it, or from an earlier session. A
+	// restore puts the owner's ticks back and not the server's, so what's outside a tick goes by the server's too.
+	private long OnServer(long tick)
+	{
+		return ServerClock is null ? tick : Math.Min(tick, ServerClock.Tick);
+	}
+
 	private ActiveEffect? FindStackableEffect(Effect effect)
 	{
 		return FilterEffectsByData(effect.EffectData).FirstOrDefault(x =>
@@ -1295,7 +1330,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	{
 		var activeEffect = new ActiveEffect(effect, Owner, applicationContext)
 		{
-			AfterTick = AdvancedTick,
+			AfterTick = LastTick,
 			IsFromOutside = _applyingServerEffect ? _serverEffectFromOutside : FromOutside,
 			ExecutesOnServer = _applyingServerEffect && _serverEffectFromOutside,
 			Visibility = VisibilityOf(effect.EffectData),

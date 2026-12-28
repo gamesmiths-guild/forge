@@ -18,6 +18,9 @@ public readonly record struct EffectOwnership(IForgeEntity? Owner, IForgeEntity?
 
 	internal NetworkEntityId MissingSource { get; init; }
 
+	// Whether the server says there is a source, but one that isn't networked, which a client can't tell from another.
+	internal bool HasUnnamedSource { get; init; }
+
 	// The ids every machine knows the owner and source by, none for an entity that isn't networked.
 	internal NetworkEntityId OwnerId => Owner?.NetworkId ?? MissingOwner;
 
@@ -50,6 +53,7 @@ public readonly record struct EffectOwnership(IForgeEntity? Owner, IForgeEntity?
 
 	internal bool HasSameSource(EffectOwnership other)
 	{
-		return SourceId == other.SourceId && (SourceId.IsValid || Source == other.Source);
+		return SourceId == other.SourceId
+			&& (SourceId.IsValid || (Source == other.Source && !HasUnnamedSource && !other.HasUnnamedSource));
 	}
 }

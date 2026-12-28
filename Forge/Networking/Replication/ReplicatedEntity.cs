@@ -23,11 +23,10 @@ public sealed class ReplicatedEntity
 	private readonly TagsManager _tagsManager;
 	private readonly HashSet<ushort> _currentTags = [];
 	private readonly List<ushort> _scratch = [];
-	private readonly List<WaitingAbility> _waiting = [];
+	private readonly List<AbilityState> _abilities = [];
 	private readonly Dictionary<ActiveEffect, ReplicatedEffect> _effectsByActive = [];
 	private readonly Dictionary<GraphProcessor, ReplicatedGraph> _graphsByProcessor = [];
 	private readonly List<Ability.BehaviorBinding> _behaviors = [];
-	private readonly SimulationClock _clock;
 
 	/// <summary>
 	/// Gets the id the entity is known by on every machine.
@@ -116,9 +115,9 @@ public sealed class ReplicatedEntity
 	// The tags that block the entity's abilities, which only the owner hears of: it predicts the abilities they block.
 	internal OwnerChanges<ushort> BlockedChanges { get; }
 
-	// The abilities whose trigger's tag is there and unanswered, of those the owner predicts: what answers a tag from
-	// outside its ticks, or keeps it from being answered, may be the server's alone to know.
-	internal OwnerChanges<WaitingAbility> WaitingChanges { get; }
+	// The abilities the registry lists, in the order they were granted: what grants one, takes it away or answers its
+	// trigger's tag may be the server's alone to know.
+	internal OwnerChanges<AbilityState> AbilityChanges { get; }
 
 	internal List<CueInstance> Cues { get; } = [];
 
@@ -187,7 +186,6 @@ public sealed class ReplicatedEntity
 		SpawnKey? spawnKey,
 		PredictionScope predictionScope)
 	{
-		_clock = clock;
 		PredictionScope = predictionScope;
 		Entity = entity;
 		Id = entity.NetworkId;
@@ -215,22 +213,25 @@ public sealed class ReplicatedEntity
 		// An owner predicts no further ahead than input may lead, and so corrects nothing older.
 		long ticksKept = (long)Math.Ceiling(clock.TicksIn(NetworkSession.MaxInputLead));
 		BlockedChanges = new OwnerChanges<ushort>(ticksKept);
-		WaitingChanges = new OwnerChanges<WaitingAbility>(ticksKept);
+		AbilityChanges = new OwnerChanges<AbilityState>(ticksKept);
 
 		if (entity.Abilities.TracksPrediction)
 		{
+			entity.EffectsManager.ServerClock = clock;
 			entity.Abilities.BlockedAbilityTags.OnTagsChanged += NoteBlockedChange;
-			entity.Abilities.OnTriggerWaitChanged = () => NoteWaitingChange(ChangeTick());
+			entity.Abilities.OnStateChanged = () => NoteAbilityChange(entity.EffectsManager.ChangeTick);
 			NoteBlockedChange(entity.Abilities.BlockedAbilityTags.AllTags, clock.Tick - 1);
-			NoteWaitingChange(clock.Tick - 1);
+			NoteAbilityChange(clock.Tick - 1);
 		}
 	}
 
 	// Lets go of the entity's abilities.
 	internal void StopNotingChanges()
 	{
+		Entity.EffectsManager.ServerClock = null;
 		Entity.Abilities.BlockedAbilityTags.OnTagsChanged -= NoteBlockedChange;
-		Entity.Abilities.OnTriggerWaitChanged = null;
+		Entity.Abilities.OnStateChanged = null;
+		Entity.Abilities.BeginSetup();
 	}
 
 	// Looks at the entity and stamps what changed since the last look with this send's tick.
@@ -264,11 +265,13 @@ public sealed class ReplicatedEntity
 
 		if (Entity.Abilities.TracksPrediction)
 		{
-			// A restore puts the tags back without a word, so the send looks at them too, and has a change it finds
-			// come after its own tick, the first the server's ticks had it by.
+			// A restore puts the tags back without a word, and an ability's source can get its id later, so the send
+			// looks at both too, and has a change it finds come after its own tick, the first the server's ticks had
+			// it by.
 			NoteBlockedChange(Entity.Abilities.BlockedAbilityTags.AllTags, tick);
 			BlockedChanges.Stamp(tick);
-			WaitingChanges.Stamp(tick);
+			NoteAbilityChange(tick);
+			AbilityChanges.Stamp(tick);
 		}
 
 		foreach (CueInstance cue in Cues)
@@ -307,8 +310,6 @@ public sealed class ReplicatedEntity
 		}
 	}
 
-	// Looks at the effects active on the entity: one seen for the first time gets a record, and one that was there and
-	// isn't any more leaves a tombstone.
 	// Whether the entity's owner has the effect: one the entity's own tick applied, which the owner predicts, or one
 	// that landed from outside, which the owner takes from the server when it hears of it.
 	internal bool OwnerHas(ActiveEffect activeEffect)
@@ -330,6 +331,8 @@ public sealed class ReplicatedEntity
 				&& OwnerHas(activeEffect));
 	}
 
+	// Looks at the effects active on the entity: one seen for the first time gets a record, and one that was there and
+	// isn't any more leaves a tombstone.
 	internal void CaptureEffects(long tick, ReplicationServer server, SimulationClock clock)
 	{
 		IReadOnlyList<ActiveEffect> activeEffects = Entity.EffectsManager.ActiveEffects;
@@ -431,21 +434,9 @@ public sealed class ReplicatedEntity
 		return graph;
 	}
 
-	// A change while the entity advances is part of that tick, so it goes in after it, where the owner's replay of the
-	// tick made it too; one from outside lands after the tick the entity last advanced through, or the server's clock
-	// did, since a restore puts the entity's ticks back and not the server's. None comes after the server's clock: an
-	// entity can carry ticks from ahead of it, or from an earlier session.
-	private long ChangeTick()
-	{
-		EffectsManager effects = Entity.EffectsManager;
-		return Math.Min(
-			effects.IsAdvancing ? effects.Tick : Math.Max(effects.AdvancedTick, _clock.Tick - 1),
-			_clock.Tick);
-	}
-
 	private void NoteBlockedChange(TagContainer tags)
 	{
-		NoteBlockedChange(tags, ChangeTick());
+		NoteBlockedChange(tags, Entity.EffectsManager.ChangeTick);
 	}
 
 	private void NoteBlockedChange(TagContainer tags, long after)
@@ -466,20 +457,22 @@ public sealed class ReplicatedEntity
 		BlockedChanges.Note(_scratch, after);
 	}
 
-	private void NoteWaitingChange(long after)
+	private void NoteAbilityChange(long after)
 	{
-		_waiting.Clear();
+		_abilities.Clear();
 
 		foreach (AbilityHandle handle in Entity.Abilities.GrantOrder)
 		{
-			if (handle.Ability is { WaitsForTag: true } ability
-				&& Entity.Abilities.OwnerHas(ability))
+			Ability ability = handle.Ability!;
+			int asset = PredictionScope.IndexOf(ability);
+
+			if (asset >= 0)
 			{
-				_waiting.Add(WaitingAbility.Of(ability));
+				_abilities.Add(AbilityState.Of(ability, asset, Owner, OwnerHas));
 			}
 		}
 
-		WaitingChanges.Note(_waiting, after);
+		AbilityChanges.Note(_abilities, after);
 	}
 
 	private void CaptureTags(long tick)

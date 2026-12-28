@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Runtime.ExceptionServices;
+using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Statescript.Ports;
 
@@ -176,8 +177,16 @@ public abstract class Node
 		GraphContext graphContext)
 	{
 		graphContext.InternalNodeActivationStatus[NodeID] = true;
+		EntityAbilities? unpredicted = EnterRegion(graphContext);
 
-		HandleMessage(receiverPort, graphContext);
+		try
+		{
+			HandleMessage(receiverPort, graphContext);
+		}
+		finally
+		{
+			ExitRegion(unpredicted);
+		}
 	}
 
 	internal void OnSubgraphDisabledMessageReceived(GraphContext graphContext)
@@ -193,6 +202,7 @@ public abstract class Node
 		}
 
 		ulong run = graphContext.RunStamp;
+		EntityAbilities? unpredicted = EnterRegion(graphContext);
 		ExceptionDispatchInfo? failure = null;
 
 		// A disabling that throws anywhere still disables everything below this node, so nothing is left running under
@@ -229,6 +239,7 @@ public abstract class Node
 			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
+		ExitRegion(unpredicted);
 		failure?.Throw();
 	}
 
@@ -444,5 +455,28 @@ public abstract class Node
 	/// <param name="graphContext">The graph context.</param>
 	protected virtual void AfterDisable(GraphContext graphContext)
 	{
+	}
+
+	private protected static void ExitRegion(EntityAbilities? entered)
+	{
+		if (entered is not null)
+		{
+			entered.UnpredictedDepth--;
+		}
+	}
+
+	// While a node of a ServerOnly region runs, what it does to the graph's owner isn't the doing of the client
+	// predicting it, which doesn't run the node: the server sends it. Hands back what the exit takes.
+	private protected EntityAbilities? EnterRegion(GraphContext graphContext)
+	{
+		if (Region != NodeRegion.ServerOnly
+			|| graphContext.ActivationContext is not AbilityBehaviorContext context
+			|| !context.Owner.Abilities.TracksPrediction)
+		{
+			return null;
+		}
+
+		context.Owner.Abilities.UnpredictedDepth++;
+		return context.Owner.Abilities;
 	}
 }
