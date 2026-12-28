@@ -70,6 +70,7 @@ public sealed class ReplicationClient
 	private readonly List<GraphAction> _graphEvents = [];
 	private readonly List<KeyValuePair<int, ulong>> _endingStates = [];
 	private readonly Func<NetworkEntityId, IForgeEntity?> _resolve;
+	private readonly RunDataWriter _dataWriter;
 	private readonly Queue<HeldPacket> _held = new();
 	private readonly Dictionary<NetworkEntityId, RemoteBody> _pendingBodies = [];
 	private readonly BitReader _heldReader = new(ReadOnlyMemory<byte>.Empty);
@@ -304,6 +305,7 @@ public sealed class ReplicationClient
 		_resolve = id => _mirrors.GetValueOrDefault(id)?.Entity;
 		_presenter = new MirrorPresenter(this);
 		InterpolationDelay = new InterpolationDelay(session.Clock);
+		_dataWriter = new RunDataWriter(session.Registry);
 	}
 
 	/// <summary>
@@ -1018,6 +1020,7 @@ public sealed class ReplicationClient
 		entity.Abilities.IsPredicted = predicted;
 		entity.Abilities.Shown = predicted ? _timeline!.Shown : null;
 		entity.Abilities.Predictor = predicted ? _session.LocalPeer : PeerId.None;
+		entity.Abilities.DataWriter = _dataWriter;
 		entity.EffectsManager.IsPredicted = predicted;
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 
@@ -1725,7 +1728,7 @@ public sealed class ReplicationClient
 					ReplicationCodec.ReadInt(reader),
 					reader.ReadFloat(),
 					tick - reader.ReadVarInt(),
-					ReadActivationData(reader));
+					RunData.Read(reader, _session.Registry));
 
 				prediction?.StartRun(id, run);
 			}
@@ -1735,21 +1738,6 @@ public sealed class ReplicationClient
 				prediction?.EndRun(id, after, tick);
 			}
 		}
-	}
-
-	private IServerActivation? ReadActivationData(BitReader reader)
-	{
-		if (!reader.ReadBool())
-		{
-			return null;
-		}
-
-		NetworkAssetRegistry registry = _session.Registry;
-		int index = (int)reader.ReadBits(registry.BitsFor(AssetKind.ActivationData));
-
-		return registry.TryGet(AssetKind.ActivationData, index, out ActivationDataCodec codec)
-			? codec.Read(reader)
-			: throw new MalformedPacketException($"The registry has no activation data {index}.");
 	}
 
 	// The custom data the effect was applied with, and whether that's known: the server can have some it can't send.
@@ -3055,7 +3043,7 @@ public sealed class ReplicationClient
 				_resolve(new NetworkEntityId(server.TargetId ?? 0)),
 				server.Level,
 				server.Magnitude,
-				server.Activation,
+				server.Data?.ToActivation(),
 				ref raising),
 			ref failure);
 		failure ??= raising;
@@ -3063,6 +3051,8 @@ public sealed class ReplicationClient
 
 		if (run is not null)
 		{
+			// Written again from what was read, it can differ.
+			run.Data = server.Data;
 			prediction.TakenRuns[id] = run;
 			prediction.StartedRuns.Add(id);
 		}

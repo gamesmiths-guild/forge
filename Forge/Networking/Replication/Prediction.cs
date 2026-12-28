@@ -767,12 +767,10 @@ internal sealed class Prediction(
 			}
 
 			float distance = Math.Abs(here[i].Magnitude - run.Magnitude);
-			bool hasOtherData = run.Activation is null
-				? here[i].Context?.UntypedData is not null
-				: !run.Activation.HasDataOf(here[i].Context);
+			bool hasOtherData = RunData.Differ(here[i].Data, run.Data);
 
 			// Once the tick it started in is forgotten, so can be a nearer one that's over.
-			if ((distance > 0 || (hasOtherData && run.Activation is not null))
+			if ((distance > 0 || (hasOtherData && run.Data?.CanTravel == true))
 				&& here[i].AfterTick + 1 < History.OldestTick)
 			{
 				continue;
@@ -807,7 +805,7 @@ internal sealed class Prediction(
 		int Level,
 		float Magnitude,
 		long AfterTick,
-		IServerActivation? Activation,
+		RunData? Data,
 		RunEnd? End = null);
 
 	// The first tick whose check can have a run start again, and how long the next one waits after that.

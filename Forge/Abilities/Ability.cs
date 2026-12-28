@@ -616,13 +616,15 @@ internal sealed class Ability
 		}
 	}
 
-	// The running instances the client predicting the owner has too, in the order they started.
+	// The running instances the client predicting the owner has too, in the order they started. One that started before
+	// that client had the owner keeps its data now.
 	internal void AddRunsOnOwner(List<AbilityInstance> runs)
 	{
 		foreach (AbilityInstance instance in _activeInstances)
 		{
 			if (instance.RunsOnOwner)
 			{
+				instance.KeepData();
 				runs.Add(instance);
 			}
 		}
@@ -639,6 +641,7 @@ internal sealed class Ability
 		var context = new AbilityBehaviorContext(this, instance, magnitude, payload);
 		_behaviors[instance] = new BehaviorBinding(behavior, context, HoldSequence.Next());
 		instance.Context = context;
+		instance.KeepData();
 
 		try
 		{
@@ -662,6 +665,7 @@ internal sealed class Ability
 		var context = new AbilityBehaviorContext<TPayload>(this, instance, payload, magnitude);
 		_behaviors[instance] = new BehaviorBinding(behavior, context, HoldSequence.Next());
 		instance.Context = context;
+		instance.KeepData();
 
 		try
 		{

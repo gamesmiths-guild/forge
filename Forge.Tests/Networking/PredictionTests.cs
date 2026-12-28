@@ -1766,6 +1766,76 @@ public class PredictionTests
 		}
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_heard_of_late_is_the_server_s_when_both_have_null_data()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		rig.LosesServerPackets = true;
+		EchoOnBoth(rig, player, x => Start(x, rig.Assets), x => Start(x, rig.ServerAssets));
+		rig.Idle(200);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+
+		rig.Assets.Charges.Should().ContainSingle().Which.InstanceHandle.IsActive.Should().BeTrue();
+
+		static void Start(Player player, Assets assets)
+		{
+			Find(player, assets.Charge)!.TryActivate<Purse?>(null, out _).Should().BeTrue();
+		}
+	}
+
+	// Two runs here, and the server ends or refuses the first: a type derived from the other's, a type nothing is
+	// registered for next to no data, and that the other way around.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData("derived", "base", true)]
+	[InlineData("base", "derived", true)]
+	[InlineData("unregistered", "none", false)]
+	[InlineData("none", "unregistered", false)]
+	public void A_run_is_the_server_s_with_the_same_kind_of_data(string first, string second, bool refuses)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		EchoOnBoth(
+			rig,
+			player,
+			x => Start(x, rig.Assets, first, second),
+			x => Start(x, rig.ServerAssets, refuses ? [second] : [first, second]));
+		rig.Idle(60);
+
+		if (!refuses)
+		{
+			rig.ServerAssets.Charges[0].InstanceHandle.End();
+			rig.Idle(60);
+		}
+
+		rig.Assets.Charges.Should().HaveCount(2, "neither starts again");
+		rig.Assets.Charges[0].InstanceHandle.IsActive.Should().BeFalse();
+		rig.Assets.Charges[1].InstanceHandle.IsActive.Should().BeTrue();
+
+		static void Start(Player player, Assets assets, params string[] kinds)
+		{
+			AbilityHandle charge = Find(player, assets.Charge)!;
+
+			foreach (string kind in kinds)
+			{
+				_ = kind switch
+				{
+					"base" => charge.TryActivate(new Toll(7), out _),
+					"derived" => charge.TryActivate(new HeavyToll(7, 2), out _),
+					"unregistered" => charge.TryActivate(new UnsentData(1), out _),
+					_ => charge.TryActivate(out _),
+				};
+			}
+		}
+	}
+
 	// The server's magnitudes against 1, 2 and 3 here, started in one tick: the first or the second refused, in another
 	// order, slightly off, and one never started here.
 	[Theory]
@@ -4874,6 +4944,62 @@ public class PredictionTests
 		rig.Assets.Log.Distinct().Should().Equal("untyped ");
 		Find(player, rig.Assets.Recoil)!.IsActive.Should().BeTrue();
 		rig.Client.MalformedPackets.Should().Be(0);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Data_that_can_not_be_written_holds_nothing_else_of_its_entity_back()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+		AbilityHandle charge = Find(rig.ServerPlayer, rig.ServerAssets.Charge)!;
+		charge.TryActivate(new BlowData(7, "north"), out _).Should().BeTrue();
+		charge.TryActivate(new UnwritableData(1), out _).Should().BeTrue();
+		int sent = 0;
+
+		while (rig.Assets.Charges.Count == 0 && sent < 20)
+		{
+			sent++;
+
+			try
+			{
+				rig.Idle(1);
+			}
+			catch (InvalidOperationException)
+			{
+				rig.LosesServerPackets = true;
+			}
+		}
+
+		rig.Assets.Charges.Should().HaveCount(2, "the send that threw brought both runs");
+	}
+
+	// The behavior changes the object as it starts, on the server before anything is sent, and here before the run
+	// starts again: it ended here longer ago than the client remembers.
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_starts_with_its_data_as_it_was_when_the_server_s_started()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		AbilityHandle recoil = GrantOnServer(rig, rig.ServerAssets.Recoil);
+		var purse = new Purse { Coins = 7 };
+
+		recoil.TryActivate(purse, out _).Should().BeTrue();
+		rig.Idle(60);
+
+		purse.Coins.Should().Be(8);
+		rig.Assets.Log.Should().Equal("untyped 7");
+
+		rig.LosesServerPackets = true;
+		Find(player, rig.Assets.Recoil)!.Cancel();
+		rig.Idle(200);
+		rig.LosesServerPackets = false;
+		rig.Idle(60);
+
+		rig.Assets.Log.Should().Equal("untyped 7", "untyped 7");
 	}
 
 	[Fact]
@@ -9162,6 +9288,37 @@ public class PredictionTests
 				ActivationDataCodec.For(
 					static (writer, parcel) => writer.WriteQuantized(parcel.Weight, 0.5f),
 					static reader => new Parcel(reader.ReadQuantized(0.5f))));
+
+			// Aligned to whole bytes, wherever in the packet the data is.
+			Registry.Register(
+				AssetKind.ActivationData,
+				"purse",
+				ActivationDataCodec.For(
+					static (writer, purse) =>
+					{
+						writer.WriteBool(purse is not null);
+						writer.Align();
+						writer.WriteVarInt(purse?.Coins ?? 0);
+					},
+					static reader =>
+					{
+						bool isThere = reader.ReadBool();
+						reader.Align();
+						int coins = (int)reader.ReadVarInt();
+						return isThere ? new Purse { Coins = coins } : null;
+					}));
+			Registry.Register(
+				AssetKind.ActivationData,
+				"toll",
+				ActivationDataCodec.For(
+					static (writer, toll) => writer.WriteVarInt(toll.Coins),
+					static reader => new Toll((int)reader.ReadVarInt())));
+			Registry.Register(
+				AssetKind.ActivationData,
+				"heavy toll",
+				ActivationDataCodec.For(
+					static (writer, toll) => writer.WriteVarInt(toll.Coins),
+					static reader => new HeavyToll((int)reader.ReadVarInt(), 0)));
 			Registry.Register(
 				AssetKind.ActivationData,
 				"unwritable",
@@ -9690,6 +9847,20 @@ public class PredictionTests
 		public float Weight { get; } = weight;
 	}
 
+	private sealed class Purse
+	{
+		public int Coins { get; set; }
+
+		public override string ToString()
+		{
+			return $"{Coins}";
+		}
+	}
+
+	private record Toll(int Coins);
+
+	private sealed record HeavyToll(int Coins, int Weight) : Toll(Coins);
+
 	private sealed record UnsentData(int Value);
 
 	private sealed record UnwritableData(int Value);
@@ -9700,6 +9871,11 @@ public class PredictionTests
 		{
 			base.OnStarted(context);
 			assets.Log.Add($"untyped {context.UntypedData}");
+
+			if (context.UntypedData is Purse purse)
+			{
+				purse.Coins++;
+			}
 		}
 
 		public void OnStarted(AbilityBehaviorContext context, BlowData data)
