@@ -881,7 +881,7 @@ public sealed class ReplicationClient
 			var run = new Prediction.ServerRun(
 				reader.ReadBool(),
 				ReplicationCodec.ReadUInt(reader),
-				ReplicationCodec.ReadEntityId(reader),
+				reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
 				ReplicationCodec.ReadInt(reader),
 				reader.ReadFloat(),
 				tick - reader.ReadVarInt());
@@ -2438,7 +2438,7 @@ public sealed class ReplicationClient
 			}
 
 			prediction.ForgetRunsBefore(floor);
-			prediction.MatchRuns(_runs);
+			prediction.MatchRuns(_runs, _resolve);
 			correct |= prediction.NoteWrongRuns(_runs, tick);
 
 			foreach (KeyValuePair<uint, Prediction.ServerRun> run in prediction.Runs)
@@ -2926,7 +2926,7 @@ public sealed class ReplicationClient
 		ExceptionDispatchInfo? raising = null;
 		Attempt(
 			() => run = ability?.ActivateForServer(
-				_resolve(new NetworkEntityId(server.TargetId)),
+				_resolve(new NetworkEntityId(server.TargetId ?? 0)),
 				server.Level,
 				server.Magnitude,
 				ref raising),
@@ -3188,7 +3188,7 @@ public sealed class ReplicationClient
 			}
 		}
 
-		prediction.MatchRuns(_runs);
+		prediction.MatchRuns(_runs, _resolve);
 
 		if (isChecked)
 		{

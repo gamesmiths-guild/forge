@@ -284,8 +284,8 @@ internal sealed class Prediction(
 	// Finds this machine's run for each of the server's among the ones a tick left here, and leaves the list with those
 	// the server never had. One the entity's own ticks started is the one of the same ability at the same target that
 	// started after the same tick, or before the entity joined on both. Where either machine has no id for its target,
-	// it can be the other's.
-	public void MatchRuns(List<AbilityInstance> here)
+	// it can be the other's, and one the client doesn't have can be none here.
+	public void MatchRuns(List<AbilityInstance> here, Func<NetworkEntityId, IForgeEntity?> resolve)
 	{
 		_unmatched.Clear();
 
@@ -297,8 +297,11 @@ internal sealed class Prediction(
 			}
 		}
 
-		MatchOwnRuns(here, knowsTargets: true);
-		MatchOwnRuns(here, knowsTargets: false);
+		// The surest first, so that a target only one machine has an id for goes with one the other lacks.
+		for (int doubt = 0; doubt <= 2; doubt++)
+		{
+			MatchOwnRuns(here, resolve, doubt);
+		}
 	}
 
 	// Remembers the runs a check left without one of the server's. Returns whether any run here has to end.
@@ -488,7 +491,31 @@ internal sealed class Prediction(
 			&& History.Holds(tick);
 	}
 
-	private void MatchOwnRuns(List<AbilityInstance> here, bool knowsTargets)
+	// How far from sure it is that a run here has the target the server's has, or null where it has another.
+	private static int? DoubtOfTarget(
+		uint? server,
+		AbilityInstance here,
+		Func<NetworkEntityId, IForgeEntity?> resolve)
+	{
+		if (server is null ? here.Target is null : server > 0 && server == here.TargetId)
+		{
+			return 0;
+		}
+
+		return server switch
+		{
+			null => null,
+			0 => here.TargetId > 0 ? 1 : 2,
+			uint id when here.TargetId > 0
+				|| (here.Target is null && resolve(new NetworkEntityId(id)) is not null) => null,
+			_ => 1,
+		};
+	}
+
+	private void MatchOwnRuns(
+		List<AbilityInstance> here,
+		Func<NetworkEntityId, IForgeEntity?> resolve,
+		int doubt)
 	{
 		foreach (uint id in _unmatched)
 		{
@@ -498,8 +525,7 @@ internal sealed class Prediction(
 			{
 				if (here[i].ServerAbilityNumber == run.AbilityNumber
 					&& Math.Max(here[i].AfterTick, JoinTick) == Math.Max(run.AfterTick, JoinTick)
-					&& (here[i].TargetId == run.TargetId
-						|| (!knowsTargets && (here[i].TargetId == 0 || run.TargetId == 0))))
+					&& DoubtOfTarget(run.TargetId, here[i], resolve) == doubt)
 				{
 					TakenRuns[id] = here[i];
 					here.RemoveAt(i);
@@ -532,11 +558,11 @@ internal sealed class Prediction(
 
 	public readonly record struct ServerAttribute(int CurrentValue, int BaseValue, int Min, int Max);
 
-	// A run the server has, and the tick it started after.
+	// A run the server has, and the tick it started after. A target with no id there is 0.
 	public readonly record struct ServerRun(
 		bool IsFromOutside,
 		uint AbilityNumber,
-		uint TargetId,
+		uint? TargetId,
 		int Level,
 		float Magnitude,
 		long AfterTick,

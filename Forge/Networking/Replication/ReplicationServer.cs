@@ -1790,7 +1790,13 @@ public sealed class ReplicationServer
 			{
 				_entry.WriteBool(run.IsFromOutside);
 				_entry.WriteVarUInt(run.AbilityNumber);
-				_entry.WriteVarUInt(run.TargetId);
+				_entry.WriteBool(run.HasTarget);
+
+				if (run.HasTarget)
+				{
+					_entry.WriteVarUInt(run.TargetId);
+				}
+
 				_entry.WriteVarInt(run.Level);
 				_entry.WriteFloat(run.Magnitude);
 				WriteAfterTick(run.AfterTick, tick);

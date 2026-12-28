@@ -18,6 +18,8 @@ internal sealed class ReplicatedRun(uint id, AbilityInstance run, long tick)
 	// The number of the ability it's a run of.
 	public uint AbilityNumber { get; } = run.AbilityNumber;
 
+	public bool HasTarget { get; } = run.Target is not null;
+
 	// None for a target that isn't networked.
 	public uint TargetId { get; } = run.Target?.NetworkId.Value ?? 0;
 

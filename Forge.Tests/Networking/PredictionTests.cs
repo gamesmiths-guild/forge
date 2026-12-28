@@ -330,6 +330,9 @@ public class PredictionTests
 	[InlineData("A B", "B")]
 	[InlineData("B A", "A B")]
 	[InlineData("A", "A B")]
+	[InlineData("none", "B")]
+	[InlineData("A", "none")]
+	[InlineData("none A", "B none")]
 	public void A_run_here_is_the_server_s_only_with_the_target_it_has_there(string here, string there)
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -354,13 +357,13 @@ public class PredictionTests
 		{
 			foreach (NetworkEntityId id in Named(names))
 			{
-				Find(owner, assets.Charge)!.TryActivate(out _, find(id)).Should().BeTrue();
+				Find(owner, assets.Charge)!.TryActivate(out _, id.IsValid ? find(id) : null).Should().BeTrue();
 			}
 		}
 
 		NetworkEntityId[] Named(string names)
 		{
-			return [.. names.Split(' ').Select(x => targets[x == "A" ? 0 : 1].NetworkId)];
+			return [.. names.Split(' ').Select(x => x == "none" ? default : targets[x[0] - 'A'].NetworkId)];
 		}
 
 		static NetworkEntityId[] Targets(Assets assets)
@@ -369,7 +372,7 @@ public class PredictionTests
 			[
 				.. assets.Charges
 					.Where(x => x.InstanceHandle.IsActive)
-					.Select(x => x.Target!.NetworkId)
+					.Select(x => x.Target?.NetworkId ?? default)
 					.Distinct(),
 			];
 		}
@@ -396,6 +399,88 @@ public class PredictionTests
 		AbilityBehaviorContext run = rig.Assets.Charges.Should().ContainSingle().Subject;
 		run.InstanceHandle.IsActive.Should().BeTrue();
 		run.Target.Should().Be(mirrored);
+	}
+
+	// A trap is on the server alone, and a decoy here alone.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData("A decoy", "trap B")]
+	[InlineData("decoy A", "trap B")]
+	[InlineData("A decoy", "B trap")]
+	[InlineData("none", "trap")]
+	[InlineData("decoy", "trap")]
+	[InlineData("none", "unseen")]
+	public void Runs_whose_targets_can_be_the_same_go_on(string here, string there)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player[] targets = [rig.AddDummy(), rig.AddDummy()];
+		rig.Idle(20);
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => Start(x, rig.Assets, here),
+			x => Start(x, rig.ServerAssets, there));
+
+		rig.Assets.Charges
+			.Should().HaveCount(here.Split(' ').Length)
+			.And.OnlyContain(x => x.InstanceHandle.IsActive);
+
+		void Start(Player owner, Assets assets, string names)
+		{
+			foreach (string name in names.Split(' '))
+			{
+				Find(owner, assets.Charge)!.TryActivate(out _, Target(assets, name)).Should().BeTrue();
+			}
+		}
+
+		IForgeEntity? Target(Assets assets, string name)
+		{
+			return name switch
+			{
+				"none" => null,
+				"trap" or "decoy" => new Player(assets, rig.ServerCues),
+				"unseen" => new Player(assets, rig.ServerCues) { NetworkId = rig.Server.Replication!.AllocateId() },
+				_ when assets == rig.ServerAssets => targets[name[0] - 'A'],
+				_ => rig.Mirror.Entities.Single(x => x.NetworkId == targets[name[0] - 'A'].NetworkId),
+			};
+		}
+	}
+
+	// Started by both in a tick after a send, and ended by the server alone before the next one.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(1)]
+	[InlineData(2)]
+	[InlineData(3)]
+	[InlineData(4)]
+	[InlineData(5)]
+	[InlineData(6)]
+	public void A_run_the_server_ends_between_two_sends_ends_here_too(int wait)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Hold);
+		rig.Idle(20 + wait);
+		rig.Server.Replication!.SendInterval = 6;
+		AbilityHandle here = Find(player, rig.Assets.Hold)!;
+		AbilityHandle there = Find(rig.ServerPlayer, rig.ServerAssets.Hold)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.Press("right");
+
+		for (int i = 0; i < 20 && !there.IsActive; i++)
+		{
+			rig.Idle(1);
+		}
+
+		there.Cancel();
+		rig.Idle(40);
+
+		here.IsActive.Should().BeFalse();
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
 	}
 
 	[Fact]
