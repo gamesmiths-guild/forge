@@ -2765,10 +2765,11 @@ public sealed class ReplicationClient
 		Ability? ability = AbilityFor(prediction, server.AbilityNumber, ref failure);
 
 		// The server had no other run of an ability with one at a time as it started this one, so what runs here is a
-		// start it refused.
+		// start it refused. One granted for that run alone goes with it, and the server's is granted instead.
 		if (ability?.AbilityData.InstancingPolicy == AbilityInstancingPolicy.PerEntity)
 		{
 			Attempt(ability.CancelAllInstances, ref failure);
+			ability = AbilityFor(prediction, server.AbilityNumber, ref failure);
 		}
 
 		AbilityInstance? run = null;

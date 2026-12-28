@@ -1032,6 +1032,46 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_the_server_starts_late_replaces_a_single_activation_only_the_owner_made(bool once)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		GrantScheme(player, rig.Assets, "update", _ => { });
+		GrantScheme(rig.ServerPlayer, rig.ServerAssets, "update", x =>
+		{
+			if (once)
+			{
+				Once(x, rig.ServerAssets);
+				return;
+			}
+
+			x.Abilities.GrantAbilityPermanently(rig.ServerAssets.Trinket, 1, LevelComparison.None, x);
+			Run(rig, rig.ServerAssets.Trinket, x);
+		});
+		rig.Assets.OnEcho = x => Once(x, rig.Assets);
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+		rig.Idle(20);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Trinket)!.IsActive.Should().BeTrue();
+		Find(player, rig.Assets.Trinket)!.IsActive.Should().BeTrue();
+		rig.Idle(12);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+
+		static void Once(Player player, Assets assets)
+		{
+			player.Abilities.TryGrantAbilityAndActivateOnce(
+				assets.Trinket, 1, LevelComparison.None, out _, out _, sourceEntity: player).Should().BeTrue();
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
 	[InlineData(EffectVisibility.Public)]
 	[InlineData(EffectVisibility.ServerOnly)]
 	public void What_the_server_grants_an_ability_by_is_there_as_it_s_announced(EffectVisibility visibility)
