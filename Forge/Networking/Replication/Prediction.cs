@@ -291,10 +291,19 @@ internal sealed class Prediction(
 
 		foreach (KeyValuePair<uint, ServerRun> run in Runs)
 		{
-			if (!TakenRuns.TryGetValue(run.Key, out AbilityInstance? taken) || !here.Remove(taken))
+			if (TakenRuns.TryGetValue(run.Key, out AbilityInstance? taken) && here.Contains(taken))
 			{
-				_unmatched.Add(run.Key);
+				if (DoubtOfTarget(run.Value.TargetId, taken, resolve) is not null)
+				{
+					here.Remove(taken);
+					continue;
+				}
+
+				// Its target, or the server's, has an id here only now, and it isn't the other's.
+				TakenRuns.Remove(run.Key);
 			}
+
+			_unmatched.Add(run.Key);
 		}
 
 		// The surest first, so that a target only one machine has an id for goes with one the other lacks.

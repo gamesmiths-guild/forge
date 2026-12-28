@@ -771,6 +771,60 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_gets_the_target_the_server_s_has_once_the_owner_hears_of_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player target = rig.AddDummy();
+		var relevancy = new SwitchedRelevancy { Hidden = target };
+		rig.Server.Replication!.Relevancy = relevancy;
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(60);
+		rig.Mirror.Entities.Should().NotContain(x => x.NetworkId == target.NetworkId);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Charge)!.TryActivate(out _, target).Should().BeTrue();
+		rig.Idle(20);
+		rig.Assets.Charges.Should().ContainSingle(x => x.InstanceHandle.IsActive).Which.Target.Should().BeNull();
+
+		relevancy.Hidden = null;
+		rig.Idle(60);
+
+		rig.Assets.Charges.Should().ContainSingle(x => x.InstanceHandle.IsActive)
+			.Which.Target!.NetworkId.Should().Be(target.NetworkId);
+	}
+
+	// As one the owner spawned does, once the server's spawn arrives.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_run_whose_target_gets_an_id_is_the_server_s_only_with_that_target(bool isSame)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		NetworkEntityId id = rig.Server.Replication!.AllocateId();
+		var there = new Player(rig.ServerAssets, rig.ServerCues) { NetworkId = id };
+		var here = new Player(rig.Assets, rig.ClientCues);
+		GrantOnBoth(rig, player, x => x.Charge);
+		rig.Idle(20);
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => Find(x, rig.Assets.Charge)!.TryActivate(out _, here),
+			x => Find(x, rig.ServerAssets.Charge)!.TryActivate(out _, there));
+		AbilityBehaviorContext run = rig.Assets.Charges.Should().ContainSingle().Subject;
+		run.InstanceHandle.IsActive.Should().BeTrue();
+
+		here.NetworkId = isSame ? id : rig.Server.Replication.AllocateId();
+		rig.Idle(20);
+
+		run.InstanceHandle.IsActive.Should().Be(isSame);
+		rig.Assets.Charges.Should().ContainSingle(x => x.InstanceHandle.IsActive);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_ends_before_its_owner_hears_it_started_ends_here_too()
 	{
 		var rig = new Rig(NetworkConditions.Good);

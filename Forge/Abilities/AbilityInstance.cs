@@ -42,8 +42,12 @@ internal sealed class AbilityInstance
 
 	internal IForgeEntity? Target { get; }
 
-	// The target's id as the instance began: none for a target that isn't networked, or not yet.
-	internal uint TargetId { get; }
+	// The id the target had as the instance began, or has got since: none for one that isn't networked.
+	internal uint TargetId
+	{
+		get => field > 0 ? field : Target?.NetworkId.Value ?? 0;
+		private init;
+	}
 
 	internal AbilityInstanceHandle Handle { get; }
 
