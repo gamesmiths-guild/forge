@@ -11,12 +11,14 @@ namespace Gamesmiths.Forge.Networking.Replication;
 // without advancing through it, and one freed leaves in the tick it was freed in. One that left, or that a rollback
 // went back to before, waits in limbo, out of the simulation and having let go of everything, until a rollback to a
 // tick it was in, or a run of the tick it was made in, brings it back.
-internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
+internal sealed class PredictionTimeline
 {
 	private readonly List<Prediction> _joining = [];
 
 	// What a tick's record captured, kept between ticks so recording allocates no list of its own.
 	private readonly List<Recorded> _recorded = [];
+	private readonly ClientInput _input;
+
 	private IForgeEntity[] _live = [];
 
 	// What was thrown first in the tick being advanced through, by it or by a listener as a member came back in it.
@@ -33,9 +35,11 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// Raised as a member comes back from limbo, before it's restored.
 	public event Action<IForgeEntity>? LeftLimbo;
 
-	public int Capacity { get; } = capacity;
+	public int Capacity { get; }
 
-	public double FixedDeltaTime { get; } = fixedDeltaTime;
+	public double FixedDeltaTime { get; }
+
+	public ShownLog Shown { get; }
 
 	// Every member, in the order they joined, the ones in limbo too. The list itself, so walking it every packet boxes
 	// no enumerator; only the timeline changes it.
@@ -53,6 +57,14 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 	// The tick the members are advancing through, while they are.
 	public long? Advancing { get; private set; }
+
+	public PredictionTimeline(int capacity, double fixedDeltaTime, ClientInput input)
+	{
+		_input = input;
+		Capacity = capacity;
+		FixedDeltaTime = fixedDeltaTime;
+		Shown = new ShownLog(this);
+	}
 
 	// Adds a member. One made while the members advance through a tick joins as the tick is recorded, as the tick left
 	// it, since it was made part way through it; one added between ticks joins at the tick given.
@@ -126,15 +138,18 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		return failure;
 	}
 
-	// Advances the members through a tick no input was submitted for, each holding what it held, without presses or
-	// releases, as the server runs a tick whose input never arrived. A frame waiting for a later tick waits on.
+	// Advances the members through a tick no input was submitted for, with the frame the server runs it with: what was
+	// held, without presses or releases, unless one was sent for it. A frame waiting for a later tick waits on.
 	public ExceptionDispatchInfo? TickHeld(long tick, double deltaTime)
 	{
 		List<WaitingFrame> waiting = WaitingFrame.Of(_live);
 
-		foreach (WaitingFrame frame in waiting)
+		foreach (Prediction member in Members)
 		{
-			frame.Input.Waiting = null;
+			if (IsInWorld(member))
+			{
+				member.Entity.Input?.Waiting = member.InputFor(tick, _input);
+			}
 		}
 
 		try
@@ -192,6 +207,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		_joining.Clear();
 		_unrecorded = null;
 		CurrentTick = tick;
+		Shown.Rewind(tick);
 		RefreshLive();
 
 		foreach (IForgeEntity entity in entered)
@@ -203,9 +219,9 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	}
 
 	// Runs the ticks after the one the members are at again, up to the given one, each member with the input frame it
-	// first ran with, and records each tick anew. The tick they're at is recorded anew first, so what was put right
-	// there is what a later rollback to it brings back. A tick a handler throws in doesn't keep the ones after it from
-	// running, and the first exception is handed back.
+	// first ran with, or this client's for a tick it wasn't here for, and records each tick anew. The tick they're at
+	// is recorded anew first, so what was put right there is what a later rollback to it brings back. A tick a handler
+	// throws in doesn't keep the ones after it from running, and the first exception is handed back.
 	public ExceptionDispatchInfo? Replay(long toTick)
 	{
 		ExceptionDispatchInfo? failure = null;
@@ -218,8 +234,9 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 			{
 				if (IsInWorld(member))
 				{
-					member.Entity
-						.Input?.SubmitForReplay(member.History.Holds(tick) ? member.History.InputAt(tick) : default);
+					member.Entity.Input?.Waiting = member.History.Holds(tick)
+						? member.History.InputAt(tick)
+						: member.InputFor(tick, _input);
 				}
 			}
 #pragma warning restore S3267 // Loops should be simplified with "LINQ" expressions
@@ -319,7 +336,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	{
 		try
 		{
-			announcement?.Invoke(entity);
+			Listeners.Raise(announcement, entity);
 		}
 		catch (Exception exception)
 		{

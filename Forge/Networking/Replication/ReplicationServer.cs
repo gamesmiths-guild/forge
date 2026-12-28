@@ -66,6 +66,7 @@ public sealed class ReplicationServer
 	private readonly BitWriter _packet = new();
 	private readonly BitWriter _entry = new();
 	private readonly List<EntityView> _candidates = [];
+	private readonly List<RanInput> _ran = [];
 	private readonly List<ushort> _tagScratch = [];
 	private readonly List<ushort> _entryTags = [];
 	private readonly Dictionary<Type, int> _contextCodecs = [];
@@ -380,6 +381,11 @@ public sealed class ReplicationServer
 		foreach (ReplicatedEntity entity in _entityList)
 		{
 			entity.CaptureRuns(tick);
+
+			if (_clients.TryGetValue(entity.Owner, out ClientState? owner))
+			{
+				entity.CaptureInput(tick, owner.Peer.Input);
+			}
 		}
 
 		if (LastSendTick >= 0 && tick - LastSendTick < SendInterval)
@@ -472,7 +478,7 @@ public sealed class ReplicationServer
 
 				if (_effectsNotListed.Add(data))
 				{
-					EffectNotListed?.Invoke(data);
+					Listeners.Raise(EffectNotListed, data);
 				}
 			}
 		}
@@ -496,7 +502,7 @@ public sealed class ReplicationServer
 
 			if (assetIndex < 0 && _abilitiesNotListed.Add(ability.AbilityData))
 			{
-				AbilityNotListed?.Invoke(ability.AbilityData);
+				Listeners.Raise(AbilityNotListed, ability.AbilityData);
 			}
 		}
 
@@ -1071,16 +1077,64 @@ public sealed class ReplicationServer
 			}
 		}
 
-		ulong? checksum = ChecksPrediction(view) ? entity.PredictionChecksum : null;
-		_entry.WriteBool(checksum is not null);
+		bool checksPrediction = ChecksPrediction(view);
+		_entry.WriteBool(checksPrediction);
 
-		if (checksum is ulong value)
+		if (checksPrediction)
 		{
-			_entry.WriteBits(value, 64);
+			WriteRanInput(view, tick);
+
+			// None could be made if the entity couldn't be captured.
+			_entry.WriteBool(entity.PredictionChecksum is not null);
+
+			if (entity.PredictionChecksum is ulong checksum)
+			{
+				_entry.WriteBits(checksum, 64);
+			}
 		}
 
 		_entry.Align();
 		return maxEvent;
+	}
+
+	// The ticks since what the owner acknowledged that the entity ran with other input than the owner's command, for it
+	// to run them again the same way.
+	private void WriteRanInput(EntityView view, long tick)
+	{
+		_entry.WriteBool(_session.InputTakenAt == tick);
+		_ran.Clear();
+
+		foreach (RanInput ran in view.Entity.RanInput)
+		{
+			if (ran.Last > view.Acked && ran.First <= tick)
+			{
+				_ran.Add(ran.From(view.Acked + 1));
+			}
+		}
+
+		_entry.WriteBool(_ran.Count > 0);
+
+		if (_ran.Count == 0)
+		{
+			return;
+		}
+
+		_entry.WriteVarUInt((ulong)_ran.Count);
+
+		foreach (RanInput ran in _ran)
+		{
+			_entry.WriteVarUInt((ulong)(tick - ran.Last));
+			_entry.WriteVarUInt((ulong)(ran.Last - ran.First));
+
+			// The entity can have vectors the commands don't carry.
+			InputCodec.WriteFrame(_entry, ran.Frame.WithoutEvents(), default, InputActionSet.MaxVectors);
+			_entry.WriteVarUInt((ulong)ran.Frame.Events.Count);
+
+			foreach (Tag eventTag in ran.Frame.Events)
+			{
+				_entry.WriteVarUInt(InputCommand.EventIndex(_session.TagsManager, eventTag));
+			}
+		}
 	}
 
 	private void WriteSpawnKey(SpawnKey key, long tick)
@@ -1620,6 +1674,22 @@ public sealed class ReplicationServer
 				_entry.WriteVarUInt((ulong)attribute.CalculationType);
 				_entry.WriteVarUInt((ulong)attribute.FinalChannel);
 				_entry.WriteVarInt(attribute.Value);
+			}
+		}
+
+		// Its owner goes on with it from here, tick for tick.
+		bool clock = forOwner && effect.ClockStamp > acked;
+		_entry.WriteBool(clock);
+
+		if (clock)
+		{
+			_entry.WriteFloat(effect.EndEarly);
+			_entry.WriteBool(effect.NextTick is not null);
+
+			if (effect.NextTick is long next)
+			{
+				_entry.WriteVarInt(next - tick);
+				_entry.WriteFloat(effect.NextEarly);
 			}
 		}
 

@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Statescript.Ports;
 
 namespace Gamesmiths.Forge.Statescript.Nodes.State;
@@ -77,7 +78,7 @@ public class TimerNode(bool restartOnRetrigger = false) : StateNode<TimerNodeCon
 			return;
 		}
 
-		if (nodeContext.ElapsedTime >= duration)
+		if (SteppedTime.HasPassed(nodeContext.ElapsedTime, duration))
 		{
 			DeactivateNodeAndEmitMessage(graphContext, OnTimerEndPort);
 		}

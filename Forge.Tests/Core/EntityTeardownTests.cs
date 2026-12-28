@@ -79,6 +79,26 @@ public class EntityTeardownTests(TagsAndCuesFixture fixture) : IClassFixture<Tag
 
 	[Fact]
 	[Trait("Teardown", null)]
+	public void Teardown_ends_everything_despite_a_throw()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		int baseValue = entity.PlayerAttributeSet.Attribute1.CurrentValue;
+		entity.Abilities.GrantAbilityPermanently(new AbilityData("Granted"), 1, LevelComparison.None, entity);
+		Apply(entity, entity, Buff("Haste", DurationType.HasDuration));
+		Apply(entity, entity, Buff("Aura", DurationType.Infinite));
+		entity.Abilities.OnAbilityRemoved += _ => throw new InvalidOperationException("ability");
+		entity.EffectsManager.OnActiveEffectRemoved += (_, _) => throw new InvalidOperationException("effect");
+
+		Action teardown = () => EntitySimulation.Teardown(entity);
+
+		teardown.Should().Throw<InvalidOperationException>().WithMessage("ability", "the first one comes out");
+		entity.Abilities.GrantedAbilities.Should().BeEmpty();
+		entity.EffectsManager.GetActiveEffects().Should().BeEmpty();
+		entity.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(baseValue);
+	}
+
+	[Fact]
+	[Trait("Teardown", null)]
 	public void Nothing_applies_to_a_torn_down_entity_not_even_what_its_effects_apply_as_they_end()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);

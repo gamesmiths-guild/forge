@@ -210,6 +210,13 @@ public sealed class EntityHistory
 		return _inputs[Slot(tick)];
 	}
 
+	// Has a held tick run with another frame the next time it runs again.
+	internal void RewriteInput(long tick, in InputFrame frame)
+	{
+		ThrowIfNotHeld(tick);
+		_inputs[Slot(tick)] = frame;
+	}
+
 	private void ThrowIfNotHeld(long tick)
 	{
 		if (_count == 0 || tick < OldestTick || tick > _newestTick)

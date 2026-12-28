@@ -384,7 +384,7 @@ public sealed class EntityAttribute
 		{
 			int cache = PendingValueChange;
 			PendingValueChange = 0;
-			OnValueChanged?.Invoke(this, cache);
+			Listeners.Raise(OnValueChanged, this, cache);
 		}
 	}
 
@@ -456,7 +456,7 @@ public sealed class EntityAttribute
 
 		if (CurrentValue != previous)
 		{
-			OnValueChanged?.Invoke(this, CurrentValue - previous);
+			Listeners.Raise(OnValueChanged, this, CurrentValue - previous);
 		}
 	}
 
@@ -473,7 +473,7 @@ public sealed class EntityAttribute
 
 		if (CurrentValue != previous)
 		{
-			OnValueChanged?.Invoke(this, CurrentValue - previous);
+			Listeners.Raise(OnValueChanged, this, CurrentValue - previous);
 		}
 	}
 
@@ -512,7 +512,7 @@ public sealed class EntityAttribute
 
 		if (CurrentValue != previous)
 		{
-			OnValueChanged?.Invoke(this, CurrentValue - previous);
+			Listeners.Raise(OnValueChanged, this, CurrentValue - previous);
 		}
 	}
 

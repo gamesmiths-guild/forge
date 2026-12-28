@@ -59,6 +59,69 @@ public class EffectsManagerEventsTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 	}
 
 	[Theory]
+	[Trait("Lifecycle", null)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void An_effect_ends_whole_despite_a_throw(bool byComponent)
+	{
+		TestEntity target = CreateEntity();
+		var tag = Tag.RequestTag(_tagsManager, "simple.tag");
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+		ActiveEffectHandle handle = ApplyEffect(
+			target,
+			new EffectData(
+				"Ending",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						TargetAttribute,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(5))),
+				],
+				effectComponents:
+				[
+					.. byComponent ? [new ThrowingAsItEndsComponent()] : Array.Empty<IEffectComponent>(),
+					new ModifierTagsEffectComponent(new TagContainer(_tagsManager, [tag])),
+				]))!;
+		int removals = 0;
+
+		target.EffectsManager.OnActiveEffectRemoved += (_, _) =>
+		{
+			removals++;
+			throw new InvalidOperationException("handler");
+		};
+
+		Action remove = () => target.EffectsManager.RemoveEffect(handle);
+
+		remove.Should().Throw<InvalidOperationException>()
+			.WithMessage(byComponent ? "component" : "handler", "the first one comes out");
+		removals.Should().Be(1);
+		handle.IsValid.Should().BeFalse();
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+		target.Tags.AllTags.HasTag(tag).Should().BeFalse();
+		target.PlayerAttributeSet.Attribute1.CurrentValue.Should().Be(value);
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_update_ends_every_expired_effect_despite_a_throw()
+	{
+		TestEntity target = CreateEntity();
+		ActiveEffectHandle first = ApplyEffect(target, CreateEffectData(DurationType.HasDuration))!;
+		ActiveEffectHandle second = ApplyEffect(target, CreateEffectData(DurationType.HasDuration))!;
+
+		target.EffectsManager.OnActiveEffectRemoved += (handle, _) =>
+			throw new InvalidOperationException(handle == first ? "first" : "second");
+
+		Action update = () => target.EffectsManager.UpdateEffects(1000);
+
+		update.Should().Throw<InvalidOperationException>().WithMessage("first");
+		first.IsValid.Should().BeFalse();
+		second.IsValid.Should().BeFalse();
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+	}
+
+	[Theory]
 	[Trait("Stacking", null)]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -497,6 +560,18 @@ public class EffectsManagerEventsTests(TagsAndCuesFixture tagsAndCuesFixture) : 
 				Entries.Add("StackDenied");
 				StackDenials.Add((effect, handle));
 			};
+		}
+	}
+
+	private sealed class ThrowingAsItEndsComponent : IEffectComponent
+	{
+		public void OnActiveEffectUnapplied(
+			IForgeEntity target,
+			in ActiveEffectEvaluatedData activeEffectEvaluatedData,
+			bool removed,
+			EffectRemovalReason reason)
+		{
+			throw new InvalidOperationException("component");
 		}
 	}
 

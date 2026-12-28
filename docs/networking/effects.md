@@ -109,14 +109,14 @@ A run's graph passes the source on the same way. What it applies, grants or look
 
 An effect's end is sent as a tick, so an effect that's only running sends nothing at all, however long it runs. A client works out what's left from the newest state it holds. A client that joins late, or an entity that comes back into relevancy, hears the same end, so what's left is right from the start.
 
-A periodic effect's period follows from its level and data, and its next execution isn't sent. Each execution changes only `ExecutionCount`, which travels on its own in a few bytes.
+A periodic effect's period follows from its level and data. Each execution changes only `ExecutionCount`, which travels on its own in a few bytes. The owner of the entity it's on also hears when the effect next executes, as it's applied and when its period changes or starts over, and goes on from there in the same ticks as the server. For a duration that isn't a whole number of ticks, the owner hears how far into its last tick it ends too.
 
 ## The wire
 
 An effect is a record in the entity's entry, after its executed cues: its instance number, then whichever of these the client hasn't acknowledged.
 
 - **What it is**, once: its index in the registry, for the entity's owner whether it landed from outside the entity's ticks and after which tick, and its custom data, that it has none, or that it has some that can't be sent.
-- **How it is**, when any of it changes: level, stacks, whether it's inhibited, for a timed effect its evaluated duration and how many ticks after this packet's it ends, owner and source ids, and set-by-caller values. An effect whose own level went on after it was applied sends that too. The owner of the entity it's on, when it predicts the entity, also gets the set-by-caller values it was applied with where they've changed since, and the attribute values it took a snapshot of, once.
+- **How it is**, when any of it changes: level, stacks, whether it's inhibited, for a timed effect its evaluated duration and how many ticks after this packet's it ends, owner and source ids, and set-by-caller values. An effect whose own level went on after it was applied sends that too. The owner of the entity it's on, when it predicts the entity, also gets the set-by-caller values it was applied with where they've changed since, and the attribute values it took a snapshot of, once. It also gets, when they change, how far into its last tick it ends and, for a periodic one, the tick it next executes in and how far into it.
 - **How often it executed**, when that changes.
 
 A removal is the instance number and whether the effect expired. A record costs about 20 bytes the first time, and an effect in steady state costs nothing.

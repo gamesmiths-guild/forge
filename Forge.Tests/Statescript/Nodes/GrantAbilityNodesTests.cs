@@ -60,6 +60,33 @@ public class GrantAbilityNodesTests(TagsAndCuesFixture tagsAndCuesFixture) : ICl
 		removedHandle.Should().BeNull();
 	}
 
+	[Fact]
+	[Trait("Graph", "GrantAbility")]
+	public void Grant_ability_node_takes_back_a_grant_whose_listener_threw()
+	{
+		var owner = new TestEntity(_tagsManager, _cuesManager);
+		var graph = new Graph();
+		graph.VariableDefinitions.DefineObjectVariable("abilityData", new AbilityData("Granted"));
+		graph.VariableDefinitions.DefineObjectVariable<IForgeEntity>("target", owner);
+
+		var grantNode = new GrantAbilityNode();
+		grantNode.BindInput(GrantAbilityNode.AbilityDataInput, "abilityData");
+		grantNode.BindInput(GrantAbilityNode.EntityInput, "target");
+		graph.AddNode(grantNode);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			grantNode.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+		owner.Abilities.OnAbilityGranted += _ => throw new InvalidOperationException("listener");
+		var processor = new GraphProcessor(graph);
+
+		processor.Invoking(x => x.StartGraph()).Should().Throw<InvalidOperationException>().WithMessage("listener");
+		owner.Abilities.GrantedAbilities.Should().ContainSingle();
+
+		processor.StopGraph();
+
+		owner.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
 	[Theory]
 	[Trait("Graph", "GrantAbility")]
 	[InlineData(true)]

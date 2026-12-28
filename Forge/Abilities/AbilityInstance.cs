@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Tags;
@@ -83,7 +84,7 @@ internal sealed class AbilityInstance
 		Target = target;
 		TargetId = target?.NetworkId.Value ?? 0;
 		Handle = new AbilityInstanceHandle(this);
-		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
+		IsFromOutside = ability.Owner.EffectsManager.FromOutside && !ability.Owner.Abilities.IsStartingOwnRun;
 		AfterTick = ability.Owner.EffectsManager.ChangeTick;
 		Level = ability.Level;
 		Magnitude = magnitude;
@@ -182,33 +183,34 @@ internal sealed class AbilityInstance
 		abilities.BeginChange();
 		int? outer = abilities.EnterRunChange(RunsOnOwner);
 
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			if (hasTags)
 			{
-				RemoveActivationState();
+				RemoveActivationState(ref failure);
 			}
+
+			IsActive = false;
+			EffectsManager effects = _ability.Owner.EffectsManager;
+			EndedAfterTick = effects.ChangeTick;
+			_ability.OnInstanceEnded(this, wasCanceled, ref failure);
 		}
 		finally
 		{
-			try
-			{
-				IsActive = false;
-				EffectsManager effects = _ability.Owner.EffectsManager;
-				EndedAfterTick = effects.ChangeTick;
-				_ability.OnInstanceEnded(this, wasCanceled);
-			}
-			finally
-			{
-				_isEnding = false;
-				abilities.SharedRunDepth = outer;
-				abilities.EndChange();
-			}
+			_isEnding = false;
+			abilities.SharedRunDepth = outer;
+			abilities.EndChange();
 		}
+
+		failure?.Throw();
 	}
 
 	private void ApplyActivationState()
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			// Apply activation-owned tags.
@@ -217,7 +219,12 @@ internal sealed class AbilityInstance
 				_ability.Owner.Tags.AddModifierTags(_ability.AbilityData.ActivationOwnedTags);
 			}
 		}
-		finally
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
+
+		try
 		{
 			// Block abilities with tags while this instance is active.
 			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
@@ -226,9 +233,15 @@ internal sealed class AbilityInstance
 				_ability.Owner.Abilities.BlockedAbilityTags.AddModifierTags(blockTags);
 			}
 		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		failure?.Throw();
 	}
 
-	private void RemoveActivationState()
+	private void RemoveActivationState(ref ExceptionDispatchInfo? failure)
 	{
 		try
 		{
@@ -238,7 +251,12 @@ internal sealed class AbilityInstance
 				_ability.Owner.Tags.RemoveModifierTags(_ability.AbilityData.ActivationOwnedTags);
 			}
 		}
-		finally
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		try
 		{
 			// Unblock abilities with tags for this instance.
 			TagContainer? blockTags = _ability.AbilityData.BlockAbilitiesWithTag;
@@ -246,6 +264,10 @@ internal sealed class AbilityInstance
 			{
 				_ability.Owner.Abilities.BlockedAbilityTags.RemoveModifierTags(blockTags);
 			}
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 	}
 }

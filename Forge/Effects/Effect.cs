@@ -138,8 +138,7 @@ public class Effect
 	public void LevelUp()
 	{
 		Level++;
-		NotifyApplications(changedSetByCaller: null);
-		OnLevelChanged?.Invoke(Level);
+		NotifyChange(changedSetByCaller: null);
 	}
 
 	/// <summary>
@@ -149,8 +148,7 @@ public class Effect
 	public void SetLevel(int level)
 	{
 		Level = level;
-		NotifyApplications(changedSetByCaller: null);
-		OnLevelChanged?.Invoke(Level);
+		NotifyChange(changedSetByCaller: null);
 	}
 
 	/// <summary>
@@ -161,14 +159,17 @@ public class Effect
 	public void SetSetByCallerMagnitude(Tag identifierTag, float magnitude)
 	{
 		DataTag[identifierTag] = magnitude;
-		NotifyApplications(identifierTag);
-		OnSetByCallerFloatChanged?.Invoke(identifierTag, magnitude);
+		NotifyChange(identifierTag, magnitude);
 	}
 
+	// Executes the effect, for the given application of it unless it's an instant one. A handler that throws doesn't
+	// keep the rest of the execution from following, and the first exception comes out.
 	internal static void Execute(
 		in EffectEvaluatedData effectEvaluatedData,
-		IEffectComponent[]? componentInstances)
+		IEffectComponent[] componentInstances,
+		ActiveEffect? application = null)
 	{
+		ExceptionDispatchInfo? failure = null;
 		CustomExecution[] customExecutions = effectEvaluatedData.Effect.EffectData.CustomExecutions;
 		EntityAttributes targetAttributes = effectEvaluatedData.Target.Attributes;
 
@@ -177,17 +178,19 @@ public class Effect
 		AttributeSet[] attributeSets = [.. targetAttributes.AttributeSets];
 		AttributeChangeSet hookChanges = targetAttributes.BeginChanges();
 
-		try
+		foreach (AttributeSet attributeSet in attributeSets)
 		{
-			for (int i = 0; i < attributeSets.Length; i++)
+			try
 			{
-				attributeSets[i].NotifyPreEffectExecute(effectEvaluatedData);
+				attributeSet.NotifyPreEffectExecute(effectEvaluatedData);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-		finally
-		{
-			targetAttributes.EndChanges(hookChanges);
-		}
+
+		targetAttributes.EndChanges(hookChanges);
 
 		// Tallied per execution, and closed before any hook runs, so the cues report what this execution did to the
 		// attributes and nothing an executed hook goes on to apply.
@@ -213,13 +216,27 @@ public class Effect
 					continue;
 				}
 
-				allModifiers.AddRange(execution.EvaluateExecution(
-					effectEvaluatedData.Effect,
-					effectEvaluatedData.Target,
-					effectEvaluatedData));
+				try
+				{
+					allModifiers.AddRange(execution.EvaluateExecution(
+						effectEvaluatedData.Effect,
+						effectEvaluatedData.Target,
+						effectEvaluatedData));
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 
-			effectEvaluatedData.RefreshCustomCueParameters();
+			try
+			{
+				effectEvaluatedData.RefreshCustomCueParameters();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 
 			foreach (ModifierEvaluatedData modifier in allModifiers)
 			{
@@ -264,26 +281,41 @@ public class Effect
 
 		targetAttributes.BeginChanges(hookChanges);
 
-		try
+		foreach (AttributeSet attributeSet in attributeSets)
 		{
-			for (int i = 0; i < attributeSets.Length; i++)
+			try
 			{
-				attributeSets[i].NotifyPostEffectExecute(effectEvaluatedData);
+				attributeSet.NotifyPostEffectExecute(effectEvaluatedData);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-		finally
-		{
-			targetAttributes.EndChanges(hookChanges);
-			targetAttributes.ReleaseChanges(hookChanges);
-		}
 
-		effectEvaluatedData.Target.EffectsManager.OnEffectExecuted_InternalCall(
-			effectEvaluatedData,
-			componentInstances,
-			changes);
+		targetAttributes.EndChanges(hookChanges);
+		targetAttributes.ReleaseChanges(hookChanges);
+
+		ExceptionDispatchInfo? telling =
+			effectEvaluatedData.Target.EffectsManager.OnEffectExecuted_InternalCall(
+				effectEvaluatedData,
+				componentInstances,
+				application,
+				changes);
+		failure ??= telling;
 
 		targetAttributes.ReleaseChanges(changes);
-		targetAttributes.ApplyPendingValueChanges();
+
+		try
+		{
+			targetAttributes.ApplyPendingValueChanges();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		failure?.Throw();
 	}
 
 	// Another effect with the same data, ownership, level, values and last reads, applied to nothing.
@@ -573,22 +605,24 @@ public class Effect
 		return true;
 	}
 
-	// Tells each live application the level changed, or the given set-by-caller value did.
-	private void NotifyApplications(Tag? changedSetByCaller)
+	// Tells each live application the level changed, or the given set-by-caller value did, and then the listeners. One
+	// that throws doesn't keep the rest from hearing of it, and the first exception comes out.
+	private void NotifyChange(Tag? changedSetByCaller, float magnitude = 0)
 	{
+		ExceptionDispatchInfo? failure = null;
 		int count = CopyApplications(out ActiveEffect[] applications);
 
-		try
+		for (int i = 0; i < count; i++)
 		{
-			for (int i = 0; i < count; i++)
+			ActiveEffect application = applications[i];
+
+			if (application.Effect != this || !application.IsAttachedToEffect)
 			{
-				ActiveEffect application = applications[i];
+				continue;
+			}
 
-				if (application.Effect != this || !application.IsAttachedToEffect)
-				{
-					continue;
-				}
-
+			try
+			{
 				if (changedSetByCaller is Tag tag)
 				{
 					application.OnEffectSetByCallerFloatChanged(tag);
@@ -598,11 +632,31 @@ public class Effect
 					application.OnEffectLevelChanged();
 				}
 			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
-		finally
+
+		ReleaseApplications(applications, count);
+
+		try
 		{
-			ReleaseApplications(applications, count);
+			if (changedSetByCaller is Tag changed)
+			{
+				Listeners.Raise(OnSetByCallerFloatChanged, changed, magnitude);
+			}
+			else
+			{
+				Listeners.Raise(OnLevelChanged, Level);
+			}
 		}
+		catch (Exception) when (failure is not null)
+		{
+			failure.Throw();
+		}
+
+		failure?.Throw();
 	}
 
 	private int CopyApplications(out ActiveEffect[] applications)

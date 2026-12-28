@@ -332,6 +332,6 @@ public class EntityTags
 	private void NotifyTagsChanged()
 	{
 		OnTagsTracked?.Invoke(AllTags);
-		OnTagsChanged?.Invoke(AllTags);
+		Listeners.Raise(OnTagsChanged, AllTags);
 	}
 }

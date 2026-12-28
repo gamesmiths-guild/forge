@@ -38,6 +38,16 @@ internal sealed class ServerEffect(
 
 	public long EndTick { get; set; }
 
+	// How long before that tick's end it ends.
+	public float EndEarly { get; set; }
+
+	// The tick a periodic effect next executes in as of another, and how long before that tick's end it's due.
+	public long? NextTick { get; set; }
+
+	public float NextEarly { get; set; }
+
+	public long ClockTick { get; set; }
+
 	public uint OwnerId { get; set; }
 
 	public uint SourceId { get; set; }

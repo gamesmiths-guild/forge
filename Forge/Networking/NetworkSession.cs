@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Networking.Messages;
 using Gamesmiths.Forge.Networking.Replication;
@@ -116,8 +117,8 @@ public sealed class NetworkSession
 	/// as hearing from it. On a client it comes in any state: the transport orders a channel's reliable packets only
 	/// with each other, so one the server sends as a client joins can arrive before the welcome.</para>
 	/// <para>A handler that finds a packet makes no sense throws <see cref="MalformedPacketException"/>, and the packet
-	/// is dropped and counted in <see cref="MalformedPackets"/>, and the client's, like the session's own. Without a
-	/// handler, such packets are dropped.</para>
+	/// is dropped, reaches no other handler, and is counted in <see cref="MalformedPackets"/>, and the client's, like
+	/// the session's own. Without a handler, such packets are dropped.</para>
 	/// </remarks>
 	public event GamePacketHandler? GamePacketReceived;
 
@@ -230,6 +231,9 @@ public sealed class NetworkSession
 	/// Gets how many packets couldn't be read and were dropped.
 	/// </summary>
 	public long MalformedPackets { get; private set; }
+
+	// The last tick whose input TakeInput handed to the clients' entities, rather than the host itself.
+	internal long? InputTakenAt { get; private set; }
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="NetworkSession"/> class over a transport. Whether it's the server
@@ -366,6 +370,8 @@ public sealed class NetworkSession
 			return;
 		}
 
+		// The whole window's, since the host can have put commands there itself.
+		Mirror?.NoteSent(Input.Commands);
 		_writer.Clear();
 		Input.Write(_writer);
 		Transport.Send(PeerId.Server, Protocol.InputChannel, reliable: false, _writer.WrittenBytes);
@@ -388,6 +394,9 @@ public sealed class NetworkSession
 			throw new InvalidOperationException("Only the server takes input.");
 		}
 
+		InputTakenAt = tick;
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (NetworkPeer peer in _readyPeers)
 		{
 			InputDelivery delivery = peer.Input.Take(tick, out InputCommand command);
@@ -399,8 +408,19 @@ public sealed class NetworkSession
 			}
 
 			Replication.DeliverInput(peer.Id, command, raisableEvents);
-			InputTaken?.Invoke(peer, command, delivery);
+
+			// A listener that throws costs the other clients no input.
+			try
+			{
+				Listeners.Raise(InputTaken, peer, command, delivery);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -477,7 +497,7 @@ public sealed class NetworkSession
 				_readyPeers.Remove(left);
 				Replication!.RemoveClient(left);
 				Replication.LagCompensation.ForgetPeer(left.Id);
-				PeerLeft?.Invoke(left);
+				Listeners.Raise(PeerLeft, left);
 			}
 
 			return;
@@ -506,13 +526,43 @@ public sealed class NetworkSession
 		}
 		catch (MalformedPacketException)
 		{
-			MalformedPackets++;
+			CountMalformed(received.Peer);
+		}
+	}
 
-			if (IsServer && _peers.TryGetValue(received.Peer, out NetworkPeer? peer))
+	private void CountMalformed(PeerId from)
+	{
+		MalformedPackets++;
+
+		if (IsServer && _peers.TryGetValue(from, out NetworkPeer? peer))
+		{
+			peer.MalformedPackets++;
+		}
+	}
+
+	private void RaiseGamePacket(PeerId from, byte channel, ReadOnlyMemory<byte> payload)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (GamePacketHandler listener in Delegate.EnumerateInvocationList(GamePacketReceived))
+		{
+			try
 			{
-				peer.MalformedPackets++;
+				listener(from, channel, payload);
+			}
+			catch (MalformedPacketException)
+			{
+				// The packet is dropped, so it isn't handed to anyone else.
+				CountMalformed(from);
+				break;
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
+
+		failure?.Throw();
 	}
 
 	private void OnServerPacket(in TransportEvent received)
@@ -527,7 +577,7 @@ public sealed class NetworkSession
 
 		if (channel >= Protocol.FirstGameChannel)
 		{
-			GamePacketReceived?.Invoke(received.Peer, channel, received.Payload);
+			RaiseGamePacket(received.Peer, channel, received.Payload);
 			return;
 		}
 
@@ -606,9 +656,9 @@ public sealed class NetworkSession
 		{
 			new RefusedMessage(reason).Write(_writer);
 			Transport.Send(peer.Id, Protocol.ControlChannel, reliable: true, _writer.WrittenBytes);
-			PeerRefused?.Invoke(peer.Id, reason);
 			_peers.Remove(peer.Id);
 			_refused.Add(new RefusedPeer(peer.Id, _localTime + RefusalLinger));
+			Listeners.Raise(PeerRefused, peer.Id, reason);
 			return;
 		}
 
@@ -618,7 +668,7 @@ public sealed class NetworkSession
 		peer.IsReady = true;
 		_readyPeers.Add(peer);
 		Replication!.AddClient(peer);
-		PeerJoined?.Invoke(peer);
+		Listeners.Raise(PeerJoined, peer);
 	}
 
 	private void OnPing(NetworkPeer peer, PingMessage ping)
@@ -635,7 +685,7 @@ public sealed class NetworkSession
 
 		if (channel >= Protocol.FirstGameChannel)
 		{
-			GamePacketReceived?.Invoke(received.Peer, channel, received.Payload);
+			RaiseGamePacket(received.Peer, channel, received.Payload);
 			return;
 		}
 

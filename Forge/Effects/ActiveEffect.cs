@@ -20,8 +20,6 @@ namespace Gamesmiths.Forge.Effects;
 /// </summary>
 internal sealed class ActiveEffect
 {
-	private const double Epsilon = 0.00001;
-
 	private readonly HashSet<Tag> _nonSnapshotSetByCallerTags;
 
 	private readonly List<EntityAttributes> _attributeDependencies = [];
@@ -31,7 +29,15 @@ internal sealed class ActiveEffect
 
 	private double _internalTime;
 
+	internal delegate void ComponentCall(
+		IEffectComponent component,
+		IForgeEntity target,
+		in ActiveEffectEvaluatedData activeEffectEvaluatedData);
+
 	internal ActiveEffectHandle Handle { get; }
+
+	// Whether it stands on its target: from its application, after its components heard of it, until its removal.
+	internal bool IsApplied { get; private set; }
 
 	// The Effect's list of live applications, threaded through them. See Effect.AttachApplication.
 	internal ActiveEffect? PreviousApplication { get; set; }
@@ -61,7 +67,10 @@ internal sealed class ActiveEffect
 
 	internal bool IsExpired => EffectData.DurationData.DurationType ==
 		DurationType.HasDuration &&
-		RemainingDuration <= 0;
+		SteppedTime.HasPassed(0, RemainingDuration);
+
+	// How long until the next of its periodic executions.
+	internal double UntilNextExecution => NextPeriodicTick - _internalTime;
 
 	// What each of the effect's cues was last applied or updated with, or null while its persistent cues aren't
 	// applied: the application didn't fire them. Replaced rather than changed, so a snapshot can share it.
@@ -82,6 +91,14 @@ internal sealed class ActiveEffect
 	/// allowing stateful components to maintain per-effect-instance state.
 	/// </remarks>
 	internal IEffectComponent[] ComponentInstances { get; }
+
+	// How many of its components, from the first, have been told of its start. The others hear nothing of it: a
+	// handler can change or end it while they're being told.
+	internal int StartedComponents { get; set; }
+
+	// What its components are told of it.
+	internal ActiveEffectEvaluatedData ComponentData =>
+		new(Handle, EffectEvaluatedData, RemainingDuration, NextPeriodicTick, ExecutionCount);
 
 	// A client's copy of an effect active on the server: it holds what the server says and runs nothing.
 	internal bool IsMirror { get; }
@@ -185,15 +202,18 @@ internal sealed class ActiveEffect
 		}
 	}
 
-	internal void Apply(bool reApplication = false, bool inhibited = false)
+	internal void Apply(bool reApplication = false)
 	{
 		if (!reApplication)
 		{
+			IsApplied = true;
 			ExecutionCount = 0;
 			_internalTime = 0;
-			IsInhibited = inhibited;
 			RemainingDuration = EffectEvaluatedData.Duration;
 			HoldOrder = HoldSequence.Next();
+
+			// A change that came as it started can have bound it already.
+			DetachAttributeBindings();
 
 			foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
 			{
@@ -202,7 +222,10 @@ internal sealed class ActiveEffect
 
 			RegisterAttributeDependencies();
 
-			Effect.AttachApplication(this);
+			if (!IsAttachedToEffect)
+			{
+				Effect.AttachApplication(this);
+			}
 		}
 
 		if (EffectData.PeriodicData.HasValue)
@@ -233,6 +256,7 @@ internal sealed class ActiveEffect
 
 		if (!reApplication)
 		{
+			IsApplied = false;
 			StackCount = 0;
 
 			foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
@@ -246,15 +270,18 @@ internal sealed class ActiveEffect
 		}
 	}
 
-	internal bool AddStack(Effect effect, int stacks = 1)
+	// Whether the stack was added. It lands whole even if a handler throws, and the first exception is handed back.
+	internal bool AddStack(Effect effect, out ExceptionDispatchInfo? failure, int stacks = 1)
 	{
-		Validation.Assert(
-			EffectData.StackingData.HasValue,
-			"StackingData should never be null at this point.");
+		failure = null;
 
 		Validation.Assert(
 			stacks > 0,
 			"Number of stacks should be higher than 1.");
+
+		Validation.Assert(
+			EffectData.StackingData.HasValue,
+			"StackingData should never be null at this point.");
 
 		bool hasChanges = false;
 		bool resetStacks = false;
@@ -362,9 +389,6 @@ internal sealed class ActiveEffect
 			hasChanges = true;
 		}
 
-		// The stack has landed by now, so a handler that throws doesn't keep the rest of it from following, and the
-		// first exception comes out.
-		ExceptionDispatchInfo? failure = null;
 		bool changesOwner = evaluatedEffect != Effect;
 
 		try
@@ -402,7 +426,7 @@ internal sealed class ActiveEffect
 		}
 
 		// A handler of the change can have ended the effect.
-		if (stackingData.ExecuteOnSuccessfulApplication == true && Handle.IsValid && !IsInhibited)
+		if (stackingData.ExecuteOnSuccessfulApplication == true && IsApplied && !IsInhibited)
 		{
 			try
 			{
@@ -414,54 +438,95 @@ internal sealed class ActiveEffect
 			}
 		}
 
-		failure?.Throw();
 		return true;
 	}
 
-	internal void RemoveStack(EffectRemovalReason reason)
+	// Takes a stack off, whole even if a handler throws, and hands the first exception back.
+	internal ExceptionDispatchInfo? RemoveStack(EffectRemovalReason reason)
 	{
 		bool removed = StackCount == 1;
 
 		if (removed)
 		{
 			Unapply();
-			return;
+			return null;
 		}
 
-		EffectEvaluatedData.Target.EffectsManager.OnActiveEffectUnapplied_InternalCall(this, reason);
+		ExceptionDispatchInfo? failure =
+			EffectEvaluatedData.Target.EffectsManager.OnActiveEffectUnapplied_InternalCall(this, reason);
 
-		StackCount--;
-		ReapplyEffect(Effect, isStackingCall: true);
+		// A component that hears of it can end the effect.
+		if (Handle.IsValid)
+		{
+			StackCount--;
+
+			try
+			{
+				ReapplyEffect(Effect, isStackingCall: true);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		return failure;
 	}
 
+	// Calls each component that was told of the effect's start, until one ends the effect. One that throws doesn't keep
+	// the others from hearing, and the first exception is handed back.
+	internal ExceptionDispatchInfo? TellComponents(ComponentCall call)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		for (int i = 0; i < StartedComponents && Handle.IsValid; i++)
+		{
+			try
+			{
+				call(ComponentInstances[i], EffectEvaluatedData.Target, ComponentData);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		return failure;
+	}
+
+	// A handler that throws doesn't keep the effect from advancing, and the first exception comes out.
 	internal void Update(double deltaTime)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		if (EffectData.DurationData.DurationType == DurationType.HasDuration)
 		{
 			RemainingDuration -= deltaTime;
 
 			if (IsExpired)
 			{
-				ExecutePeriodicEffects(deltaTime + RemainingDuration);
+				ExecutePeriodicEffects(deltaTime + RemainingDuration, ref failure);
 
 				if (EffectData.StackingData.HasValue &&
 					EffectData.StackingData.Value.ExpirationPolicy ==
 					StackExpirationPolicy.RemoveSingleStackAndRefreshDuration)
 				{
-					while (StackCount >= 1 && RemainingDuration <= Epsilon)
+					while (StackCount >= 1 && IsExpired)
 					{
-						RemoveStack(EffectRemovalReason.Expired);
+						ExceptionDispatchInfo? removing = RemoveStack(EffectRemovalReason.Expired);
+						failure ??= removing;
 
 #pragma warning disable S2589 // Boolean expressions should not be gratuitous
 						if (StackCount > 0)
 #pragma warning restore S2589 // Boolean expressions should not be gratuitous
 						{
 							double periodicDelta = Math.Min(-RemainingDuration, EffectEvaluatedData.Duration);
-							ExecutePeriodicEffects(periodicDelta);
+							ExecutePeriodicEffects(periodicDelta, ref failure);
 							RemainingDuration += EffectEvaluatedData.Duration;
 						}
 					}
 
+					failure?.Throw();
 					return;
 				}
 
@@ -469,15 +534,24 @@ internal sealed class ActiveEffect
 			}
 			else
 			{
-				ExecutePeriodicEffects(deltaTime);
+				ExecutePeriodicEffects(deltaTime, ref failure);
 			}
 		}
 		else
 		{
-			ExecutePeriodicEffects(deltaTime);
+			ExecutePeriodicEffects(deltaTime, ref failure);
 		}
 
-		EffectEvaluatedData.Target.Attributes.ApplyPendingValueChanges();
+		try
+		{
+			EffectEvaluatedData.Target.Attributes.ApplyPendingValueChanges();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		failure?.Throw();
 	}
 
 	internal void SetMirrored(int level, int stackCount, float duration, bool isInhibited)
@@ -509,12 +583,13 @@ internal sealed class ActiveEffect
 		own.AttachApplication(this);
 	}
 
-	// Puts the effect as the server says it is, on the client predicting its target. A level, set by caller values or
-	// a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed applies. It
-	// takes all of it even if a handler throws, and the first exception is handed back.
+	// Puts the effect as the server says a tick left it, on the client predicting its target. A level, set by caller
+	// values or a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed
+	// applies. It takes all of it even if a handler throws, and the first exception is handed back.
 	internal ExceptionDispatchInfo? TakeServerState(
 		ServerEffect server,
-		double? remainingDuration,
+		long tick,
+		double fixedDeltaTime,
 		int executionCount)
 	{
 		ExceptionDispatchInfo? failure = null;
@@ -557,9 +632,16 @@ internal sealed class ActiveEffect
 			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
-		if (remainingDuration is double remaining)
+		if (server.IsTimed)
 		{
-			RemainingDuration = remaining;
+			RemainingDuration = Math.Max(((server.EndTick - tick) * fixedDeltaTime) - server.EndEarly, 0);
+		}
+
+		// Before the tick it's known for, its clock is the one it started with here.
+		if (server.NextTick is long next && tick >= server.ClockTick)
+		{
+			double until = ((next - tick) * fixedDeltaTime) - server.NextEarly;
+			NextPeriodicTick = _internalTime + SteppedTime.UntilNext(until, EffectEvaluatedData.Period);
 		}
 
 		ExecutionCount = executionCount;
@@ -607,7 +689,7 @@ internal sealed class ActiveEffect
 			EffectEvaluatedData now = EffectEvaluatedData.Copy();
 			now.ReEvaluate(Effect, StackCount);
 
-			if (Math.Abs(now.Duration - EffectEvaluatedData.Duration) > Epsilon
+			if (!SteppedTime.AreSame(EffectEvaluatedData.Duration, now.Duration)
 				|| ModifiersChanged(EffectEvaluatedData.ModifiersEvaluatedData, now.ModifiersEvaluatedData))
 			{
 				UpdateEffectEvaluation();
@@ -659,6 +741,7 @@ internal sealed class ActiveEffect
 	internal ExceptionDispatchInfo? RestoreSnapshot(ActiveEffectSnapshot snapshot)
 	{
 		Handle.Restore(this);
+		IsApplied = true;
 		RemainingDuration = snapshot.RemainingDuration;
 		NextPeriodicTick = snapshot.NextPeriodicTick;
 		_internalTime = snapshot.InternalTime;
@@ -799,12 +882,21 @@ internal sealed class ActiveEffect
 		Effect.AttachApplication(this);
 	}
 
-	internal bool RebuildAfterAttributeChange()
+	internal bool RebuildAfterAttributeChange(ref ExceptionDispatchInfo? failure)
 	{
 		float previousDuration = EffectEvaluatedData.Duration;
 		ModifierEvaluatedData[] previousModifiers = EffectEvaluatedData.ModifiersEvaluatedData;
 
-		EffectEvaluatedData.ReEvaluate(Effect, StackCount);
+		// A calculator that throws leaves the effect without modifiers.
+		try
+		{
+			EffectEvaluatedData.ReEvaluate(Effect, StackCount);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
 		EffectEvaluatedData.RefreshAttributesToCapture();
 
 		foreach (EntityAttribute attribute in EffectEvaluatedData.AttributesToCapture)
@@ -822,26 +914,29 @@ internal sealed class ActiveEffect
 		{
 			float updatedDuration = EffectEvaluatedData.Duration;
 
-			durationChanged = previousDuration > updatedDuration + Epsilon
-				|| previousDuration < updatedDuration - Epsilon;
+			durationChanged = !SteppedTime.AreSame(previousDuration, updatedDuration);
 
 			if (durationChanged)
 			{
 				RemainingDuration += updatedDuration - previousDuration;
 			}
 
-			if (RemainingDuration <= 0
-				&& EffectData.DurationData.DurationType == DurationType.HasDuration
-				&& StackCount == 1)
+			if (IsExpired && StackCount == 1)
 			{
 				Unapply();
-				EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this);
+				EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this, ref failure);
 
 				return false;
 			}
 		}
 
 		return durationChanged || ModifiersChanged(previousModifiers, EffectEvaluatedData.ModifiersEvaluatedData);
+	}
+
+	// Has the effect start inhibited, as one of its components says, unless that changes before it's applied.
+	internal void StartInhibited()
+	{
+		IsInhibited = true;
 	}
 
 	internal void SetInhibit(bool value)
@@ -853,6 +948,12 @@ internal sealed class ActiveEffect
 
 		IsInhibited = value;
 
+		// Its components are told once it's applied.
+		if (!IsApplied)
+		{
+			return;
+		}
+
 		if (EffectData.PeriodicData.HasValue)
 		{
 			if (IsInhibited)
@@ -860,10 +961,19 @@ internal sealed class ActiveEffect
 				return;
 			}
 
+			ExceptionDispatchInfo? failure = null;
+
 			if (EffectData.PeriodicData.Value.PeriodInhibitionRemovedPolicy
 				== PeriodInhibitionRemovedPolicy.ExecuteAndResetPeriod)
 			{
-				Execute();
+				try
+				{
+					Execute();
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 
 			if (EffectData.PeriodicData.Value.PeriodInhibitionRemovedPolicy
@@ -872,12 +982,13 @@ internal sealed class ActiveEffect
 				NextPeriodicTick = _internalTime + EffectEvaluatedData.Period;
 			}
 
+			failure?.Throw();
 			return;
 		}
 
 		ApplyModifiers(IsInhibited);
 
-		EffectEvaluatedData.Target.EffectsManager.OnActiveEffectChanged_InternalCall(this);
+		EffectEvaluatedData.Target.EffectsManager.OnActiveEffectChanged_InternalCall(this)?.Throw();
 	}
 
 	// Called by the Effect for each live application when its level changes.
@@ -921,17 +1032,25 @@ internal sealed class ActiveEffect
 		return false;
 	}
 
-	private void ExecutePeriodicEffects(double deltaTime)
+	private void ExecutePeriodicEffects(double deltaTime, ref ExceptionDispatchInfo? failure)
 	{
 		_internalTime += deltaTime;
 
 		if (EffectData.PeriodicData.HasValue)
 		{
-			while (_internalTime >= NextPeriodicTick - Epsilon)
+			// What an execution sets off can end the effect.
+			while (IsApplied && SteppedTime.HasPassed(_internalTime, NextPeriodicTick))
 			{
 				if (!IsInhibited)
 				{
-					Execute();
+					try
+					{
+						Execute();
+					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 				}
 
 				NextPeriodicTick += EffectEvaluatedData.Period;
@@ -982,37 +1101,9 @@ internal sealed class ActiveEffect
 		RegisterAttributeDependencies();
 	}
 
-	// A component that throws doesn't keep the others from hearing of it, since it isn't told again.
 	private ExceptionDispatchInfo? NotifyOwnershipChanged()
 	{
-		ExceptionDispatchInfo? failure = null;
-
-		foreach (IEffectComponent component in ComponentInstances)
-		{
-			// One before it can end the effect, as a requirement the new source meets.
-			if (!Handle.IsValid)
-			{
-				break;
-			}
-
-			try
-			{
-				component.OnOwnershipChanged(
-					EffectEvaluatedData.Target,
-					new ActiveEffectEvaluatedData(
-						Handle,
-						EffectEvaluatedData,
-						RemainingDuration,
-						NextPeriodicTick,
-						ExecutionCount));
-			}
-			catch (Exception exception)
-			{
-				failure ??= ExceptionDispatchInfo.Capture(exception);
-			}
-		}
-
-		return failure;
+		return TellComponents(static (component, target, in data) => component.OnOwnershipChanged(target, data));
 	}
 
 	private void ReapplyEffect(Effect effect, int? level = null, bool isStackingCall = false)
@@ -1065,20 +1156,42 @@ internal sealed class ActiveEffect
 				changes,
 				cueMagnitudes);
 
-		effectsManager.OnActiveEffectChanged_InternalCall(this);
+		ExceptionDispatchInfo? telling = effectsManager.OnActiveEffectChanged_InternalCall(this);
+		failure ??= telling;
 
-		if (triggerCues)
+		if (triggerCues && Handle.IsValid)
 		{
-			effectsManager.TriggerCuesUpdate_InternalCall(this, cueMagnitudes);
+			try
+			{
+				effectsManager.TriggerCuesUpdate_InternalCall(this, cueMagnitudes);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
 		targetAttributes.ReleaseChanges(changes);
-		targetAttributes.ApplyPendingValueChanges();
+
+		try
+		{
+			targetAttributes.ApplyPendingValueChanges();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
 		failure?.Throw();
 	}
 
 	private void ApplyModifiers(bool unapply = false)
 	{
+		if (!IsApplied)
+		{
+			return;
+		}
+
 		foreach (ModifierEvaluatedData modifier in EffectEvaluatedData.ModifiersEvaluatedData)
 		{
 			switch (modifier.ModifierOperation)
@@ -1163,12 +1276,15 @@ internal sealed class ActiveEffect
 			try
 			{
 				EffectEvaluatedData effectEvaluatedData = EffectEvaluatedData;
-				Effect.Execute(in effectEvaluatedData, ComponentInstances);
+				Effect.Execute(in effectEvaluatedData, ComponentInstances, this);
 			}
 			finally
 			{
 				effects.IsExecutingOutsideEffect = outside;
+				ExecutionCount++;
 			}
+
+			return;
 		}
 
 		ExecutionCount++;
@@ -1184,18 +1300,17 @@ internal sealed class ActiveEffect
 
 		float updatedDuration = EffectEvaluatedData.EvaluateDuration(EffectData.DurationData);
 
-		if (EffectEvaluatedData.Duration > updatedDuration + Epsilon
-			|| EffectEvaluatedData.Duration < updatedDuration - Epsilon)
+		if (!SteppedTime.AreSame(EffectEvaluatedData.Duration, updatedDuration))
 		{
 			RemainingDuration += updatedDuration - EffectEvaluatedData.Duration;
 		}
 
-		if (RemainingDuration <= 0
-			&& EffectData.DurationData.DurationType == DurationType.HasDuration
-			&& StackCount == 1)
+		if (IsExpired && StackCount == 1)
 		{
 			Unapply();
-			EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this);
+			ExceptionDispatchInfo? failure = null;
+			EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this, ref failure);
+			failure?.Throw();
 			return;
 		}
 

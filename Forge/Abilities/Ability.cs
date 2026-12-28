@@ -85,6 +85,9 @@ internal sealed class Ability
 	// settled once they can.
 	private int _startsPending;
 
+	// Whether the start running now is the answer to the trigger's tag.
+	private bool _isAnsweringTag;
+
 	private EventSubscriptionToken? _eventSubscriptionToken;
 
 	private AbilityInstance? _persistentInstance;
@@ -343,17 +346,27 @@ internal sealed class Ability
 		// The cost goes first because it is the half that cannot be undone. An effect component or a registered
 		// application blocker can still turn either of them away, and an instant attribute change cannot be rolled
 		// back, so a cost turned away leaves nothing spent and no cooldown running, while the reverse would not.
-		return ApplyCost() && ApplyCooldown();
+		// A handler that throws as the cost lands doesn't make the ability free of its cooldown.
+		ExceptionDispatchInfo? failure = null;
+		bool committed = ApplyCost(ref failure) && ApplyCooldown(ref failure);
+		failure?.Throw();
+		return committed;
 	}
 
 	internal bool TryCommitCooldown()
 	{
-		return CanCommitCooldown() && ApplyCooldown();
+		ExceptionDispatchInfo? failure = null;
+		bool committed = CanCommitCooldown() && ApplyCooldown(ref failure);
+		failure?.Throw();
+		return committed;
 	}
 
 	internal bool TryCommitCost()
 	{
-		return CanCommitCost() && ApplyCost();
+		ExceptionDispatchInfo? failure = null;
+		bool committed = CanCommitCost() && ApplyCost(ref failure);
+		failure?.Throw();
+		return committed;
 	}
 
 	internal void End()
@@ -666,7 +679,8 @@ internal sealed class Ability
 		}
 	}
 
-	internal void OnInstanceEnded(AbilityInstance instance, bool wasCanceled)
+	// A listener that throws doesn't keep the rest of the end from happening, and the first exception is handed back.
+	internal void OnInstanceEnded(AbilityInstance instance, bool wasCanceled, ref ExceptionDispatchInfo? failure)
 	{
 		_activeInstances.Remove(instance);
 
@@ -715,16 +729,10 @@ internal sealed class Ability
 			// payload beforehand.
 			AbilityEndedData endedData = new(Handle, AbilityData, wasCanceled);
 
-			try
-			{
-				OnAbilityDeactivated?.Invoke(this);
-			}
-			finally
-			{
-				Owner.Abilities.NotifyAbilityEnded(endedData);
-			}
+			Listeners.Raise(OnAbilityDeactivated, this, ref failure);
+			Owner.Abilities.NotifyAbilityEnded(endedData, ref failure);
 
-			FollowTriggerTag();
+			FollowTriggerTag(ref failure);
 		}
 	}
 
@@ -734,6 +742,8 @@ internal sealed class Ability
 		{
 			return;
 		}
+
+		ExceptionDispatchInfo? failure = null;
 
 		try
 		{
@@ -747,6 +757,10 @@ internal sealed class Ability
 					{
 						binding.Behavior.OnUpdate(deltaTime);
 					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 					finally
 					{
 						unpredicted.Exit();
@@ -758,6 +772,8 @@ internal sealed class Ability
 		{
 			_updating = false;
 		}
+
+		failure?.Throw();
 	}
 
 	internal void FixedUpdateBehaviors(double deltaTime)
@@ -1286,8 +1302,9 @@ internal sealed class Ability
 	/// application blocker — an immunity, typically — can still turn a cooldown effect away, and a commit must not
 	/// claim to have started a cooldown that never began.
 	/// </remarks>
+	/// <param name="failure">The first exception thrown as the cooldowns landed, unless there was one before.</param>
 	/// <returns><see langword="true"/> when there was nothing to apply or every cooldown effect was applied.</returns>
-	private bool ApplyCooldown()
+	private bool ApplyCooldown(ref ExceptionDispatchInfo? failure)
 	{
 		if (_cooldownEffects is null)
 		{
@@ -1304,7 +1321,10 @@ internal sealed class Ability
 		for (int i = 0; i < _cooldownEffects.Length; i++)
 		{
 			Effect effect = _cooldownEffects[i];
-			applied &= Owner.EffectsManager.TryApplyEffect(effect, out ActiveEffectHandle? activeEffectHandle);
+			applied &= Owner.EffectsManager.TryApplyEffect(
+				effect,
+				out ActiveEffectHandle? activeEffectHandle,
+				ref failure);
 			_activeCooldownHandles[i] = activeEffectHandle;
 		}
 
@@ -1317,10 +1337,11 @@ internal sealed class Ability
 	/// <remarks>
 	/// Affordability is only half the question — see <see cref="ApplyCooldown"/> for the other half.
 	/// </remarks>
+	/// <param name="failure">The first exception thrown as the cost landed, unless there was one before.</param>
 	/// <returns><see langword="true"/> when there was no cost or the cost effect was applied.</returns>
-	private bool ApplyCost()
+	private bool ApplyCost(ref ExceptionDispatchInfo? failure)
 	{
-		return _costEffect is null || Owner.EffectsManager.TryApplyEffect(_costEffect, out _);
+		return _costEffect is null || Owner.EffectsManager.TryApplyEffect(_costEffect, out _, ref failure);
 	}
 
 	private AbilityInstance? Activate(
@@ -1345,6 +1366,11 @@ internal sealed class Ability
 
 			FollowTriggerTag();
 			return instance;
+		}
+		catch
+		{
+			FollowTriggerTagAfterFailedStart();
+			throw;
 		}
 		finally
 		{
@@ -1375,6 +1401,11 @@ internal sealed class Ability
 
 			FollowTriggerTag();
 			return instance is not null;
+		}
+		catch
+		{
+			FollowTriggerTagAfterFailedStart();
+			throw;
 		}
 		finally
 		{
@@ -1676,12 +1707,20 @@ internal sealed class Ability
 	// time it appears one run answers it.
 	private void FollowTriggerTag()
 	{
+		ExceptionDispatchInfo? failure = null;
+		FollowTriggerTag(ref failure);
+		failure?.Throw();
+	}
+
+	// What an end throws doesn't keep the tag from being answered, and the first exception is handed back.
+	private void FollowTriggerTag(ref ExceptionDispatchInfo? failure)
+	{
 		if (!FollowsTag)
 		{
 			return;
 		}
 
-		EndRunsOfLostTag();
+		EndRunsOfLostTag(ref failure);
 
 		if (_startsPending > 0 || TriggerTag != TriggerTagState.Appeared || !Handle.IsValid)
 		{
@@ -1689,9 +1728,52 @@ internal sealed class Ability
 		}
 
 		// The server says whether it answered a tag that came from outside the owner's ticks, and sends the run.
-		if (!IsActive && !IsLeftToServer)
+		if (IsActive || IsLeftToServer)
+		{
+			return;
+		}
+
+		bool wasAnsweringTag = _isAnsweringTag;
+		_isAnsweringTag = true;
+
+		try
 		{
 			TryActivateAbility(null, out _, 0f);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+		finally
+		{
+			_isAnsweringTag = wasAnsweringTag;
+		}
+	}
+
+	// A tag that appeared during a start that threw still gets its answer. When that start was the answer, another
+	// would only throw again: the tag waits, as after a refused one. The start's own exception is the first.
+	private void FollowTriggerTagAfterFailedStart()
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		if (_isAnsweringTag)
+		{
+			EndRunsOfLostTag(ref failure);
+			return;
+		}
+
+		FollowTriggerTag(ref failure);
+	}
+
+	private void EndRunsOfLostTag(ref ExceptionDispatchInfo? failure)
+	{
+		try
+		{
+			EndRunsOfLostTag();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 	}
 

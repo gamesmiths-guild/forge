@@ -87,6 +87,7 @@ public sealed class ReplicationClient
 	private readonly SpawnKeys _spawnKeys = new();
 	private readonly List<PredictedCue> _predictedCues = [];
 	private readonly MirrorPresenter _presenter;
+	private readonly ClientInput _input;
 	private PredictionTimeline? _timeline;
 	private long _shownTick = -1;
 	private uint _ackMask;
@@ -287,9 +288,9 @@ public sealed class ReplicationClient
 			if (_timeline is null)
 			{
 				int capacity = PredictionHistoryTicks > 0 ? PredictionHistoryTicks : MaxHistoryTicks;
-				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime);
-				_timeline.EnteredLimbo += x => EnteredLimbo?.Invoke(x);
-				_timeline.LeftLimbo += x => LeftLimbo?.Invoke(x);
+				_timeline = new PredictionTimeline(capacity, _session.Clock.FixedDeltaTime, _input);
+				_timeline.EnteredLimbo += x => Listeners.Raise(EnteredLimbo, x);
+				_timeline.LeftLimbo += x => Listeners.Raise(LeftLimbo, x);
 			}
 
 			return _timeline;
@@ -299,6 +300,7 @@ public sealed class ReplicationClient
 	internal ReplicationClient(NetworkSession session)
 	{
 		_session = session;
+		_input = new ClientInput(MaxHistoryTicks, session.TagsManager);
 		_resolve = id => _mirrors.GetValueOrDefault(id)?.Entity;
 		_presenter = new MirrorPresenter(this);
 		InterpolationDelay = new InterpolationDelay(session.Clock);
@@ -459,7 +461,7 @@ public sealed class ReplicationClient
 
 		try
 		{
-			ReleaseUnreachable();
+			ReleaseUnreachable(ref failure);
 		}
 		catch (Exception exception)
 		{
@@ -640,6 +642,7 @@ public sealed class ReplicationClient
 		_spawnKeys.ForgetAfter(long.MinValue);
 
 		_timeline = null;
+		_input.Clear();
 		_unjoined.Clear();
 		_rejoining.Clear();
 		_ended.Clear();
@@ -734,6 +737,12 @@ public sealed class ReplicationClient
 		}
 
 		failure?.Throw();
+	}
+
+	// Keeps what was sent for a tick, for the entities that join behind it.
+	internal void NoteSent(IReadOnlyList<InputCommand> commands)
+	{
+		_input.NoteSent(commands);
 	}
 
 	internal bool TryWriteAck(BitWriter writer)
@@ -991,6 +1000,44 @@ public sealed class ReplicationClient
 		return new GrantKey(granted, ReplicationCodec.ReadCount(reader, int.MaxValue));
 	}
 
+	private void ReadRanInput(BitReader reader, Prediction? prediction, long tick)
+	{
+		bool isGiven = reader.ReadBool();
+
+		if (prediction is not null)
+		{
+			_input.IsGiven = isGiven;
+		}
+
+		if (!reader.ReadBool())
+		{
+			return;
+		}
+
+		int count = ReplicationCodec.ReadCount(reader);
+
+		for (int i = 0; i < count; i++)
+		{
+			long last = tick - ReplicationCodec.ReadUInt(reader);
+			long first = last - ReplicationCodec.ReadUInt(reader);
+			InputFrame frame = InputCodec.ReadFrame(reader, default, InputActionSet.MaxVectors);
+			int eventCount = ReplicationCodec.ReadCount(reader);
+
+			for (int j = 0; j < eventCount; j++)
+			{
+				uint index = ReplicationCodec.ReadUInt(reader);
+
+				if (index <= ushort.MaxValue
+					&& InputCommand.TryGetEvent(_session.TagsManager, (ushort)index, out Tag eventTag))
+				{
+					frame = frame.WithEvent(eventTag);
+				}
+			}
+
+			prediction?.NoteRan(new RanInput(first, last, frame));
+		}
+	}
+
 	private void MarkPredicted(IForgeEntity entity, bool predicted)
 	{
 		// The server numbers the abilities of each entity by themselves, and a game can use one here for another later.
@@ -1000,6 +1047,7 @@ public sealed class ReplicationClient
 		}
 
 		entity.Abilities.IsPredicted = predicted;
+		entity.Abilities.Shown = predicted ? _timeline!.Shown : null;
 		entity.Abilities.Predictor = predicted ? _session.LocalPeer : PeerId.None;
 		entity.EffectsManager.IsPredicted = predicted;
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
@@ -1271,7 +1319,7 @@ public sealed class ReplicationClient
 		}
 		else
 		{
-			Spawned?.Invoke(entity);
+			Listeners.Raise(Spawned, entity);
 		}
 
 		if (mirror.Attributes.Length != attributeCount)
@@ -1383,6 +1431,13 @@ public sealed class ReplicationClient
 		{
 			ReadBody(reader, mirror, body, tick, previousTick);
 		}
+
+		if (!reader.ReadBool())
+		{
+			return;
+		}
+
+		ReadRanInput(reader, mirror?.Prediction, tick);
 
 		if (!reader.ReadBool())
 		{
@@ -1647,6 +1702,7 @@ public sealed class ReplicationClient
 				ReadKeptAttributes(reader);
 			}
 
+			EffectClock? clock = reader.ReadBool() ? ReadEffectClock(reader, tick) : null;
 			int? executionCount = reader.ReadBool() ? ReplicationCodec.ReadCount(reader, int.MaxValue) : null;
 
 			if (mirror?.Prediction is Prediction prediction)
@@ -1660,6 +1716,7 @@ public sealed class ReplicationClient
 					afterTick,
 					state,
 					kept,
+					clock,
 					executionCount);
 			}
 			else if (mirror is not null)
@@ -1727,6 +1784,22 @@ public sealed class ReplicationClient
 			endTick,
 			ownerId,
 			sourceId);
+	}
+
+	private EffectClock ReadEffectClock(BitReader reader, long tick)
+	{
+		float endEarly = ReadEarly(reader);
+		long? next = reader.ReadBool() ? tick + reader.ReadVarInt() : null;
+		return new EffectClock(tick, endEarly, next, next is null ? 0 : ReadEarly(reader));
+	}
+
+	private float ReadEarly(BitReader reader)
+	{
+		float early = reader.ReadFloat();
+
+		return SteppedTime.IsWithinTick(early, _session.Clock.FixedDeltaTime)
+			? early
+			: throw new MalformedPacketException($"{early} seconds are no part of a tick.");
 	}
 
 	private void ReadKeptAttributes(BitReader reader)
@@ -2235,6 +2308,7 @@ public sealed class ReplicationClient
 		long? afterTick,
 		EffectState? state,
 		bool kept,
+		EffectClock? clock,
 		int? executionCount)
 	{
 		if (!prediction.Effects.TryGetValue(instance, out ServerEffect? effect))
@@ -2271,6 +2345,14 @@ public sealed class ReplicationClient
 		if (kept)
 		{
 			effect.KeptAttributes = KeptAttributes(effect.Data);
+		}
+
+		if (clock is EffectClock time)
+		{
+			effect.EndEarly = time.EndEarly;
+			effect.NextTick = time.NextTick;
+			effect.NextEarly = time.NextEarly;
+			effect.ClockTick = time.Tick;
 		}
 
 		if (executionCount is int count)
@@ -2375,6 +2457,18 @@ public sealed class ReplicationClient
 			}
 		}
 
+		// Checked by the packet or not: a correction runs the ticks of them all.
+		foreach (Prediction prediction in timeline.Members)
+		{
+			prediction.TakeRanInput(_input, floor);
+
+			if (prediction.InputRewrittenAfter is long rewritten)
+			{
+				from = Math.Min(from, rewritten);
+				correct = true;
+			}
+		}
+
 		foreach (Prediction prediction in checks)
 		{
 			if (prediction.LostEffectAfter is long lost)
@@ -2460,6 +2554,8 @@ public sealed class ReplicationClient
 			}
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		if (!correct && AllAgree(checks, tick))
 		{
 			foreach (Prediction prediction in checks)
@@ -2471,17 +2567,23 @@ public sealed class ReplicationClient
 		}
 		else
 		{
-			Correct(Math.Max(from, floor), tick, timeline.NewestTick!.Value, checks);
+			failure = Correct(Math.Max(from, floor), tick, timeline.NewestTick!.Value, checks);
 		}
 
-		// Only now are the changes checked: a correction that threw leaves them for the next packet.
+		// Only now are the changes checked: a correction that failed part way leaves them for the next packet.
 		foreach (Prediction prediction in checks)
 		{
 			prediction.ChangesCheckFrom = long.MaxValue;
 			prediction.LostEffectAfter = null;
 		}
 
-		ReleaseUnreachable();
+		foreach (Prediction prediction in timeline.Members)
+		{
+			prediction.InputRewrittenAfter = null;
+		}
+
+		ReleaseUnreachable(ref failure);
+		failure?.Throw();
 	}
 
 	// Whether the blocked tags a tick left the entity with here, whatever gives them, are the ones the server says.
@@ -2541,8 +2643,9 @@ public sealed class ReplicationClient
 	// Rolls the timeline back to the earliest tick it has to change after, takes in at the tick each came after the
 	// effects and runs that came from outside and that an entity lacks, runs the ticks to the packet's and makes each
 	// entity the packet checked what the server says there, then runs the ticks since again. What the entities show
-	// changes only by the net change. All of it happens even if a handler throws, and the first exception comes out.
-	private void Correct(long from, long tick, long newest, List<Prediction> checks)
+	// changes only by the net change. All of it happens even if a handler throws, and the first exception is handed
+	// back. It comes out instead if the correction failed part way.
+	private ExceptionDispatchInfo? Correct(long from, long tick, long newest, List<Prediction> checks)
 	{
 		PredictionTimeline timeline = Timeline;
 		ExceptionDispatchInfo? failure = null;
@@ -2755,21 +2858,21 @@ public sealed class ReplicationClient
 			prediction.ConfirmedTick = tick;
 		}
 
-		Attempt(() => Replayed?.Invoke(from), ref failure);
+		Attempt(() => Listeners.Raise(Replayed, from), ref failure);
 
 		foreach (IForgeEntity entity in timeline.Live.ToArray())
 		{
-			Attempt(() => Corrected?.Invoke(entity), ref failure);
+			Attempt(() => Listeners.Raise(Corrected, entity), ref failure);
 		}
 
-		failure?.Throw();
+		return failure;
 	}
 
 	// An entity a correction runs ticks of again: what it shows changes only by the net change, and it shows nothing as
 	// it executes.
 	private void BeginCorrecting(Prediction prediction)
 	{
-		prediction.Entity.CuesManager.BeginCorrection();
+		prediction.Entity.CuesManager.BeginCorrection(_timeline!.Shown);
 		prediction.Entity.Abilities.IsReplaying = true;
 		_correcting.Add(prediction);
 	}
@@ -2814,7 +2917,7 @@ public sealed class ReplicationClient
 
 	// Lets go for good of what no correction can reach anymore: a spawn this client made that the server didn't, once
 	// the timeline no longer holds the tick it was made in, and the keys of the spawns the server despawned.
-	private void ReleaseUnreachable()
+	private void ReleaseUnreachable(ref ExceptionDispatchInfo? failure)
 	{
 		if (_timeline?.OldestTick is not long oldest)
 		{
@@ -2833,8 +2936,6 @@ public sealed class ReplicationClient
 			}
 		}
 
-		ExceptionDispatchInfo? failure = null;
-
 		if (unreachable is not null)
 		{
 			foreach (Prediction prediction in unreachable)
@@ -2850,8 +2951,6 @@ public sealed class ReplicationClient
 		{
 			prediction.Entity.Shots?.ForgetConfirmedBefore(oldest);
 		}
-
-		failure?.Throw();
 	}
 
 	// Forgets the keys of despawned spawns made before the tick. Apart from the method that calls it, so the lambda's
@@ -2877,13 +2976,14 @@ public sealed class ReplicationClient
 	private void Release(Prediction prediction, ref ExceptionDispatchInfo? failure)
 	{
 		_timeline!.Remove(prediction);
+		MarkPredicted(prediction.Entity, predicted: false);
 		HandOver(prediction.Entity, ref failure);
 	}
 
 	// The host takes the entity away even if a listener throws, since nothing here names it anymore.
 	private void HandOver(IForgeEntity entity, ref ExceptionDispatchInfo? failure)
 	{
-		Attempt(() => Despawned?.Invoke(entity), ref failure);
+		Attempt(() => Listeners.Raise(Despawned, entity), ref failure);
 		Attempt(() => Host?.Despawn(entity), ref failure);
 	}
 
@@ -2907,7 +3007,8 @@ public sealed class ReplicationClient
 		taken?.FollowServer(server);
 		ExceptionDispatchInfo? settling = taken?.TakeServerState(
 			server,
-			server.IsTimed ? Math.Max(server.EndTick - after, 0) * _session.Clock.FixedDeltaTime : null,
+			after,
+			_session.Clock.FixedDeltaTime,
 			taken.ExecutionCount);
 		failure ??= settling;
 
@@ -2931,6 +3032,7 @@ public sealed class ReplicationClient
 
 		AbilityInstance? run = null;
 		ExceptionDispatchInfo? raising = null;
+		prediction.Entity.Abilities.IsStartingOwnRun = !server.IsFromOutside;
 		Attempt(
 			() => run = ability?.ActivateForServer(
 				_resolve(new NetworkEntityId(server.TargetId ?? 0)),
@@ -2939,6 +3041,7 @@ public sealed class ReplicationClient
 				ref raising),
 			ref failure);
 		failure ??= raising;
+		prediction.Entity.Abilities.IsStartingOwnRun = false;
 
 		if (run is not null)
 		{
@@ -3164,7 +3267,8 @@ public sealed class ReplicationClient
 
 			ExceptionDispatchInfo? settling = taken.Value.TakeServerState(
 				server,
-				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
+				tick,
+				_session.Clock.FixedDeltaTime,
 				server.ExecutionCount);
 			failure ??= settling;
 		}
@@ -3269,7 +3373,8 @@ public sealed class ReplicationClient
 
 			ExceptionDispatchInfo? settling = match.TakeServerState(
 				server,
-				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
+				tick,
+				_session.Clock.FixedDeltaTime,
 				server.ExecutionCount);
 			failure ??= settling;
 		}
@@ -3910,6 +4015,9 @@ public sealed class ReplicationClient
 
 	// An action clients run, executed on the server after the activation numbered.
 	private readonly record struct GraphAction(uint Sequence, int Action, ulong AfterActivation);
+
+	// When an effect ends within its last tick and next executes, as of a tick.
+	private readonly record struct EffectClock(long Tick, float EndEarly, long? NextTick, float NextEarly);
 
 	private readonly record struct EffectState(
 		int Level,

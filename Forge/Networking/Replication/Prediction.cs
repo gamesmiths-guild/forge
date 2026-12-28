@@ -41,6 +41,15 @@ internal sealed class Prediction(
 
 	private readonly HashSet<AbilityInstance> _matched = [];
 
+	// The ticks the server ran with other input than this client's command, as it told, oldest first.
+	private readonly List<RanInput> _ran = [];
+
+	// The ticks run here with input the server had yet to confirm, for want of any given to the entity here.
+	private readonly HashSet<long> _assumed = [];
+
+	// The first tick whose input hasn't been checked against what the server says it ran with.
+	private long _inputCheckFrom;
+
 	public IForgeEntity Entity { get; } = entity;
 
 	public EntityHistory History { get; } = new EntityHistory(entity, capacity, fixedDeltaTime);
@@ -94,6 +103,9 @@ internal sealed class Prediction(
 	// The newest tick there was as an effect from outside ended here between ticks, its source coming or going, if one
 	// did since the last check.
 	public long? LostEffectAfter { get; set; }
+
+	// The tick before the first whose input was put as the server ran it, if one was since the last correction.
+	public long? InputRewrittenAfter { get; set; }
 
 	// The effects the server says are on the entity, by instance, for the ones it heard of.
 	public Dictionary<uint, ServerEffect> Effects { get; } = [];
@@ -225,6 +237,77 @@ internal sealed class Prediction(
 		{
 			return !ability.Ownership.SourceId.IsValid
 				&& (ability.SourceEntity is not null || ability.Ownership.HasUnnamedSource);
+		}
+	}
+
+	// Notes ticks the server says it ran with other input than this client's command. A packet tells all of them since
+	// what this client acknowledged, oldest first.
+	public void NoteRan(RanInput ran)
+	{
+		while (_ran.Count > 0 && (_ran[^1].First >= ran.First || _ran[0].Last < StateTick - capacity))
+		{
+			_ran.RemoveAt(_ran[^1].First >= ran.First ? _ran.Count - 1 : 0);
+		}
+
+		if (_ran.Count > 0 && _ran[^1].Last >= ran.First)
+		{
+			_ran[^1] = _ran[^1] with { Last = ran.First - 1 };
+		}
+
+		_ran.Add(ran);
+		_inputCheckFrom = Math.Min(_inputCheckFrom, ran.First);
+	}
+
+	// The input for a tick the entity wasn't here for: what the server says it ran with, this client's command where it
+	// says nothing, or the command it's likely to run with where it hasn't told of the tick yet. Null holds the last.
+	public InputFrame? InputFor(long tick, ClientInput sent)
+	{
+		if (RanAt(tick) is InputFrame ran)
+		{
+			return ran;
+		}
+
+		if (tick <= StateTick)
+		{
+			return sent.At(tick);
+		}
+
+		_assumed.Add(tick);
+		return sent.IsGiven ? sent.At(tick) : null;
+	}
+
+	// Has the ticks the server told of since the last check run again with the input it ran them with, and notes the
+	// first that had other input here.
+	public void TakeRanInput(ClientInput sent, long floor)
+	{
+		if (Entity.Input is null)
+		{
+			return;
+		}
+
+		long tick = Math.Max(_inputCheckFrom, Math.Max(JoinTick, floor) + 1);
+
+		for (; tick <= StateTick && History.Holds(tick); tick++)
+		{
+			InputFrame? expected = RanAt(tick);
+
+			if (_assumed.Remove(tick))
+			{
+				expected ??= sent.At(tick);
+			}
+
+			if (expected is InputFrame ran && !ran.IsSameAs(History.InputAt(tick)))
+			{
+				History.RewriteInput(tick, ran);
+				InputRewrittenAfter = Math.Min(InputRewrittenAfter ?? tick, tick - 1);
+			}
+		}
+
+		_inputCheckFrom = tick;
+
+		if (_assumed.Count > 0)
+		{
+			ForgetAssumedBefore(tick);
 		}
 	}
 
@@ -584,6 +667,24 @@ internal sealed class Prediction(
 		order = order != 0 ? order : one.Distance.CompareTo(other.Distance);
 		order = order != 0 ? order : one.Id.CompareTo(other.Id);
 		return order != 0 ? order : one.Index.CompareTo(other.Index);
+	}
+
+	private void ForgetAssumedBefore(long tick)
+	{
+		_assumed.RemoveWhere(x => x < tick);
+	}
+
+	private InputFrame? RanAt(long tick)
+	{
+		for (int i = _ran.Count - 1; i >= 0; i--)
+		{
+			if (_ran[i].First <= tick)
+			{
+				return tick <= _ran[i].Last ? _ran[i].At(tick) : null;
+			}
+		}
+
+		return null;
 	}
 
 	// The surest first, so that a target only one machine has an id for goes with one the other lacks, and then the

@@ -306,7 +306,9 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			return;
 		}
 
-		RemoveStacks(activeEffect.ActiveEffect, stacksToRemove);
+		ExceptionDispatchInfo? failure = null;
+		RemoveStacks(activeEffect.ActiveEffect, stacksToRemove, ref failure);
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -341,6 +343,8 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	/// </summary>
 	/// <remarks>
 	/// This could be hook up into the engine's time or controlled by your game's logic updating only when turns passes.
+	/// A listener that throws does not keep the other effects from advancing, and the first exception is rethrown
+	/// after.
 	/// </remarks>
 	/// <param name="deltaTime">Time passed since the last update call.</param>
 	public void UpdateEffects(double deltaTime)
@@ -362,6 +366,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 		_updating = true;
 		_changeDepth++;
+		ExceptionDispatchInfo? failure = null;
 
 		try
 		{
@@ -371,7 +376,14 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 			for (int i = 0; i < _updateBuffer.Count; i++)
 			{
-				_updateBuffer[i].Update(deltaTime);
+				try
+				{
+					_updateBuffer[i].Update(deltaTime);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 
 			// Every expired one is picked before any is removed, since a removal's callbacks can change the others.
@@ -387,7 +399,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 			for (int i = 0; i < expired; i++)
 			{
-				RemoveActiveEffect(_updateBuffer[i], EffectRemovalReason.Expired);
+				RemoveActiveEffect(_updateBuffer[i], EffectRemovalReason.Expired, ref failure);
 			}
 		}
 		finally
@@ -396,6 +408,8 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			_changeDepth--;
 			_updating = false;
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -486,10 +500,14 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		ActiveEffect[] matchingEffects =
 			[.. _activeEffects.Where(x => query.Matches(x.Handle, ignoredHandles))];
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (ActiveEffect matchingEffect in matchingEffects)
 		{
-			RemoveStacks(matchingEffect, stacksToRemove);
+			RemoveStacks(matchingEffect, stacksToRemove, ref failure);
 		}
+
+		failure?.Throw();
 
 		return matchingEffects.Length;
 	}
@@ -521,9 +539,10 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		_applicationBlockers.Remove(blocker);
 	}
 
-	internal void OnEffectExecuted_InternalCall(
+	internal ExceptionDispatchInfo? OnEffectExecuted_InternalCall(
 		EffectEvaluatedData executedEffectEvaluatedData,
-		IEffectComponent[]? componentInstances,
+		IEffectComponent[] componentInstances,
+		ActiveEffect? application,
 		AttributeChangeSet changes)
 	{
 		// Read before the hooks, so every cue of this execution sees the state its own writes left — the change from
@@ -538,58 +557,68 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			CueTriggerRequirement.OnExecute,
 			changes,
 			cueMagnitudes);
+		ExceptionDispatchInfo? failure = null;
 
-		foreach (IEffectComponent component in componentInstances
-			?? executedEffectEvaluatedData.Effect.EffectData.EffectComponents)
+		foreach (IEffectComponent component in componentInstances)
 		{
-			component.OnEffectExecuted(Owner, in executedEffectEvaluatedData);
+			// What the execution set off can end the effect, and its components have heard of that then.
+			if (application?.Handle.IsValid == false)
+			{
+				break;
+			}
+
+			try
+			{
+				component.OnEffectExecuted(Owner, in executedEffectEvaluatedData);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
-		OnEffectExecuted?.Invoke(executedEffectEvaluatedData);
+		Listeners.Raise(OnEffectExecuted, executedEffectEvaluatedData, ref failure);
 
 		if (triggerCues)
 		{
-			_cuesManager.ExecuteCues(in executedEffectEvaluatedData, cueMagnitudes);
+			try
+			{
+				_cuesManager.ExecuteCues(in executedEffectEvaluatedData, cueMagnitudes);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		return failure;
 	}
 
-	internal void OnActiveEffectUnapplied_InternalCall(ActiveEffect removedEffect, EffectRemovalReason reason)
+	internal ExceptionDispatchInfo? OnActiveEffectUnapplied_InternalCall(
+		ActiveEffect removedEffect,
+		EffectRemovalReason reason)
 	{
 		if (_tornDown)
 		{
 			reason = EffectRemovalReason.Destroyed;
 		}
 
-		foreach (IEffectComponent component in removedEffect.ComponentInstances)
-		{
-			component.OnActiveEffectUnapplied(
-				Owner,
-				new ActiveEffectEvaluatedData(
-					removedEffect.Handle,
-					removedEffect.EffectEvaluatedData,
-					removedEffect.RemainingDuration,
-					removedEffect.NextPeriodicTick,
-					removedEffect.ExecutionCount),
-				false,
-				reason);
-		}
+		return removedEffect.TellComponents(
+			(component, target, in data) => component.OnActiveEffectUnapplied(target, data, false, reason));
 	}
 
-	internal void OnActiveEffectChanged_InternalCall(ActiveEffect removedEffect)
+	internal ExceptionDispatchInfo? OnActiveEffectChanged_InternalCall(ActiveEffect changedEffect)
 	{
-		foreach (IEffectComponent component in removedEffect.ComponentInstances)
+		ExceptionDispatchInfo? failure = changedEffect.TellComponents(
+			static (component, target, in data) => component.OnActiveEffectChanged(target, data));
+
+		// One of them can end it, and one that hasn't been applied yet is announced once it is.
+		if (changedEffect.IsApplied)
 		{
-			component.OnActiveEffectChanged(
-				Owner,
-				new ActiveEffectEvaluatedData(
-					removedEffect.Handle,
-					removedEffect.EffectEvaluatedData,
-					removedEffect.RemainingDuration,
-					removedEffect.NextPeriodicTick,
-					removedEffect.ExecutionCount));
+			Listeners.Raise(OnActiveEffectChanged, changedEffect.Handle, static x => x.IsValid, ref failure);
 		}
 
-		OnActiveEffectChanged?.Invoke(removedEffect.Handle);
+		return failure;
 	}
 
 	// Updates the cues of an active effect whose change ran no hooks, reading and dispatching them in one go.
@@ -619,9 +648,9 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		_cuesManager.UpdateCues(in effectEvaluatedData, magnitudes);
 	}
 
-	internal void RemoveActiveEffect_InternalCall(ActiveEffect effect)
+	internal void RemoveActiveEffect_InternalCall(ActiveEffect effect, ref ExceptionDispatchInfo? failure)
 	{
-		RemoveActiveEffect(effect, EffectRemovalReason.Expired);
+		RemoveActiveEffect(effect, EffectRemovalReason.Expired, ref failure);
 	}
 
 	// Ends every active effect for its owner's teardown, the way a removal through the API ends it, and refuses every
@@ -630,6 +659,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	{
 		_tornDown = true;
 		_changeDepth++;
+		ExceptionDispatchInfo? failure = null;
 
 		try
 		{
@@ -642,13 +672,15 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 				}
 
 				effect.Unapply();
-				RemoveActiveEffect(effect, EffectRemovalReason.Destroyed);
+				RemoveActiveEffect(effect, EffectRemovalReason.Destroyed, ref failure);
 			}
 		}
 		finally
 		{
 			_changeDepth--;
 		}
+
+		failure?.Throw();
 	}
 
 	// Has a session say who hears of the owner's effects, as it takes the owner in: of the ones on it already too,
@@ -743,7 +775,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 		try
 		{
-			(added ? OnActiveEffectAdded : OnActiveEffectChanged)?.Invoke(activeEffect.Handle);
+			Listeners.Raise(added ? OnActiveEffectAdded : OnActiveEffectChanged, activeEffect.Handle);
 		}
 		finally
 		{
@@ -763,7 +795,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 		try
 		{
-			OnActiveEffectRemoved?.Invoke(activeEffect.Handle, reason);
+			Listeners.Raise(OnActiveEffectRemoved, activeEffect.Handle, reason);
 		}
 		finally
 		{
@@ -797,6 +829,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		// after, its full modifier for one that just arrived. The scope belongs to the effect's own target, which is
 		// where a dependent effect's modifiers live.
 		var changeSets = new AttributeChangeSet[activeEffects.Length];
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < activeEffects.Length; i++)
 		{
@@ -809,7 +842,14 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			targetAttributes.EndChanges(changeSets[i]);
 		}
 
-		applyChange();
+		try
+		{
+			applyChange();
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
 
 		var changedEffects = new List<int>();
 
@@ -825,7 +865,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			EntityAttributes targetAttributes = activeEffect.EffectEvaluatedData.Target.Attributes;
 
 			targetAttributes.BeginChanges(changeSets[i]);
-			bool changed = activeEffect.RebuildAfterAttributeChange();
+			bool changed = activeEffect.RebuildAfterAttributeChange(ref failure);
 			targetAttributes.EndChanges(changeSets[i]);
 
 			if (changed)
@@ -834,11 +874,18 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			}
 		}
 
-		Owner.Attributes.ApplyPendingValueChanges();
-
-		foreach (ActiveEffect activeEffect in activeEffects)
+		foreach (EntityAttributes attributes in activeEffects
+			.Select(x => x.EffectEvaluatedData.Target.Attributes)
+			.Prepend(Owner.Attributes))
 		{
-			activeEffect.EffectEvaluatedData.Target.Attributes.ApplyPendingValueChanges();
+			try
+			{
+				attributes.ApplyPendingValueChanges();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
 		// Every changed effect's cues are read here, on the settled attributes, before any of their hooks run; a hook
@@ -877,11 +924,19 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			}
 
 			EffectsManager effectsManager = activeEffect.EffectEvaluatedData.Target.EffectsManager;
-			effectsManager.OnActiveEffectChanged_InternalCall(activeEffect);
+			ExceptionDispatchInfo? telling = effectsManager.OnActiveEffectChanged_InternalCall(activeEffect);
+			failure ??= telling;
 
-			if (cueMagnitudes[j] is int[] magnitudes)
+			if (cueMagnitudes[j] is int[] magnitudes && activeEffect.IsApplied)
 			{
-				effectsManager.TriggerCuesUpdate_InternalCall(activeEffect, magnitudes);
+				try
+				{
+					effectsManager.TriggerCuesUpdate_InternalCall(activeEffect, magnitudes);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 		}
 
@@ -892,28 +947,48 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 		foreach (ActiveEffect activeEffect in activeEffects)
 		{
-			foreach (IEffectComponent component in activeEffect.ComponentInstances)
-			{
-				if (!IsStillActive(activeEffect))
-				{
-					break;
-				}
-
-				component.OnAttributeMembershipChanged(
-					Owner,
-					new ActiveEffectEvaluatedData(
-						activeEffect.Handle,
-						activeEffect.EffectEvaluatedData,
-						activeEffect.RemainingDuration,
-						activeEffect.NextPeriodicTick,
-						activeEffect.ExecutionCount));
-			}
+			ExceptionDispatchInfo? telling = activeEffect.TellComponents(
+				(component, _, in data) => component.OnAttributeMembershipChanged(Owner, data));
+			failure ??= telling;
 		}
+
+		failure?.Throw();
 	}
 
 	internal ActiveEffectHandle? ApplyEffectInternal(Effect effect, EffectApplicationContext? applicationContext)
 	{
-		return ApplyEffectInternal(effect, applicationContext, out _);
+		ExceptionDispatchInfo? failure = null;
+		ActiveEffectHandle? handle = ApplyEffectInternal(effect, applicationContext, out _, ref failure);
+		failure?.Throw();
+		return handle;
+	}
+
+	// A handler that throws as the effect lands doesn't keep it from landing, so whoever has to take the effect back
+	// needs its handle all the same: the first exception is handed back next to it.
+	internal ActiveEffectHandle? ApplyEffectInternal(
+		Effect effect,
+		EffectApplicationContext? applicationContext,
+		out bool applied,
+		ref ExceptionDispatchInfo? failure)
+	{
+		var unpredicted = UnpredictedWork.EnterEffect(Owner.Abilities);
+		_applicationDepth++;
+
+		try
+		{
+			return ApplyEffectUnguarded(effect, applicationContext, out applied, ref failure);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+			applied = false;
+			return null;
+		}
+		finally
+		{
+			_applicationDepth--;
+			unpredicted.Exit();
+		}
 	}
 
 	/// <summary>
@@ -929,10 +1004,15 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	/// <param name="effect">The instance of the effect to be applied.</param>
 	/// <param name="activeEffectHandle">A handle to the applied effect when it became an <see cref="ActiveEffect"/>.
 	/// </param>
+	/// <param name="failure">The first exception thrown as the effect was applied, unless there was one before.
+	/// </param>
 	/// <returns><see langword="true"/> when the effect was applied.</returns>
-	internal bool TryApplyEffect(Effect effect, out ActiveEffectHandle? activeEffectHandle)
+	internal bool TryApplyEffect(
+		Effect effect,
+		out ActiveEffectHandle? activeEffectHandle,
+		ref ExceptionDispatchInfo? failure)
 	{
-		activeEffectHandle = ApplyEffectInternal(effect, applicationContext: null, out bool applied);
+		activeEffectHandle = ApplyEffectInternal(effect, applicationContext: null, out bool applied, ref failure);
 		return applied;
 	}
 
@@ -1026,45 +1106,26 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			evaluatedData.Stack);
 	}
 
-	private ActiveEffectHandle? ApplyEffectInternal(
+	private ActiveEffectHandle? ApplyEffectUnguarded(
 		Effect effect,
 		EffectApplicationContext? applicationContext,
-		out bool applied)
+		out bool applied,
+		ref ExceptionDispatchInfo? failure)
 	{
+		applied = false;
+
 		// Applications can cascade: a component reacting to one effect landing can apply another, which can apply
 		// another. The chain is cut here rather than left to overflow the stack, so a build with validation disabled
 		// drops the offending application instead of taking the process down with it.
-		if (_applicationDepth >= MaxApplicationDepth)
+		if (_applicationDepth > MaxApplicationDepth)
 		{
 			Validation.Fail(
 				$"Effect application exceeded {MaxApplicationDepth} levels of nesting while applying " +
 				$"'{effect.EffectData.Name}', which means two or more effects are applying each other in a cycle. " +
 				"Break the cycle, usually by gating one of the applications on a tag the other grants.");
 
-			applied = false;
 			return null;
 		}
-
-		var unpredicted = UnpredictedWork.EnterEffect(Owner.Abilities);
-		_applicationDepth++;
-
-		try
-		{
-			return ApplyEffectUnguarded(effect, applicationContext, out applied);
-		}
-		finally
-		{
-			_applicationDepth--;
-			unpredicted.Exit();
-		}
-	}
-
-	private ActiveEffectHandle? ApplyEffectUnguarded(
-		Effect effect,
-		EffectApplicationContext? applicationContext,
-		out bool applied)
-	{
-		applied = false;
 
 		if (_tornDown)
 		{
@@ -1092,12 +1153,27 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 			foreach (IEffectComponent component in componentInstances)
 			{
-				component.OnEffectApplied(Owner, in evaluatedData);
+				try
+				{
+					component.OnEffectApplied(Owner, in evaluatedData);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 
-			OnEffectApplied?.Invoke(evaluatedData);
+			Listeners.Raise(OnEffectApplied, evaluatedData, ref failure);
 
-			Effect.Execute(in evaluatedData, componentInstances);
+			try
+			{
+				Effect.Execute(in evaluatedData, componentInstances);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
 			applied = true;
 			return null;
 		}
@@ -1105,27 +1181,27 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		if (_applyingServerEffect || !effect.EffectData.StackingData.HasValue)
 		{
 			applied = true;
-			return ApplyNewEffect(effect, applicationContext).Handle;
+			return ApplyNewEffect(effect, applicationContext, ref failure).Handle;
 		}
 
 		ActiveEffect? stackableEffect = FindStackableEffect(effect);
 
 		if (stackableEffect is not null)
 		{
-			bool successfulApplication = stackableEffect.AddStack(effect);
+			bool successfulApplication = stackableEffect.AddStack(effect, out ExceptionDispatchInfo? stacking);
+			failure ??= stacking;
 
 			if (successfulApplication)
 			{
-				foreach (IEffectComponent component in stackableEffect.ComponentInstances)
-				{
-					component.OnEffectApplied(Owner, stackableEffect.EffectEvaluatedData);
-				}
+				ExceptionDispatchInfo? telling = stackableEffect.TellComponents(
+					static (component, target, in data) => component.OnEffectApplied(target, data.EffectEvaluatedData));
+				failure ??= telling;
 
-				OnEffectApplied?.Invoke(stackableEffect.EffectEvaluatedData);
+				Listeners.Raise(OnEffectApplied, stackableEffect.EffectEvaluatedData, ref failure);
 			}
 			else
 			{
-				OnEffectStackDenied?.Invoke(effect, stackableEffect.Handle);
+				Listeners.Raise(OnEffectStackDenied, effect, stackableEffect.Handle, ref failure);
 			}
 
 			// A denied stack hands back the existing handle but changed nothing, so it is not an application.
@@ -1134,7 +1210,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		}
 
 		applied = true;
-		return ApplyNewEffect(effect, applicationContext).Handle;
+		return ApplyNewEffect(effect, applicationContext, ref failure).Handle;
 	}
 
 	// A client hears of an effect the server tells it of, whatever its own default says.
@@ -1267,7 +1343,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 			if (immunity is not null)
 			{
-				OnEffectApplicationBlocked?.Invoke(effect, immunity);
+				Listeners.Raise(OnEffectApplicationBlocked, effect, immunity);
 				return true;
 			}
 		}
@@ -1283,7 +1359,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 			if (!AddedSince(blocker) && !blocker.AllowEffectApplication(in effect))
 			{
-				OnEffectApplicationBlocked?.Invoke(effect, blocker);
+				Listeners.Raise(OnEffectApplicationBlocked, effect, blocker);
 				return true;
 			}
 
@@ -1328,7 +1404,10 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			MatchesStackLevelPolicy(x, effect));
 	}
 
-	private ActiveEffect ApplyNewEffect(Effect effect, EffectApplicationContext? applicationContext)
+	private ActiveEffect ApplyNewEffect(
+		Effect effect,
+		EffectApplicationContext? applicationContext,
+		ref ExceptionDispatchInfo? failure)
 	{
 		var activeEffect = new ActiveEffect(effect, Owner, applicationContext)
 		{
@@ -1340,75 +1419,129 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 		_activeEffects.Add(activeEffect);
 
-		bool remainActive = true;
-
-		for (int i = 0; i < activeEffect.ComponentInstances.Length; i++)
+		// A handler that throws doesn't keep the effect from landing whole. One that ends the effect while it lands
+		// ends the landing too.
+		while (activeEffect.Handle.IsValid
+			&& activeEffect.StartedComponents < activeEffect.ComponentInstances.Length)
 		{
-			IEffectComponent component = activeEffect.ComponentInstances[i];
-			activeEffect.ComponentHoldOrders[i] = HoldSequence.Next();
-			remainActive &= component.OnActiveEffectAdded(
-				Owner,
-				new ActiveEffectEvaluatedData(
-					activeEffect.Handle,
-					activeEffect.EffectEvaluatedData,
-					activeEffect.RemainingDuration,
-					activeEffect.NextPeriodicTick,
-					activeEffect.ExecutionCount));
-			component.OnEffectApplied(Owner, activeEffect.EffectEvaluatedData);
+			int index = activeEffect.StartedComponents++;
+			IEffectComponent component = activeEffect.ComponentInstances[index];
+			activeEffect.ComponentHoldOrders[index] = HoldSequence.Next();
+
+			try
+			{
+				if (!component.OnActiveEffectAdded(Owner, activeEffect.ComponentData))
+				{
+					activeEffect.StartInhibited();
+				}
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
+			if (!activeEffect.Handle.IsValid)
+			{
+				break;
+			}
+
+			try
+			{
+				component.OnEffectApplied(Owner, activeEffect.EffectEvaluatedData);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
-		OnEffectApplied?.Invoke(activeEffect.EffectEvaluatedData);
+		Listeners.Raise(OnEffectApplied, activeEffect.EffectEvaluatedData, ref failure);
 
+		if (activeEffect.Handle.IsValid)
+		{
+			Land(activeEffect, ref failure);
+		}
+
+		return activeEffect;
+	}
+
+	// Has the effect stand on its target, its components having heard of it.
+	private void Land(ActiveEffect activeEffect, ref ExceptionDispatchInfo? failure)
+	{
 		EffectEvaluatedData effectEvaluatedData = activeEffect.EffectEvaluatedData;
 		EntityAttributes targetAttributes = effectEvaluatedData.Target.Attributes;
 		AttributeChangeSet changes = targetAttributes.BeginChanges();
 
-		bool triggerApplyCuesEarly = effect.EffectData.PeriodicData.HasValue
-			&& effect.EffectData.PeriodicData.Value.ExecuteOnApplication
-			&& remainActive;
+		bool triggerApplyCuesEarly = activeEffect.EffectData.PeriodicData.HasValue
+			&& activeEffect.EffectData.PeriodicData.Value.ExecuteOnApplication
+			&& !activeEffect.IsInhibited;
 
 		if (triggerApplyCuesEarly)
 		{
 			// Handlers only ever run on a closed set: a handler writing an attribute directly must not tally into the
 			// application it is answering. The set is still empty here and is reopened for the application itself.
 			targetAttributes.EndChanges(changes);
-			_cuesManager.ApplyCues(activeEffect, in effectEvaluatedData, changes);
+			ApplyCues(activeEffect, changes, ref failure);
 			targetAttributes.BeginChanges(changes);
 		}
 
-		activeEffect.Apply(inhibited: !remainActive);
+		if (activeEffect.Handle.IsValid)
+		{
+			try
+			{
+				activeEffect.Apply();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
 
 		targetAttributes.EndChanges(changes);
 
 		if (!triggerApplyCuesEarly)
 		{
-			_cuesManager.ApplyCues(activeEffect, in effectEvaluatedData, changes);
+			ApplyCues(activeEffect, changes, ref failure);
 		}
 
 		targetAttributes.ReleaseChanges(changes);
-		targetAttributes.ApplyPendingValueChanges();
 
-		foreach (IEffectComponent component in activeEffect.ComponentInstances)
+		try
 		{
-			component.OnPostActiveEffectAdded(
-				Owner,
-				new ActiveEffectEvaluatedData(
-					activeEffect.Handle,
-					activeEffect.EffectEvaluatedData,
-					activeEffect.RemainingDuration,
-					activeEffect.NextPeriodicTick,
-					activeEffect.ExecutionCount));
+			targetAttributes.ApplyPendingValueChanges();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
-		// A component reacting to the application can take the effect straight back off — an effect it applies from
-		// OnActiveEffectAdded removing this one. Announcing an addition that already ended would leave every listener
-		// holding an entry nothing ever removes, so the already-raised removal is left as the last word.
+		ExceptionDispatchInfo? telling = activeEffect.TellComponents(
+			static (component, target, in data) => component.OnPostActiveEffectAdded(target, data));
+		failure ??= telling;
+
+		// Announcing an addition that already ended would leave every listener holding an entry nothing ever removes,
+		// so the already-raised removal is left as the last word.
 		if (activeEffect.Handle.IsValid)
 		{
-			OnActiveEffectAdded?.Invoke(activeEffect.Handle);
+			Listeners.Raise(OnActiveEffectAdded, activeEffect.Handle, static x => x.IsValid, ref failure);
+		}
+	}
+
+	private void ApplyCues(ActiveEffect activeEffect, AttributeChangeSet changes, ref ExceptionDispatchInfo? failure)
+	{
+		if (!activeEffect.Handle.IsValid)
+		{
+			return;
 		}
 
-		return activeEffect;
+		try
+		{
+			_cuesManager.ApplyCues(activeEffect, activeEffect.EffectEvaluatedData, changes);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
 	}
 
 	private void RemoveStackOrUnapply(ActiveEffect? effectToRemove, bool forceRemoval)
@@ -1419,6 +1552,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		}
 
 		_changeDepth++;
+		ExceptionDispatchInfo? failure = null;
 
 		try
 		{
@@ -1427,30 +1561,32 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 				&& effectToRemove.EffectData.StackingData.Value.ExpirationPolicy
 				== StackExpirationPolicy.RemoveSingleStackAndRefreshDuration)
 			{
-				effectToRemove.RemoveStack(EffectRemovalReason.Removed);
+				failure = effectToRemove.RemoveStack(EffectRemovalReason.Removed);
 				effectToRemove.RemainingDuration = effectToRemove.EffectEvaluatedData.Duration;
 
 				if (effectToRemove.StackCount == 0)
 				{
-					RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed);
+					RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed, ref failure);
 				}
-
-				return;
 			}
+			else
+			{
+				effectToRemove.Unapply();
 
-			effectToRemove.Unapply();
-
-			// This method is only ever reached through the public removal API, so the effect never got the chance to
-			// expire on its own, regardless of its duration type.
-			RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed);
+				// This method is only ever reached through the public removal API, so the effect never got the chance
+				// to expire on its own, regardless of its duration type.
+				RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed, ref failure);
+			}
 		}
 		finally
 		{
 			_changeDepth--;
 		}
+
+		failure?.Throw();
 	}
 
-	private void RemoveStacks(ActiveEffect effectToRemove, int stacksToRemove)
+	private void RemoveStacks(ActiveEffect effectToRemove, int stacksToRemove, ref ExceptionDispatchInfo? failure)
 	{
 		if (effectToRemove.IsMirror)
 		{
@@ -1464,18 +1600,18 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			if (stacksToRemove < 0)
 			{
 				effectToRemove.Unapply();
-				RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed);
+				RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed, ref failure);
 				return;
 			}
 
 			for (int i = 0; i < stacksToRemove && effectToRemove.StackCount > 0; i++)
 			{
-				effectToRemove.RemoveStack(EffectRemovalReason.Removed);
+				ExceptionDispatchInfo? removing = effectToRemove.RemoveStack(EffectRemovalReason.Removed);
+				failure ??= removing;
 
 				if (effectToRemove.StackCount == 0)
 				{
-					RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed);
-					return;
+					RemoveActiveEffect(effectToRemove, EffectRemovalReason.Removed, ref failure);
 				}
 			}
 		}
@@ -1485,7 +1621,12 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 		}
 	}
 
-	private void RemoveActiveEffect(ActiveEffect effectToRemove, EffectRemovalReason reason)
+	// A component or handler that throws doesn't keep the effect from ending whole, and the first exception is handed
+	// back.
+	private void RemoveActiveEffect(
+		ActiveEffect effectToRemove,
+		EffectRemovalReason reason,
+		ref ExceptionDispatchInfo? failure)
 	{
 		if (!_activeEffects.Contains(effectToRemove))
 		{
@@ -1511,40 +1652,60 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 
 			EffectEvaluatedData effectEvaluatedData = effectToRemove.EffectEvaluatedData;
 
-			foreach (IEffectComponent component in effectToRemove.ComponentInstances)
+			for (int i = 0; i < effectToRemove.StartedComponents; i++)
 			{
+				IEffectComponent component = effectToRemove.ComponentInstances[i];
+
 				// A grant counts as taken as its removal starts: what its tags' change sets off sees it gone.
 				if (component is ModifierTagsEffectComponent)
 				{
 					_removals[effectToRemove]++;
 				}
 
-				component.OnActiveEffectUnapplied(
-					Owner,
-					new ActiveEffectEvaluatedData(
-						effectToRemove.Handle,
-						effectEvaluatedData,
-						effectToRemove.RemainingDuration,
-						effectToRemove.NextPeriodicTick,
-						effectToRemove.ExecutionCount),
-					true,
-					reason);
+				try
+				{
+					component.OnActiveEffectUnapplied(
+						Owner,
+						new ActiveEffectEvaluatedData(
+							effectToRemove.Handle,
+							effectEvaluatedData,
+							effectToRemove.RemainingDuration,
+							effectToRemove.NextPeriodicTick,
+							effectToRemove.ExecutionCount),
+						true,
+						reason);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 
 			// Raised before the handle is freed so that handlers can still read what ended, and not before the
 			// component callbacks so that the effect's own components — the ones that can still change the outcome — go
 			// first.
-			OnActiveEffectRemoved?.Invoke(effectToRemove.Handle, reason);
+			Listeners.Raise(OnActiveEffectRemoved, effectToRemove.Handle, reason, ref failure);
 
 			effectToRemove.Handle.Free();
 
-			effectToRemove.EffectEvaluatedData.Target.Attributes.ApplyPendingValueChanges();
+			try
+			{
+				effectToRemove.EffectEvaluatedData.Target.Attributes.ApplyPendingValueChanges();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 
 			// A mirror's cues aren't its effects': they come and go as the server's do.
 			if (!effectToRemove.IsMirror)
 			{
 				_cuesManager.RemoveCues(in effectEvaluatedData, reason != EffectRemovalReason.Expired);
 			}
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 		finally
 		{

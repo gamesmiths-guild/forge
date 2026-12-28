@@ -223,7 +223,7 @@ sequenceDiagram
 
 ### Deferred dispatch
 
-By default, handlers run the moment a cue fires. Set `CuesManager.DeferDispatch` to have them wait for the presentation pass instead, and call `PresentCues` once at the end of each frame:
+By default, handlers run the moment a cue fires. A cue that a handler fires runs once every handler has heard of the one before it, so a cue that a handler removes as it's applied ends for them all. Set `CuesManager.DeferDispatch` to have them wait for the presentation pass instead, and call `PresentCues` once at the end of each frame:
 
 ```csharp
 cuesManager.DeferDispatch = true;

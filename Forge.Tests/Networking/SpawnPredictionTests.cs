@@ -186,6 +186,9 @@ public class SpawnPredictionTests
 
 		rig.Despawned.Should().Contain(bolt, "no correction reaches the tick it was made in anymore");
 		rig.Returned.Should().NotContain(bolt);
+
+		bolt.Abilities.GrantAbilityPermanently(new AbilityData("Own", serverOnly: true), 1, LevelComparison.None, null)
+			.TryActivate(out _).Should().BeTrue("it's the host's again, with nothing left to the server");
 	}
 
 	[Fact]
@@ -222,18 +225,22 @@ public class SpawnPredictionTests
 		rig.Press("fire");
 		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
 		bool throws = true;
+		var heard = new List<IForgeEntity>();
 
 		if (entering)
 		{
 			rig.Mirror.EnteredLimbo += Fail;
+			rig.Mirror.EnteredLimbo += heard.Add;
 		}
 		else
 		{
 			rig.Mirror.LeftLimbo += Fail;
+			rig.Mirror.LeftLimbo += heard.Add;
 		}
 
 		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "the correction was made whole");
+		heard.Should().Equal(bolt);
 		rig.Mirror.Predicted.Should().Contain(bolt);
 		rig.Idle(30);
 

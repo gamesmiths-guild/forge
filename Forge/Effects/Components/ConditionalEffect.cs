@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Tags;
 
@@ -68,12 +69,14 @@ public readonly record struct ConditionalEffect(
 	/// <param name="level">The level to apply at, usually the parent's evaluated level.</param>
 	/// <param name="copyDataFromOriginalEffect">Whether the applied effect inherits the parent's
 	/// <see cref="Magnitudes.SetByCallerFloat"/> magnitudes.</param>
+	/// <param name="failure">The first exception thrown as the effect was applied, unless there was one before.</param>
 	/// <returns>The handle of the applied effect, or <see langword="null"/> when nothing was applied.</returns>
 	internal ActiveEffectHandle? TryApply(
 		IForgeEntity target,
 		Effect parentEffect,
 		int level,
-		bool copyDataFromOriginalEffect)
+		bool copyDataFromOriginalEffect,
+		ref ExceptionDispatchInfo? failure)
 	{
 		if (!SourceRequirementsMet(parentEffect))
 		{
@@ -95,7 +98,7 @@ public readonly record struct ConditionalEffect(
 			? Effect.CreateLinkedEffect(EffectData, parentEffect, level)
 			: new Effect(EffectData, parentEffect.Ownership, level);
 
-		return appliedTo.EffectsManager.ApplyEffect(effect);
+		return appliedTo.EffectsManager.ApplyEffectInternal(effect, applicationContext: null, out _, ref failure);
 	}
 
 	private bool SourceRequirementsMet(Effect parentEffect)

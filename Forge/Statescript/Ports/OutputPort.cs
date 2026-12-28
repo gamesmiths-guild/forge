@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Runtime.ExceptionServices;
+using Gamesmiths.Forge.Core;
 
 namespace Gamesmiths.Forge.Statescript.Ports;
 
@@ -110,7 +111,7 @@ public class OutputPort : Port
 				}
 			}
 
-			OnEmitMessage?.Invoke(PortID);
+			Listeners.Raise(OnEmitMessage, PortID);
 		}
 		catch (Exception exception)
 		{
@@ -157,7 +158,7 @@ public class OutputPort : Port
 
 		try
 		{
-			OnEmitDisableSubgraphMessage?.Invoke(PortID);
+			Listeners.Raise(OnEmitDisableSubgraphMessage, PortID);
 		}
 		catch (Exception exception)
 		{

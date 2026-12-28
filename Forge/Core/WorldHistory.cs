@@ -561,7 +561,7 @@ public sealed class WorldHistory
 	{
 		try
 		{
-			announcement?.Invoke(entity);
+			Listeners.Raise(announcement, entity);
 		}
 		catch (Exception exception)
 		{
