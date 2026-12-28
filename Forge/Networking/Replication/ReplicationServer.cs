@@ -1571,12 +1571,20 @@ public sealed class ReplicationServer
 			WriteSetByCallers(effect.SetByCallers);
 
 			// The effect itself can have gone on from what it was applied with.
-			bool differs = effect.EffectLevel != effect.Level || effect.KeptSetByCallers.Count > 0;
-			_entry.WriteBool(differs);
+			bool levelDiffers = effect.EffectLevel != effect.Level;
+			_entry.WriteBool(levelDiffers);
 
-			if (differs)
+			if (levelDiffers)
 			{
 				_entry.WriteVarInt(effect.EffectLevel);
+			}
+
+			// Only an owner's client evaluates it, with the values it was applied with.
+			bool keeps = forOwner && effect.KeptSetByCallers.Count > 0;
+			_entry.WriteBool(keeps);
+
+			if (keeps)
+			{
 				WriteSetByCallers(effect.KeptSetByCallers);
 			}
 		}

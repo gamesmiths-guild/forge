@@ -1692,14 +1692,13 @@ public sealed class ReplicationClient
 		long endTick = isTimed ? tick + reader.ReadVarInt() : 0;
 		uint ownerId = ReplicationCodec.ReadEntityId(reader);
 		uint sourceId = ReplicationCodec.ReadEntityId(reader);
-		int effectLevel = level;
 
 		ReadSetByCallers(reader, tagCount, _setByCallers);
+		int effectLevel = reader.ReadBool() ? ReplicationCodec.ReadInt(reader) : level;
 		_keptSetByCallers.Clear();
 
 		if (reader.ReadBool())
 		{
-			effectLevel = ReplicationCodec.ReadInt(reader);
 			ReadSetByCallers(reader, tagCount, _keptSetByCallers);
 		}
 

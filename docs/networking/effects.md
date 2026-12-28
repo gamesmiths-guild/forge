@@ -116,7 +116,7 @@ A periodic effect's period follows from its level and data, and its next executi
 An effect is a record in the entity's entry, after its executed cues: its instance number, then whichever of these the client hasn't acknowledged.
 
 - **What it is**, once: its index in the registry, for the entity's owner whether it landed from outside the entity's ticks and after which tick, and its custom data.
-- **How it is**, when any of it changes: level, stacks, whether it's inhibited, for a timed effect its evaluated duration and how many ticks after this packet's it ends, owner and source ids, and set-by-caller values. An effect whose own level or values went on after it was applied sends those too, along with the ones it was applied with. The owner of the entity it's on gets the attribute values it took a snapshot of, once.
+- **How it is**, when any of it changes: level, stacks, whether it's inhibited, for a timed effect its evaluated duration and how many ticks after this packet's it ends, owner and source ids, and set-by-caller values. An effect whose own level went on after it was applied sends that too. The owner of the entity it's on, when it predicts the entity, also gets the set-by-caller values it was applied with where they've changed since, and the attribute values it took a snapshot of, once.
 - **How often it executed**, when that changes.
 
 A removal is the instance number and whether the effect expired. A record costs about 20 bytes the first time, and an effect in steady state costs nothing.
