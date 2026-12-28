@@ -600,7 +600,7 @@ internal sealed class ActiveEffect
 		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
 
 		reevaluate |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
-		reevaluate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes);
+		reevaluate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes, SnapshotCaptures);
 		reevaluate |= server.KnowsContext && EffectEvaluatedData.KeepContext(server.Context);
 
 		if (reevaluate)

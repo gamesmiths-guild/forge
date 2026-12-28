@@ -116,7 +116,7 @@ public sealed class EffectEvaluatedData
 		if (effect.TakenIn is ServerEffect server)
 		{
 			KeepSetByCallers(server.KeptSetByCallers);
-			KeepAttributes(server.KeptAttributes);
+			KeepAttributes(server.KeptAttributes, []);
 		}
 
 		Duration = EvaluateDuration(effect.EffectData.DurationData);
@@ -209,9 +209,16 @@ public sealed class EffectEvaluatedData
 		}
 	}
 
-	// The level is the application's own, which its effect's can differ from: it stays unless another is given.
+	// The level is the application's own, which its effect's can differ from: it stays unless another is given. Another
+	// owner's effect takes snapshots of its own.
 	internal void ReEvaluate(Effect effect, int stack = 1, int? level = null)
 	{
+		if (effect != Effect)
+		{
+			SnapshotAttributes = [];
+			SnapshotSetByCallers = [];
+		}
+
 		Effect = effect;
 		Stack = stack;
 		Level = level ?? Level;
@@ -232,7 +239,10 @@ public sealed class EffectEvaluatedData
 
 		foreach (KeyValuePair<Tag, float> current in SnapshotSetByCallers)
 		{
-			values.TryAdd(current.Key, Effect.DataTag.GetValueOrDefault(current.Key, current.Value));
+			if (Effect.DataTag.TryGetValue(current.Key, out float value))
+			{
+				values.TryAdd(current.Key, value);
+			}
 		}
 
 		bool changed = values.Count != SnapshotSetByCallers.Count
@@ -241,10 +251,22 @@ public sealed class EffectEvaluatedData
 		return changed;
 	}
 
-	// Keeps the attributes' values the server's application does. Returns whether that changed any.
-	internal bool KeepAttributes(KeyValuePair<AttributeSnapshotKey, int>[] kept)
+	// Keeps the attributes' values the server's application does, and no other of the captures the server tells of.
+	// Returns whether that changed any.
+	internal bool KeepAttributes(
+		KeyValuePair<AttributeSnapshotKey, int>[] kept,
+		AttributeCaptureDefinition[] captures)
 	{
 		bool changed = false;
+
+		foreach (AttributeSnapshotKey key in SnapshotAttributes.Keys)
+		{
+			if (captures.Contains(key.Capture) && !kept.Any(x => x.Key.Equals(key)))
+			{
+				SnapshotAttributes.Remove(key);
+				changed = true;
+			}
+		}
 
 		foreach (KeyValuePair<AttributeSnapshotKey, int> value in kept)
 		{

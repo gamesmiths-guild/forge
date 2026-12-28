@@ -143,6 +143,8 @@ When using `StackPolicy.AggregateByTarget`, these policies control how different
   }
   ```
 
+  An effect that goes to a new owner is the new owner's from then on: magnitudes that take a snapshot of an attribute or a `SetByCaller` value take it anew, from the new owner's application. A stack from the same owner leaves the snapshots as they are, and so does any stack with `KeepCurrent`.
+
 - **OwnerOverrideStackCountPolicy**: Controls stack behavior when ownership changes.
   ```csharp
   public enum StackOwnerOverrideStackCountPolicy : byte

@@ -198,7 +198,7 @@ internal sealed class ReplicatedEffect(
 
 	private bool CaptureKeptAttributes(EffectEvaluatedData evaluated)
 	{
-		if (evaluated.SnapshotAttributes.Count == 0)
+		if (evaluated.SnapshotAttributes.Count == 0 && _keptAttributes.Count == 0)
 		{
 			return false;
 		}

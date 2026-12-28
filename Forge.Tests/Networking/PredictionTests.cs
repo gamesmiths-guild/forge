@@ -6354,6 +6354,60 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + 1);
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true, true, 50, 130)]
+	[InlineData(true, false, 50, 130)]
+	[InlineData(false, true, 50, 50)]
+	[InlineData(false, false, 50, 50)]
+	[InlineData(true, true, null, 80)]
+	[InlineData(true, false, null, 80)]
+	public void A_stack_from_a_new_owner_keeps_the_values_the_server_took_from_it(
+		bool hasSource,
+		bool isPredicted,
+		int? value,
+		int morale)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player one = rig.AddDummy();
+		Player other = rig.AddDummy();
+		other.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		Pass(rig.ServerAssets, rig.ServerPlayer, one, one, 10);
+		rig.Idle(8);
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+		Player? source = hasSource ? other : null;
+
+		if (isPredicted)
+		{
+			EchoOnBoth(rig, player, _ => { }, x => Pass(rig.ServerAssets, x, other, source, value));
+		}
+		else
+		{
+			Pass(rig.ServerAssets, rig.ServerPlayer, other, source, value);
+		}
+
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(20);
+
+		rig.ServerPlayer.Attributes[Morale].CurrentValue.Should().Be(morale);
+		player.Attributes[Morale].CurrentValue.Should().Be(morale);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		static void Pass(Assets assets, Player target, Player owner, Player? source, int? magnitude)
+		{
+			var effect = new Effect(assets.Legacy, new EffectOwnership(owner, source));
+
+			if (magnitude is int set)
+			{
+				effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), set);
+			}
+
+			target.EffectsManager.ApplyEffect(effect);
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void An_effect_from_outside_that_ends_as_its_source_returns_is_there_in_the_ticks_since()
@@ -8074,6 +8128,10 @@ public class PredictionTests
 		// Two seconds long, and adds its level to the target's morale: a new owner's stack takes it over.
 		public EffectData Mantle { get; }
 
+		// Adds to morale the health its source had and a value its caller sets, both as they were as it was applied. A
+		// new owner's stack takes it over.
+		public EffectData Legacy { get; }
+
 		// For good: +10 to the morale for each level, and what the caller sets for state.marked.
 		public EffectData Oath { get; }
 
@@ -8650,6 +8708,28 @@ public class PredictionTests
 						MagnitudeCalculationType.ScalableFloat,
 						new ScalableFloat(1, new Curve([new CurveKey(1, 1), new CurveKey(2, 2)])))));
 
+			Legacy = Stacking(
+				"Legacy",
+				StackPolicy.AggregateByTarget,
+				StackOwnerDenialPolicy.AlwaysAllow,
+				new Modifier(
+					Morale,
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(
+						MagnitudeCalculationType.AttributeBased,
+						attributeBasedFloat: new AttributeBasedFloat(
+							new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source),
+							AttributeCalculationType.CurrentValue,
+							new ScalableFloat(1),
+							new ScalableFloat(0),
+							new ScalableFloat(0)))),
+				new Modifier(
+					Morale,
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(
+						MagnitudeCalculationType.SetByCaller,
+						setByCallerFloat: new SetByCallerFloat(Tag("state.marked")))));
+
 			Heirloom = new EffectData(
 				"Heirloom",
 				new DurationData(DurationType.Infinite),
@@ -8713,6 +8793,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://embers", Embers);
 			Registry.Register(AssetKind.Effect, "uid://feud", Feud);
 			Registry.Register(AssetKind.Effect, "uid://mantle", Mantle);
+			Registry.Register(AssetKind.Effect, "uid://legacy", Legacy);
 			Registry.Register(AssetKind.Effect, "uid://oath", Oath);
 			Registry.Register(AssetKind.Effect, "uid://bleed", Bleed);
 
