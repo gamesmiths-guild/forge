@@ -930,6 +930,91 @@ public class PredictionTests
 		rig.Assets.Watcher!.Watched.Should().Be(1);
 	}
 
+	// It shows a cue in the tick it's in for the time given, before or after its owner hears of it.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(1, 0)]
+	[InlineData(1, 1)]
+	[InlineData(2, 0)]
+	[InlineData(2, 5)]
+	[InlineData(5, 0)]
+	[InlineData(5, 30)]
+	[InlineData(20, 0)]
+	[InlineData(20, 5)]
+	public void What_a_run_only_the_server_starts_shows_later_shows_once_to_its_owner(int at, int endsAfter)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Peal);
+		rig.Assets.Peals = rig.ServerAssets.Peals = (at, at + endsAfter);
+		rig.Idle(20);
+		rig.ClientCueLog.Executed.Clear();
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Peal)!.TryActivate(out _).Should().BeTrue();
+		rig.Idle(15);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(60);
+
+		rig.ClientCueLog.Executed.Should().ContainSingle();
+	}
+
+	// One as it starts, and one a while later.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(0.02, NodeRegion.None)]
+	[InlineData(0.02, NodeRegion.ClientOnly)]
+	[InlineData(0.05, NodeRegion.None)]
+	[InlineData(0.05, NodeRegion.ClientOnly)]
+	[InlineData(0.5, NodeRegion.None)]
+	[InlineData(0.5, NodeRegion.ClientOnly)]
+	public void The_actions_of_a_run_only_the_server_starts_show_once_to_its_owner(double wait, NodeRegion region)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.Assets.SparkWait = rig.ServerAssets.SparkWait = wait;
+		rig.Assets.SparkRegion = rig.ServerAssets.SparkRegion = region;
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Flare);
+		rig.Idle(20);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Flare)!.TryActivate(out _).Should().BeTrue();
+		rig.Idle(15);
+		rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(60);
+
+		rig.ServerAssets.Log.Should().Equal("spark", "spark");
+		rig.Assets.Log.Where(x => x == "spark").Should().HaveCount(2);
+	}
+
+	// The press finds the server's run on there, so what it started here ends.
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_a_press_shows_shows_once_when_the_server_had_started_the_run()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Peal);
+		GrantOnBoth(rig, player, x => x.Flare);
+		rig.Assets.Peals = rig.ServerAssets.Peals = (2, 40);
+		rig.Idle(20);
+		rig.ClientCueLog.Executed.Clear();
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Peal)!.TryActivate(out _).Should().BeTrue();
+		Find(rig.ServerPlayer, rig.ServerAssets.Flare)!.TryActivate(out _).Should().BeTrue();
+		EchoOnBoth(
+			rig,
+			player,
+			x =>
+			{
+				Find(x, rig.Assets.Peal)!.TryActivate(out _).Should().BeTrue();
+				Find(x, rig.Assets.Flare)!.TryActivate(out _).Should().BeTrue();
+			},
+			_ => { });
+		rig.Idle(60);
+
+		rig.ClientCueLog.Executed.Should().ContainSingle();
+		rig.Assets.Log.Where(x => x == "spark").Should().HaveCount(2);
+	}
+
 	// The press does nothing here at first, with the run the server started still on, and one packet tells of the ends
 	// of both.
 	[Theory]
@@ -7636,6 +7721,18 @@ public class PredictionTests
 		// Ends by itself.
 		public AbilityData Toll { get; }
 
+		// Shows a cue in one of its ticks, and ends in one.
+		public AbilityData Peal { get; }
+
+		public (int At, int EndsAt) Peals { get; set; }
+
+		// Sparks as it starts and again after a wait.
+		public AbilityData Flare { get; }
+
+		public double SparkWait { get; set; } = 0.1;
+
+		public NodeRegion SparkRegion { get; set; }
+
 		// Adds the data it's applied with to morale.
 		public EffectData Boost { get; }
 
@@ -7949,6 +8046,8 @@ public class PredictionTests
 				siren.Nodes[0].InputPorts[StateNode<StateNodeContext>.InputPort]));
 			Siren = new AbilityData("Siren", behaviorFactory: () => new GraphAbilityBehavior(siren));
 			Toll = new AbilityData("Toll", behaviorFactory: () => new TollBehavior());
+			Peal = new AbilityData("Peal", behaviorFactory: () => new PealBehavior(this));
+			Flare = new AbilityData("Flare", behaviorFactory: () => new GraphAbilityBehavior(SparkTwice()));
 			Lookout = new AbilityData(
 				"Lookout",
 				behaviorFactory: () => new LookoutBehavior(this),
@@ -8227,6 +8326,8 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://hold", Hold);
 			Registry.Register(AssetKind.Ability, "uid://lookout", Lookout);
 			Registry.Register(AssetKind.Ability, "uid://toll", Toll);
+			Registry.Register(AssetKind.Ability, "uid://peal", Peal);
+			Registry.Register(AssetKind.Ability, "uid://flare", Flare);
 			Registry.Register(AssetKind.Ability, "uid://siren", Siren);
 			Registry.Register(AssetKind.Ability, "uid://stance", Stance);
 			Registry.Register(AssetKind.Ability, "uid://vow", Vow);
@@ -8547,6 +8648,30 @@ public class PredictionTests
 			return graph;
 		}
 
+		private Graph SparkTwice()
+		{
+			var graph = new Graph();
+			var first = new SparkNode(Log) { Region = SparkRegion };
+			var wait = new TimerNode();
+			var second = new SparkNode(Log) { Region = SparkRegion };
+			graph.AddNode(first);
+			graph.AddNode(wait);
+			graph.AddNode(second);
+			graph.VariableDefinitions.DefineProperty(
+				"length", new VariantResolver(new Variant128(SparkWait), typeof(double)));
+			wait.BindInput(TimerNode.DurationInput, "length");
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				first.InputPorts[ActionNode.InputPort]));
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				wait.InputPorts[StateNode<StateNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				wait.OutputPorts[TimerNode.OnTimerEndPort],
+				second.InputPorts[ActionNode.InputPort]));
+			return graph;
+		}
+
 		private Graph Glow()
 		{
 			var graph = new Graph();
@@ -8783,6 +8908,29 @@ public class PredictionTests
 		}
 	}
 
+	private sealed class PealBehavior(Assets assets) : RollbackBehavior<ShootContext>
+	{
+		public override void OnEnded(AbilityBehaviorContext context)
+		{
+		}
+
+		public override void OnFixedUpdate(double deltaTime)
+		{
+			AbilityBehaviorContext run = Context.Ability!;
+			Context.Ticks++;
+
+			if (Context.Ticks == assets.Peals.At)
+			{
+				run.Owner.CuesManager.ExecuteCue(assets.Tag("cue.dash"), run.Owner, null);
+			}
+
+			if (Context.Ticks == assets.Peals.EndsAt)
+			{
+				run.InstanceHandle.End();
+			}
+		}
+	}
+
 	private sealed class TollBehavior : RollbackBehavior<ShootContext>
 	{
 		public const int Ticks = 8;
@@ -8942,10 +9090,12 @@ public class PredictionTests
 		}
 	}
 
-	// A presentation action that shows a spark once, and notes when it runs again for a correction instead.
+	// A presentation action that shows a spark once, and notes when it runs again for a correction instead. In a Client
+	// Only region it needs no kind of its own.
 	private sealed class SparkNode(List<string> log) : ActionNode
 	{
-		public override NodeNetworkKind NetworkKind => NodeNetworkKind.Presentation;
+		public override NodeNetworkKind NetworkKind =>
+			Region == NodeRegion.ClientOnly ? NodeNetworkKind.Simulation : NodeNetworkKind.Presentation;
 
 		protected override void Execute(GraphContext graphContext)
 		{

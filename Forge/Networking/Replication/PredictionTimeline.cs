@@ -11,7 +11,7 @@ namespace Gamesmiths.Forge.Networking.Replication;
 // without advancing through it, and one freed leaves in the tick it was freed in. One that left, or that a rollback
 // went back to before, waits in limbo, out of the simulation and having let go of everything, until a rollback to a
 // tick it was in, or a run of the tick it was made in, brings it back.
-internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
+internal sealed class PredictionTimeline
 {
 	private readonly List<Prediction> _joining = [];
 
@@ -33,9 +33,11 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 	// Raised as a member comes back from limbo, before it's restored.
 	public event Action<IForgeEntity>? LeftLimbo;
 
-	public int Capacity { get; } = capacity;
+	public int Capacity { get; }
 
-	public double FixedDeltaTime { get; } = fixedDeltaTime;
+	public double FixedDeltaTime { get; }
+
+	public ShownLog Shown { get; }
 
 	// Every member, in the order they joined, the ones in limbo too. The list itself, so walking it every packet boxes
 	// no enumerator; only the timeline changes it.
@@ -53,6 +55,13 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 
 	// The tick the members are advancing through, while they are.
 	public long? Advancing { get; private set; }
+
+	public PredictionTimeline(int capacity, double fixedDeltaTime)
+	{
+		Capacity = capacity;
+		FixedDeltaTime = fixedDeltaTime;
+		Shown = new ShownLog(this);
+	}
 
 	// Adds a member. One made while the members advance through a tick joins as the tick is recorded, as the tick left
 	// it, since it was made part way through it; one added between ticks joins at the tick given.
@@ -192,6 +201,7 @@ internal sealed class PredictionTimeline(int capacity, double fixedDeltaTime)
 		_joining.Clear();
 		_unrecorded = null;
 		CurrentTick = tick;
+		Shown.Rewind(tick);
 		RefreshLive();
 
 		foreach (IForgeEntity entity in entered)

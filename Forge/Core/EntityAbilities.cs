@@ -5,6 +5,7 @@ using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Networking;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Statescript;
 using Gamesmiths.Forge.Tags;
 
@@ -159,6 +160,15 @@ public class EntityAbilities(IForgeEntity owner)
 
 	// Set while the client predicting the entity starts a run the server started from outside the entity's tick.
 	internal bool ActivatingForServer { get; set; }
+
+	// Set with it for a run the server started in the entity's own tick.
+	internal bool IsStartingOwnRun { get; set; }
+
+	// On the client that predicts the entity: what its ticks showed once.
+	internal ShownLog? Shown { get; set; }
+
+	// Whether what happens to the entity now is its own tick's doing, which only the client predicting it shows it.
+	internal bool ShowsOwnTick => IsStartingOwnRun || Owner.EffectsManager.RaisesOwnTick;
 
 	// Set while a predicting client runs the entity's ticks again: the copies of the server's runs it shows aren't
 	// advanced again for ticks they already ran.

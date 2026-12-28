@@ -83,7 +83,7 @@ internal sealed class AbilityInstance
 		Target = target;
 		TargetId = target?.NetworkId.Value ?? 0;
 		Handle = new AbilityInstanceHandle(this);
-		IsFromOutside = ability.Owner.EffectsManager.FromOutside;
+		IsFromOutside = ability.Owner.EffectsManager.FromOutside && !ability.Owner.Abilities.IsStartingOwnRun;
 		AfterTick = ability.Owner.EffectsManager.ChangeTick;
 		Level = ability.Level;
 		Magnitude = magnitude;

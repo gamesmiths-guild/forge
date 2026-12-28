@@ -1017,6 +1017,7 @@ public sealed class ReplicationClient
 		}
 
 		entity.Abilities.IsPredicted = predicted;
+		entity.Abilities.Shown = predicted ? _timeline!.Shown : null;
 		entity.Abilities.Predictor = predicted ? _session.LocalPeer : PeerId.None;
 		entity.EffectsManager.IsPredicted = predicted;
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
@@ -2820,7 +2821,7 @@ public sealed class ReplicationClient
 	// it executes.
 	private void BeginCorrecting(Prediction prediction)
 	{
-		prediction.Entity.CuesManager.BeginCorrection();
+		prediction.Entity.CuesManager.BeginCorrection(_timeline!.Shown);
 		prediction.Entity.Abilities.IsReplaying = true;
 		_correcting.Add(prediction);
 	}
@@ -2983,6 +2984,7 @@ public sealed class ReplicationClient
 
 		AbilityInstance? run = null;
 		ExceptionDispatchInfo? raising = null;
+		prediction.Entity.Abilities.IsStartingOwnRun = !server.IsFromOutside;
 		Attempt(
 			() => run = ability?.ActivateForServer(
 				_resolve(new NetworkEntityId(server.TargetId ?? 0)),
@@ -2991,6 +2993,7 @@ public sealed class ReplicationClient
 				ref raising),
 			ref failure);
 		failure ??= raising;
+		prediction.Entity.Abilities.IsStartingOwnRun = false;
 
 		if (run is not null)
 		{

@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Cues;
@@ -47,6 +48,8 @@ public sealed class CuesManager
 	private int _correctionStart;
 
 	private bool _correctionDeferred;
+
+	private ShownLog? _correctionShown;
 
 	/// <summary>
 	/// Gets or sets a value indicating whether cue handlers wait for the presentation pass, <see cref="PresentCues"/>,
@@ -369,16 +372,17 @@ public sealed class CuesManager
 	// Observers see every cue as it's applied, updated, removed or executed, before any handler and whether or not the
 	// cues are presented here: a network session replicates them from that.
 	// A predicting client puts its entity right between these calls: it rolls the entity back, makes it what the server
-	// says and runs its ticks again, which all ran once and showed what they did. Executed cues don't play again, and
-	// the persistent cues show the net change: one taken off and put back on the same target shows nothing, or an
-	// update if it came back with other parameters.
-	internal void BeginCorrection()
+	// says and runs its ticks again, which all ran once and showed what they did. The cues show the net change: an
+	// executed one plays only if those ticks hadn't played it, and a persistent one taken off and put back on the same
+	// target shows nothing, or an update if it came back with other parameters.
+	internal void BeginCorrection(ShownLog shown)
 	{
 		if (_correcting++ > 0)
 		{
 			return;
 		}
 
+		_correctionShown = shown;
 		_correctionStart = _pendingCues.Count;
 		_correctionDeferred = !DeferDispatch;
 		DeferDispatch = true;
@@ -789,10 +793,9 @@ public sealed class CuesManager
 			}
 		}
 
-		// The ticks a correction runs again ran once already, and played their cues then.
 		if (!Presents
-			|| (pending.Kind == PendingCueKind.Execute && _correcting > 0)
-			|| !_registeredCues.ContainsKey(pending.CueTag))
+			|| !_registeredCues.ContainsKey(pending.CueTag)
+			|| (pending.Kind == PendingCueKind.Execute && !PlaysExecuted(pending)))
 		{
 			return;
 		}
@@ -809,6 +812,17 @@ public sealed class CuesManager
 		}
 
 		Dispatch(pending, ref failure);
+	}
+
+	// The ticks a client predicts play each cue once, however often corrections run them. A correction plays nothing
+	// else: the server sends the cues on other entities, and the ones on a predicted entity from outside its ticks.
+	private bool PlaysExecuted(in PendingCue pending)
+	{
+		ShownLog? shown = _correcting > 0 ? _correctionShown : EntitySimulation.Advancing?.Shown;
+
+		return shown is not null && pending.Target?.Abilities.ShowsOwnTick != false
+			? shown.Shows(pending.CueTag, pending.Target, _correcting > 0)
+			: _correcting == 0;
 	}
 
 	private void Dispatch(in PendingCue pending, ref ExceptionDispatchInfo? failure)
