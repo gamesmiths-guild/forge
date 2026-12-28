@@ -196,14 +196,15 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 	{
 		for (int i = 0; i < _grantAbilityConfigs.Length; i++)
 		{
-			if (!isWanted(_grantAbilityConfigs[i]))
+			// One whose level couldn't be read was never granted.
+			if (_grantedAbilities[i] is not AbilityHandle ability || !isWanted(_grantAbilityConfigs[i]))
 			{
 				continue;
 			}
 
 			try
 			{
-				_grantedAbilities[i].TryActivate(out _);
+				ability.TryActivate(out _);
 			}
 			catch (Exception exception)
 			{

@@ -109,7 +109,14 @@ public class EffectNode(bool restartOnRetrigger = false) : StateNode<EffectNodeC
 
 		if (nodeContext.Active)
 		{
-			ApplyEffects(graphContext, ref failure);
+			try
+			{
+				ApplyEffects(graphContext, ref failure);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
 		failure?.Throw();

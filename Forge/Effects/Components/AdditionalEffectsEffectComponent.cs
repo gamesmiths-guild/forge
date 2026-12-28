@@ -58,6 +58,8 @@ public class AdditionalEffectsEffectComponent(
 {
 	private readonly List<RemoveOnEndEffect> _removeOnEndEffects = [];
 
+	private bool _hasEnded;
+
 	internal ConditionalEffect[] OnApplication { get; } = onApplication ?? [];
 
 	internal ConditionalEffect[] OnCompleteAlways { get; } = onCompleteAlways ?? [];
@@ -122,6 +124,13 @@ public class AdditionalEffectsEffectComponent(
 			{
 				_removeOnEndEffects.Add(new RemoveOnEndEffect(handle, conditionalEffect.StacksToRemove));
 			}
+
+			// What hears of it landing can end this effect, before this one was there to take back.
+			if (_hasEnded)
+			{
+				RemoveTrackedEffects(ref failure);
+				break;
+			}
 		}
 
 		failure?.Throw();
@@ -140,6 +149,7 @@ public class AdditionalEffectsEffectComponent(
 			return;
 		}
 
+		_hasEnded = true;
 		EffectEvaluatedData effectEvaluatedData = activeEffectEvaluatedData.EffectEvaluatedData;
 		Effect parentEffect = effectEvaluatedData.Effect;
 		ExceptionDispatchInfo? failure = null;
@@ -170,6 +180,7 @@ public class AdditionalEffectsEffectComponent(
 	{
 		_removeOnEndEffects.Clear();
 		_removeOnEndEffects.AddRange((RemoveOnEndEffect[])snapshot!);
+		_hasEnded = false;
 	}
 
 	private static bool HasRemoveOnEnd(ConditionalEffect[] conditionalEffects)

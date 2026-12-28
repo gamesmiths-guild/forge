@@ -67,6 +67,8 @@ public class StackThresholdEffectComponent(
 
 	private readonly bool[] _hasFired = new bool[thresholdEffects.Length];
 
+	private bool _isApplying;
+
 	internal int Threshold { get; } = threshold;
 
 	internal ConditionalEffect[] ThresholdEffects { get; } = thresholdEffects;
@@ -111,7 +113,9 @@ public class StackThresholdEffectComponent(
 		// condition outright.
 		if (removed)
 		{
-			RemoveTrackedEffects();
+			ExceptionDispatchInfo? failure = null;
+			RemoveTrackedEffects(ref failure);
+			failure?.Throw();
 		}
 	}
 
@@ -131,66 +135,92 @@ public class StackThresholdEffectComponent(
 
 	private void Evaluate(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
 	{
-		EffectEvaluatedData effectEvaluatedData = activeEffectEvaluatedData.EffectEvaluatedData;
-
-		if (effectEvaluatedData.Stack < Threshold)
+		// What hears of an effect landing here can change the stacks, or end the effect that has them. The one applying
+		// looks again after each.
+		if (_isApplying)
 		{
-			RemoveTrackedEffects();
 			return;
 		}
 
+		ActiveEffectHandle handle = activeEffectEvaluatedData.ActiveEffectHandle;
 		ExceptionDispatchInfo? failure = null;
+		_isApplying = true;
 
-		for (int i = 0; i < ThresholdEffects.Length; i++)
+		try
 		{
-			ConditionalEffect thresholdEffect = ThresholdEffects[i];
-
-			if (thresholdEffect.IsTakenBack)
+			for (int i = 0; i < ThresholdEffects.Length && IsReached(handle); i++)
 			{
-				// Already standing. An entry whose effect ran out of its own duration while the count stayed high is
-				// re-applied here, since the condition it hangs off never stopped holding.
-				if (_appliedHandles[i]?.IsValid == true)
-				{
-					continue;
-				}
+				ApplyThresholdEffect(i, target, activeEffectEvaluatedData.EffectEvaluatedData, ref failure);
 			}
-			else if (_hasFired[i])
-			{
-				// Fires on the first crossing and never again, even if the count dips below and climbs back, since
-				// re-applying would pile up duplicates nothing would clean away.
-				continue;
-			}
+		}
+		finally
+		{
+			_isApplying = false;
+		}
 
-			// Marked before the application rather than after, so an entry the target refused is not retried on every
-			// subsequent change.
-			_hasFired[i] = true;
-			_appliedHandles[i] = thresholdEffect.TryApply(
-				target,
-				effectEvaluatedData.Effect,
-				effectEvaluatedData.Level,
-				CopyDataFromOriginalEffect,
-				ref failure);
+		if (!IsReached(handle))
+		{
+			RemoveTrackedEffects(ref failure);
 		}
 
 		failure?.Throw();
 	}
 
-	private void RemoveTrackedEffects()
+	private bool IsReached(ActiveEffectHandle handle)
 	{
-		ExceptionDispatchInfo? failure = null;
+		return handle.ActiveEffect?.StackCount >= Threshold;
+	}
 
-		for (int i = 0; i < _appliedHandles.Length; i++)
+	private void ApplyThresholdEffect(
+		int index,
+		IForgeEntity target,
+		in EffectEvaluatedData effectEvaluatedData,
+		ref ExceptionDispatchInfo? failure)
+	{
+		ConditionalEffect thresholdEffect = ThresholdEffects[index];
+
+		if (thresholdEffect.IsTakenBack)
+		{
+			// Already standing. An entry whose effect ran out of its own duration while the count stayed high is
+			// re-applied here, since the condition it hangs off never stopped holding.
+			if (_appliedHandles[index]?.IsValid == true)
+			{
+				return;
+			}
+		}
+		else if (_hasFired[index])
+		{
+			// Fires on the first crossing and never again, even if the count dips below and climbs back, since
+			// re-applying would pile up duplicates nothing would clean away.
+			return;
+		}
+
+		// Marked before the application rather than after, so an entry the target refused is not retried on every
+		// subsequent change.
+		_hasFired[index] = true;
+		_appliedHandles[index] = thresholdEffect.TryApply(
+			target,
+			effectEvaluatedData.Effect,
+			effectEvaluatedData.Level,
+			CopyDataFromOriginalEffect,
+			ref failure);
+	}
+
+	private void RemoveTrackedEffects(ref ExceptionDispatchInfo? failure)
+	{
+		// Cleared before the removals rather than after: removal callbacks can apply or remove further effects, and one
+		// that comes back through here must not find the same handles waiting a second time, nor lose what it applies.
+		ActiveEffectHandle?[] trackedHandles = [.. _appliedHandles];
+		Array.Clear(_appliedHandles);
+
+		for (int i = 0; i < trackedHandles.Length; i++)
 		{
 			if (!ThresholdEffects[i].IsTakenBack)
 			{
 				continue;
 			}
 
-			ActiveEffectHandle? handle = _appliedHandles[i];
-
-			// Cleared before the removal rather than after: removal callbacks can apply or remove further effects, and
-			// one that comes back through here must not find the same handle waiting a second time.
-			_appliedHandles[i] = null;
+			ActiveEffectHandle? handle = trackedHandles[i];
 
 			// The applied effect can have expired or been dispelled since, and a refused or instant one left no handle.
 			if (handle?.IsValid != true)
@@ -207,8 +237,6 @@ public class StackThresholdEffectComponent(
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-
-		failure?.Throw();
 	}
 
 	private sealed record Snapshot(ActiveEffectHandle?[] AppliedHandles, bool[] HasFired);

@@ -674,6 +674,31 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 
 	[Fact]
 	[Trait("Graph", "EffectNode")]
+	public void The_first_exception_of_a_restart_comes_out()
+	{
+		TestEntity target = CreateTestEntity();
+		var graph = new Graph();
+		graph.VariableDefinitions.DefineObjectProperty("effect", new OnceOnlyResolver(CreateFlatEffectData(
+			"Tracked Effect",
+			"TestAttributeSet.Attribute1",
+			10,
+			DurationType.Infinite)));
+		graph.VariableDefinitions.DefineObjectVariable<IForgeEntity>("target", target);
+		var node = new EffectNode(restartOnRetrigger: true);
+		node.BindInput(EffectNode.EffectInput, "effect");
+		node.BindInput(EffectNode.TargetInput, "target");
+		AddFromEntry(graph, node);
+		ConnectRetrigger(graph, node, 1.0);
+		target.EffectsManager.OnActiveEffectRemoved += (_, _) => throw new InvalidOperationException("removed");
+		var processor = new GraphProcessor(graph);
+		processor.StartGraph();
+
+		processor.Invoking(x => x.FixedUpdateGraph(1.0))
+			.Should().Throw<InvalidOperationException>().WithMessage("removed");
+	}
+
+	[Fact]
+	[Trait("Graph", "EffectNode")]
 	public void A_restart_whose_removal_starts_the_graph_over_leaves_the_new_run_its_own_effect()
 	{
 		TestEntity target = CreateTestEntity();
@@ -1109,6 +1134,22 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 				RemovedCount++;
 				Removed?.Invoke();
 			}
+		}
+	}
+
+	private sealed class OnceOnlyResolver(EffectData effectData) : ObjectResolver<Effect>
+	{
+		private bool _isUsed;
+
+		public override Effect Resolve(GraphContext graphContext)
+		{
+			if (_isUsed)
+			{
+				throw new InvalidOperationException("resolved");
+			}
+
+			_isUsed = true;
+			return new Effect(effectData, new EffectOwnership(null, null));
 		}
 	}
 

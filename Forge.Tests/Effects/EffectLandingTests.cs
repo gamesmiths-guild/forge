@@ -410,6 +410,84 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
 	}
 
+	[Theory]
+	[Trait("Lifecycle", null)]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public void What_an_effect_brings_along_goes_if_it_ends_the_effect_as_it_lands(bool byThreshold, bool throws)
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		EffectData storm = CreateStorm(byThreshold);
+		target.EffectsManager.OnEffectApplied += x =>
+		{
+			if (x.Effect.EffectData.Name != "Chill")
+			{
+				return;
+			}
+
+			target.EffectsManager.RemoveEffect(FindStorm(target, storm), 2);
+
+			if (throws)
+			{
+				throw new InvalidOperationException("thawed");
+			}
+		};
+		var landed = new List<string>();
+		target.EffectsManager.OnEffectApplied += x => landed.Add(x.Effect.EffectData.Name);
+
+		Action apply = () => Apply(target, storm);
+
+		if (throws)
+		{
+			apply.Should().Throw<InvalidOperationException>().WithMessage("thawed");
+		}
+		else
+		{
+			apply();
+		}
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+		landed.Should().NotContain("Frost", "the storm was over");
+	}
+
+	[Theory]
+	[Trait("Stacking", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void What_a_stack_threshold_applies_fits_the_stacks_it_leaves(bool adds)
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		EffectData storm = CreateStorm(byThreshold: true);
+		target.EffectsManager.OnEffectApplied += x =>
+		{
+			if (x.Effect.EffectData.Name != "Chill")
+			{
+				return;
+			}
+
+			if (adds)
+			{
+				Apply(target, storm);
+			}
+			else
+			{
+				target.EffectsManager.RemoveEffect(FindStorm(target, storm), 1);
+			}
+		};
+
+		Apply(target, storm);
+
+		string[] left = adds ? ["Storm", "Chill", "Frost"] : ["Storm"];
+		target.EffectsManager.GetActiveEffects().Select(x => x.Effect!.EffectData.Name)
+			.Should().BeEquivalentTo(left);
+
+		target.EffectsManager.RemoveEffect(FindStorm(target, storm), 3);
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+	}
+
 	[Fact]
 	[Trait("Lifecycle", null)]
 	public void The_first_exception_of_an_effect_s_end_comes_out()
@@ -470,6 +548,45 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		target.Abilities.GrantedAbilities.Should().HaveCount(durationType == DurationType.Instant ? 2 : 0);
 	}
 
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_enabled_again_starts_the_abilities_it_could_grant()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		GrantAbilityConfig[] grants =
+		[
+			.. new[] { "First", "Second" }.Select(x => new GrantAbilityConfig(
+				new AbilityData(x, behaviorFactory: () => new LastingBehavior()),
+				new ScalableInt(1, x == "First" ? new ThrowingCurve() : null),
+				AbilityDeactivationPolicy.CancelImmediately,
+				AbilityDeactivationPolicy.CancelImmediately,
+				TryActivateOnEnable: true)),
+		];
+		var tag = new TagContainer(_tagsManager, [Burning]);
+		target.Invoking(x => Apply(
+				x,
+				new EffectData(
+					"Training",
+					new DurationData(DurationType.Infinite),
+					effectComponents:
+					[
+						new TargetTagRequirementsEffectComponent(
+							ongoingTagRequirements: new TagRequirements(IgnoreTags: tag)),
+						new GrantAbilityEffectComponent(grants),
+					])))
+			.Should().Throw<InvalidOperationException>().WithMessage("Level");
+		ActiveEffectHandle? pause = Apply(
+			target,
+			new EffectData(
+				"Pause",
+				new DurationData(DurationType.Infinite),
+				effectComponents: [new ModifierTagsEffectComponent(tag)]));
+
+		target.EffectsManager.RemoveEffect(pause!);
+
+		target.Abilities.GrantedAbilities.Should().ContainSingle().Which.IsActive.Should().BeTrue();
+	}
+
 	private static ModifierMagnitude Magnitude(float value)
 	{
 		return new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(value));
@@ -486,6 +603,33 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		{
 			target.EffectsManager.RemoveEffect(handle);
 		}
+	}
+
+	private static ActiveEffectHandle FindStorm(TestEntity target, EffectData storm)
+	{
+		return target.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == storm);
+	}
+
+	// Brings Chill and Frost along, which go with it.
+	private static EffectData CreateStorm(bool byThreshold)
+	{
+		ConditionalEffect[] brought =
+		[
+			.. new[] { "Chill", "Frost" }.Select(x => new ConditionalEffect(
+				new EffectData(x, new DurationData(DurationType.Infinite)),
+				RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd)),
+		];
+
+		return new EffectData(
+			"Storm",
+			new DurationData(DurationType.Infinite),
+			stackingData: CreateStacking().StackingData,
+			effectComponents:
+			[
+				byThreshold
+					? new StackThresholdEffectComponent(2, brought)
+					: new AdditionalEffectsEffectComponent(brought),
+			]);
 	}
 
 	private static EffectData CreateStacking()
