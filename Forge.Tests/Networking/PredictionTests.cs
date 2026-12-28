@@ -5671,6 +5671,108 @@ public class PredictionTests
 		}
 	}
 
+	// Both entities have the same client, which runs the graph of the second in the first's tick, or in a run of the
+	// first the server started. A third isn't networked, and is the same on both machines.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	public void What_another_entity_s_graph_grants_on_both_machines_is_a_grant_both_have(bool isOwned, bool isStarted)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		(Player otherHere, Player otherThere) = isOwned
+			? rig.AddPet()
+			: (new Player(rig.Assets, rig.ClientCues), new Player(rig.ServerAssets, rig.ServerCues));
+		GrantOnBoth(rig, player, x => x.Echo);
+		AbilityHandle here = Shelter(otherHere, player, rig.Assets);
+		AbilityHandle there = Shelter(otherThere, rig.ServerPlayer, rig.ServerAssets);
+		rig.Assets.OnEcho = _ => Summon(otherHere, rig.Assets);
+		rig.ServerAssets.OnEcho = _ => Summon(otherThere, rig.ServerAssets);
+		rig.Assets.OnSiren = rig.Assets.OnEcho;
+		rig.ServerAssets.OnSiren = rig.ServerAssets.OnEcho;
+		GrantOnBoth(rig, player, x => x.Siren);
+
+		if (isOwned)
+		{
+			rig.Press("spark");
+		}
+		else
+		{
+			here.TryActivate(out _).Should().BeTrue();
+			there.TryActivate(out _).Should().BeTrue();
+		}
+
+		rig.Idle(30);
+		here.IsActive.Should().BeTrue();
+		there.IsActive.Should().BeTrue();
+		long corrections = rig.Mirror.Corrections;
+
+		if (isStarted)
+		{
+			Find(rig.ServerPlayer, rig.ServerAssets.Siren)!.TryActivate(out _).Should().BeTrue();
+		}
+		else
+		{
+			rig.Press("right");
+		}
+
+		rig.Idle(24);
+		Find(player, rig.Assets.Strike).Should().NotBeNull();
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().NotBeNull();
+		rig.Mirror.Corrections.Should().Be(corrections + (isStarted ? 1 : 0), "one takes in what the server started");
+		corrections = rig.Mirror.Corrections;
+
+		rig.Assets.OnEcho = _ => here.Cancel();
+		rig.ServerAssets.OnEcho = _ => there.Cancel();
+		rig.Press("right");
+
+		Find(player, rig.Assets.Strike).Should().BeNull("nothing but the graph's grant held it");
+		rig.Idle(24);
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().BeNull();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	// The second entity's graph runs on the server alone, or its client doesn't predict the first.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void What_another_entity_s_graph_grants_on_the_server_alone_is_not_a_grant_both_have(bool isOwned)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player other = isOwned ? rig.AddPet().There : rig.AddDummy();
+		GrantOnBoth(rig, player, x => x.Echo);
+		AbilityHandle there = Shelter(other, rig.ServerPlayer, rig.ServerAssets, isServerOnly: true);
+		rig.ServerAssets.OnEcho = _ => Summon(other, rig.ServerAssets);
+		there.TryActivate(out _).Should().BeTrue();
+		ActiveEffectHandle gift = GiveBoth(player, rig.Assets);
+		ActiveEffectHandle giftThere = GiveBoth(rig.ServerPlayer, rig.ServerAssets);
+		rig.Idle(30);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Echo)!.TryActivate(out _).Should().BeTrue();
+		rig.Idle(24);
+		AbilityHandle strike = Find(player, rig.Assets.Strike)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.Assets.OnEcho = _ => player.EffectsManager.RemoveEffect(gift);
+		rig.ServerAssets.OnEcho = _ => rig.ServerPlayer.EffectsManager.RemoveEffect(giftThere);
+		rig.Press("right");
+		rig.Idle(24);
+
+		strike.IsValid.Should().BeTrue("the server's graph still grants it");
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		static ActiveEffectHandle GiveBoth(Player player, Assets assets)
+		{
+			return player.EffectsManager.ApplyEffect(new Effect(
+				GiftOf(assets.Strike, 1, EffectVisibility.Public, DurationType.Infinite),
+				new EffectOwnership(player, player)))!;
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_correction_keeps_a_duration_read_from_a_source_that_changed_since()
@@ -6933,6 +7035,53 @@ public class PredictionTests
 	}
 
 	// Has both machines grant an ability without a source at the same tick, which the owner gets to first.
+	// Grants an ability bound to spark, whose graph grants Strike to another entity once the first is summoned.
+	private static AbilityHandle Shelter(
+		Player on,
+		Player warded,
+		Assets assets,
+		bool isServerOnly = false)
+	{
+		var graph = new Graph();
+		var listener = new EventListenerNode();
+		var lend = new GrantAbilityNode();
+		graph.AddNode(listener);
+		graph.AddNode(lend);
+		graph.VariableDefinitions.DefineObjectVariable("blow", assets.Tag("event.blow"));
+		graph.VariableDefinitions.DefineObjectVariable("strike", assets.Strike);
+		graph.VariableDefinitions.DefineObjectVariable<IForgeEntity>("warded", warded);
+		graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+		listener.BindInput(EventListenerNode.EventTagInput, "blow");
+		listener.BindInput(EventListenerNode.ListenOnInput, "owner");
+		lend.BindInput(GrantAbilityNode.AbilityDataInput, "strike");
+		lend.BindInput(GrantAbilityNode.EntityInput, "warded");
+		lend.BindInput(GrantAbilityNode.SourceInput, "warded");
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			listener.InputPorts[StateNode<EventListenerNodeContext>.InputPort]));
+		graph.AddConnection(new Connection(
+			listener.OutputPorts[EventListenerNode.OnEventPort],
+			lend.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+		return on.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Shelter",
+				behaviorFactory: () => new GraphAbilityBehavior(graph),
+				inputBinding: AbilityInputBinding.ForAction("spark"),
+				serverOnly: isServerOnly),
+			1,
+			LevelComparison.None,
+			on);
+	}
+
+	private static void Summon(Player on, Assets assets)
+	{
+		on.Events.Raise(new EventData
+		{
+			EventTags = new TagContainer(assets.Tags, [assets.Tag("event.blow")]),
+			Target = on,
+		});
+	}
+
 	private static AbilityHandle GrantOnBoth(Rig rig, Player player, Func<Assets, AbilityData> ability)
 	{
 		AbilityHandle handle = player.Abilities.GrantAbilityPermanently(
@@ -7317,6 +7466,11 @@ public class PredictionTests
 
 		public Action<Player>? OnEcho { get; set; }
 
+		// Lasts a tick, and does what each machine says as it starts.
+		public AbilityData Siren { get; }
+
+		public Action<Player>? OnSiren { get; set; }
+
 		// Grants the trinket.
 		public EffectData Bequest { get; }
 
@@ -7682,6 +7836,12 @@ public class PredictionTests
 				"Hold",
 				behaviorFactory: () => new HoldBehavior(this),
 				inputBinding: AbilityInputBinding.ForAction("right"));
+			var siren = new Graph();
+			siren.AddNode(new SchemeNode("start", x => OnSiren?.Invoke(x)));
+			siren.AddConnection(new Connection(
+				siren.EntryNode.OutputPorts[EntryNode.OutputPort],
+				siren.Nodes[0].InputPorts[StateNode<StateNodeContext>.InputPort]));
+			Siren = new AbilityData("Siren", behaviorFactory: () => new GraphAbilityBehavior(siren));
 			Toll = new AbilityData("Toll", behaviorFactory: () => new TollBehavior());
 			Lookout = new AbilityData(
 				"Lookout",
@@ -7949,6 +8109,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://hold", Hold);
 			Registry.Register(AssetKind.Ability, "uid://lookout", Lookout);
 			Registry.Register(AssetKind.Ability, "uid://toll", Toll);
+			Registry.Register(AssetKind.Ability, "uid://siren", Siren);
 			Registry.Register(AssetKind.Ability, "uid://stance", Stance);
 			Registry.Register(AssetKind.Ability, "uid://vow", Vow);
 			Registry.Register(AssetKind.Ability, "uid://echo", Echo);
@@ -8960,6 +9121,11 @@ public class PredictionTests
 
 		public Player? ClientPlayer { get; private set; }
 
+		// A second entity of the client, which has the same input.
+		public Player? ServerPet { get; private set; }
+
+		public Player? ClientPet { get; private set; }
+
 		// Whether the players start with a periodic effect of their own.
 		public bool Pulses { get; init; }
 
@@ -9142,6 +9308,15 @@ public class PredictionTests
 			Step(waits: true);
 		}
 
+		public (Player Here, Player There) AddPet()
+		{
+			NetworkEntityId id = Server.Replication!.AllocateId();
+			ServerPet = new Player(ServerAssets, ServerCues) { NetworkId = id, Random = Seeded(id) };
+			Server.Replication.Register(ServerPet, 0, Server.Peers[0].Id);
+			Idle(60);
+			return (ClientPet!, ServerPet);
+		}
+
 		public Player AddDummy()
 		{
 			var dummy = new Player(ServerAssets, ServerCues) { NetworkId = Server.Replication!.AllocateId() };
@@ -9186,6 +9361,7 @@ public class PredictionTests
 			}
 
 			ClientPlayer?.Input!.Submit(_frame);
+			ClientPet?.Input!.Submit(_frame);
 
 			for (int i = 0; i < step.Ticks; i++)
 			{
@@ -9223,6 +9399,11 @@ public class PredictionTests
 				ServerPlayer.Remember(Server.Clock.Tick);
 			}
 
+			if (ServerPet is not null)
+			{
+				EntitySimulation.Tick(ServerPet, Server.Clock.Tick, TickLength);
+			}
+
 			Server.Clock.Advance();
 		}
 
@@ -9244,7 +9425,11 @@ public class PredictionTests
 			player.NetworkId = id;
 			player.Random = Seeded(id);
 
-			if (owner == Client.LocalPeer)
+			if (id == ServerPet?.NetworkId)
+			{
+				ClientPet = player;
+			}
+			else if (owner == Client.LocalPeer)
 			{
 				PoiseOnce(player, Assets);
 

@@ -1157,6 +1157,18 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 	}
 
+	// Whether what a run of an entity does to this one now happens on the client predicting this one too. That client
+	// runs what another entity does in this one's ticks and shared runs, unless the server alone runs it or the other
+	// is a networked one it doesn't predict.
+	internal bool HappensOnOwnerFrom(EntityAbilities actor)
+	{
+		return actor == this
+			? HappensOnOwner
+			: (Owner.EffectsManager.RaisesOwnTick || SharedRunDepth == UnpredictedDepth)
+				&& actor.UnpredictedDepth == 0
+				&& (actor.Predictor == Predictor || !actor.Owner.NetworkId.IsValid);
+	}
+
 	// Returns what the exit puts back.
 	internal int? EnterRunChange(bool runsOnOwner)
 	{
