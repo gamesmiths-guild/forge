@@ -847,6 +847,35 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 		processor.GraphContext.IsActive.Should().BeTrue("the new run still holds its effect");
 	}
 
+	[Fact]
+	[Trait("Graph", "EffectNode")]
+	public void Effect_node_takes_back_every_effect_though_a_handler_threw_as_one_landed()
+	{
+		TestEntity target = CreateTestEntity();
+		var graph = new Graph();
+		ConfigureEffectInput(
+			graph,
+			true,
+			CreateFlatEffectData("First Effect", "TestAttributeSet.Attribute1", 10, DurationType.Infinite),
+			CreateFlatEffectData("Second Effect", "TestAttributeSet.Attribute2", 5, DurationType.Infinite));
+		ConfigureTargetInput(graph, false, target, target);
+		EffectNode node = CreateEffectNode("effect", "target");
+		graph.AddNode(node);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			node.InputPorts[ActionNode.InputPort]));
+		target.EffectsManager.OnEffectApplied += x => throw new InvalidOperationException(x.Effect.EffectData.Name);
+		var processor = new GraphProcessor(graph);
+
+		processor.Invoking(x => x.StartGraph())
+			.Should().Throw<InvalidOperationException>().WithMessage("First Effect");
+		target.EffectsManager.GetActiveEffects().Should().HaveCount(2);
+
+		processor.StopGraph();
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+	}
+
 	// Adds 10 to Attribute1, and calls back as it applies.
 	private static EffectData CreateStoppingEffect(DurationType durationType, StopsGraphComponent stopper)
 	{

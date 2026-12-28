@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Statescript.Ports;
@@ -78,41 +79,18 @@ public class EffectNode(bool restartOnRetrigger = false) : StateNode<EffectNodeC
 	/// <inheritdoc/>
 	protected override void OnActivate(GraphContext graphContext)
 	{
-		EffectNodeContext nodeContext = graphContext.GetNodeContext<EffectNodeContext>(NodeID);
-		nodeContext.ActiveEffectHandles.Clear();
-
-		EffectApplicationUtilities.ApplyEffects(
-			graphContext,
-			InputProperties[EffectInput].BoundName,
-			InputProperties[TargetInput].BoundName,
-			nodeContext.ActiveEffectHandles,
-			InputProperties[ContextDataInput].BoundName,
-			nodeContext);
-
-		// An effect can end this node or the graph as it applies, and the deactivation that removes what the node
-		// holds has then already run, before it held the effect.
-		if (!nodeContext.Active)
-		{
-			EffectApplicationUtilities.RemoveEffects(nodeContext.ActiveEffectHandles);
-			return;
-		}
-
-		EffectApplicationUtilities.WriteHandleOutput(
-			graphContext,
-			OutputVariables[ActiveEffectOutput],
-			nodeContext.ActiveEffectHandles);
-
-		if (!EffectApplicationUtilities.RetainActiveEffects(nodeContext.ActiveEffectHandles))
-		{
-			DeactivateNodeAndEmitMessage(graphContext, OnEffectEndPort);
-		}
+		ExceptionDispatchInfo? failure = null;
+		ApplyEffects(graphContext, ref failure);
+		failure?.Throw();
 	}
 
 	/// <inheritdoc/>
 	protected override void OnDeactivate(GraphContext graphContext)
 	{
 		EffectNodeContext nodeContext = graphContext.GetNodeContext<EffectNodeContext>(NodeID);
-		EffectApplicationUtilities.RemoveEffects(nodeContext.ActiveEffectHandles);
+		ExceptionDispatchInfo? failure = null;
+		EffectApplicationUtilities.RemoveEffects(nodeContext.ActiveEffectHandles, ref failure);
+		failure?.Throw();
 	}
 
 	/// <inheritdoc/>
@@ -126,20 +104,54 @@ public class EffectNode(bool restartOnRetrigger = false) : StateNode<EffectNodeC
 		// left to remove a second time.
 		List<ActiveEffectHandle> applied = [.. nodeContext.ActiveEffectHandles];
 		nodeContext.ActiveEffectHandles.Clear();
-		EffectApplicationUtilities.RemoveEffects(applied);
+		ExceptionDispatchInfo? failure = null;
+		EffectApplicationUtilities.RemoveEffects(applied, ref failure);
 
-		if (!nodeContext.Active)
+		if (nodeContext.Active)
 		{
-			return;
+			ApplyEffects(graphContext, ref failure);
 		}
 
-		OnActivate(graphContext);
+		failure?.Throw();
 	}
 
 	/// <inheritdoc/>
 	protected override void OnFixedUpdate(double deltaTime, GraphContext graphContext)
 	{
 		EffectNodeContext nodeContext = graphContext.GetNodeContext<EffectNodeContext>(NodeID);
+
+		if (!EffectApplicationUtilities.RetainActiveEffects(nodeContext.ActiveEffectHandles))
+		{
+			DeactivateNodeAndEmitMessage(graphContext, OnEffectEndPort);
+		}
+	}
+
+	private void ApplyEffects(GraphContext graphContext, ref ExceptionDispatchInfo? failure)
+	{
+		EffectNodeContext nodeContext = graphContext.GetNodeContext<EffectNodeContext>(NodeID);
+		nodeContext.ActiveEffectHandles.Clear();
+
+		ExceptionDispatchInfo? applying = EffectApplicationUtilities.ApplyEffects(
+			graphContext,
+			InputProperties[EffectInput].BoundName,
+			InputProperties[TargetInput].BoundName,
+			nodeContext.ActiveEffectHandles,
+			InputProperties[ContextDataInput].BoundName,
+			nodeContext);
+		failure ??= applying;
+
+		// An effect can end this node or the graph as it applies, and the deactivation that removes what the node
+		// holds has then already run, before it held the effect.
+		if (!nodeContext.Active)
+		{
+			EffectApplicationUtilities.RemoveEffects(nodeContext.ActiveEffectHandles, ref failure);
+			return;
+		}
+
+		EffectApplicationUtilities.WriteHandleOutput(
+			graphContext,
+			OutputVariables[ActiveEffectOutput],
+			nodeContext.ActiveEffectHandles);
 
 		if (!EffectApplicationUtilities.RetainActiveEffects(nodeContext.ActiveEffectHandles))
 		{

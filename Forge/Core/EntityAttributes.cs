@@ -141,7 +141,7 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
-		Listeners.Raise(OnAttributeSetAdded, attributeSet);
+		Listeners.Raise(OnAttributeSetAdded, attributeSet, ref failure);
 		failure?.Throw();
 	}
 
@@ -188,7 +188,7 @@ public class EntityAttributes(IForgeEntity owner) : IEnumerable<EntityAttribute>
 		}
 
 		ApplyPendingValueChanges(attributeSet.AttributesMap, ref failure);
-		Listeners.Raise(OnAttributeSetRemoved, attributeSet);
+		Listeners.Raise(OnAttributeSetRemoved, attributeSet, ref failure);
 		failure?.Throw();
 
 		return true;

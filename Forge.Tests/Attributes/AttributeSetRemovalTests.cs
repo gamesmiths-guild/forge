@@ -38,6 +38,42 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 	[Trait("Removal", null)]
 	[InlineData(false)]
 	[InlineData(true)]
+	public void The_first_exception_of_a_change_of_sets_comes_out(bool isRemoval)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var vitalSet = new VitalAttributeSet();
+
+		if (isRemoval)
+		{
+			entity.Attributes.AddAttributeSet(vitalSet);
+		}
+
+		entity.EffectsManager.ApplyEffect(new Effect(
+			new EffectData(
+				"Vigor",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						DepartingAttribute,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5))),
+				]),
+			new EffectOwnership(entity, entity)));
+		entity.EffectsManager.OnActiveEffectChanged += _ => throw new InvalidOperationException("first");
+		entity.Attributes.OnAttributeSetAdded += _ => throw new InvalidOperationException("later");
+		entity.Attributes.OnAttributeSetRemoved += _ => throw new InvalidOperationException("later");
+
+		Action change = isRemoval
+			? () => entity.Attributes.RemoveAttributeSet(vitalSet)
+			: () => entity.Attributes.AddAttributeSet(vitalSet);
+
+		change.Should().Throw<InvalidOperationException>().WithMessage("first");
+	}
+
+	[Theory]
+	[Trait("Removal", null)]
+	[InlineData(false)]
+	[InlineData(true)]
 	public void Sets_can_change_as_a_value_change_is_announced(bool isRemoval)
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);

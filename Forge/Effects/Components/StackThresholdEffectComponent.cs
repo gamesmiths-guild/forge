@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects.Duration;
 
@@ -138,6 +139,8 @@ public class StackThresholdEffectComponent(
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		for (int i = 0; i < ThresholdEffects.Length; i++)
 		{
 			ConditionalEffect thresholdEffect = ThresholdEffects[i];
@@ -165,12 +168,17 @@ public class StackThresholdEffectComponent(
 				target,
 				effectEvaluatedData.Effect,
 				effectEvaluatedData.Level,
-				CopyDataFromOriginalEffect);
+				CopyDataFromOriginalEffect,
+				ref failure);
 		}
+
+		failure?.Throw();
 	}
 
 	private void RemoveTrackedEffects()
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		for (int i = 0; i < _appliedHandles.Length; i++)
 		{
 			if (!ThresholdEffects[i].IsTakenBack)
@@ -190,8 +198,17 @@ public class StackThresholdEffectComponent(
 				continue;
 			}
 
-			handle.Target?.EffectsManager.RemoveEffect(handle, ThresholdEffects[i].StacksToRemove);
+			try
+			{
+				handle.Target?.EffectsManager.RemoveEffect(handle, ThresholdEffects[i].StacksToRemove);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	private sealed record Snapshot(ActiveEffectHandle?[] AppliedHandles, bool[] HasFired);

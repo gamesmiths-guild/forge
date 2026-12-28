@@ -312,6 +312,164 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		heard.Should().Be(1);
 	}
 
+	[Fact]
+	[Trait("Periodic", null)]
+	public void A_periodic_effect_its_own_execution_ends_executes_no_more()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		int value = target.PlayerAttributeSet.Attribute1.CurrentValue;
+		Apply(target, new EffectData(
+			"Regeneration",
+			new DurationData(DurationType.Infinite),
+			[new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5))],
+			periodicData: new PeriodicData(new ScalableFloat(1), false, PeriodInhibitionRemovedPolicy.NeverReset),
+			effectComponents: [new EndingAsItExecutesComponent()]));
+
+		target.EffectsManager.UpdateEffects(3);
+
+		target.PlayerAttributeSet.Attribute1.BaseValue.Should().Be(value + 5);
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void What_an_effect_brings_along_goes_with_it_despite_a_throw()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		var chill = new EffectData("Chill", new DurationData(DurationType.Infinite));
+		var frost = new EffectData("Frost", new DurationData(DurationType.Infinite));
+		var shiver = new AbilityData("Shiver", behaviorFactory: () => new LastingBehavior());
+		ConditionalEffect[] brought =
+		[
+			new ConditionalEffect(chill, RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
+			new ConditionalEffect(frost, RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
+		];
+		var storm = new EffectData(
+			"Storm",
+			new DurationData(DurationType.Infinite),
+			effectComponents:
+			[
+				new AdditionalEffectsEffectComponent(brought),
+				new GrantAbilityEffectComponent([
+					new GrantAbilityConfig(
+						shiver,
+						new ScalableInt(1),
+						AbilityDeactivationPolicy.CancelImmediately,
+						AbilityDeactivationPolicy.CancelImmediately,
+						TryActivateOnGrant: true),
+				]),
+			]);
+		ActiveEffectHandle? added = null;
+		target.EffectsManager.OnActiveEffectAdded += x => added = x.Effect!.EffectData == storm ? x : added;
+		target.EffectsManager.OnEffectApplied += x => throw new InvalidOperationException(x.Effect.EffectData.Name);
+		target.Abilities.OnAbilityGranted += _ => throw new InvalidOperationException("granted");
+
+		Action apply = () => Apply(target, storm);
+
+		apply.Should().Throw<InvalidOperationException>().WithMessage("Chill");
+		target.EffectsManager.GetActiveEffects().Should().HaveCount(3);
+		target.Abilities.TryGetAbility(shiver, out AbilityHandle? handle).Should().BeTrue();
+		handle!.IsActive.Should().BeTrue();
+
+		target.EffectsManager.RemoveEffect(added!);
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+		target.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Stacking", null)]
+	public void What_a_stack_threshold_applies_goes_with_it_despite_a_throw()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		var chill = new EffectData("Chill", new DurationData(DurationType.Infinite));
+		var frost = new EffectData("Frost", new DurationData(DurationType.Infinite));
+		var storm = new EffectData(
+			"Storm",
+			new DurationData(DurationType.Infinite),
+			stackingData: CreateStacking().StackingData,
+			effectComponents:
+			[
+				new StackThresholdEffectComponent(
+					2,
+					[
+						new ConditionalEffect(chill, RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
+						new ConditionalEffect(frost, RemovalPolicy: ConditionalEffectRemovalPolicy.RemoveOnEnd),
+					]),
+			]);
+		ActiveEffectHandle? added = null;
+		target.EffectsManager.OnActiveEffectAdded += x => added = x.Effect!.EffectData == storm ? x : added;
+		target.EffectsManager.OnEffectApplied += x => throw new InvalidOperationException(x.Effect.EffectData.Name);
+
+		Action apply = () => Apply(target, storm);
+
+		apply.Should().Throw<InvalidOperationException>().WithMessage("Storm");
+		target.EffectsManager.GetActiveEffects().Should().HaveCount(3);
+
+		target.EffectsManager.RemoveEffect(added!, 2);
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void The_first_exception_of_an_effect_s_end_comes_out()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		ActiveEffectHandle handle = Apply(target, CreateStacking())!;
+		target.EffectsManager.OnActiveEffectChanged += _ => throw new InvalidOperationException("first");
+		target.EffectsManager.OnActiveEffectRemoved += (_, _) => throw new InvalidOperationException("later");
+
+		Action remove = () => target.EffectsManager.RemoveEffect(handle, 2);
+
+		remove.Should().Throw<InvalidOperationException>().WithMessage("first");
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void An_effect_a_listener_ended_is_not_announced_to_the_next()
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		var heard = new List<string>();
+		target.EffectsManager.OnActiveEffectAdded += x => target.EffectsManager.RemoveEffect(x);
+		target.EffectsManager.OnActiveEffectAdded += _ => heard.Add("added");
+		target.EffectsManager.OnActiveEffectRemoved += (_, _) => heard.Add("removed");
+
+		Apply(target, CreateBurning(new Modifier(TargetAttribute, ModifierOperation.FlatBonus, Magnitude(5))));
+
+		heard.Should().Equal("removed");
+	}
+
+	[Theory]
+	[Trait("Lifecycle", null)]
+	[InlineData(DurationType.Infinite)]
+	[InlineData(DurationType.Instant)]
+	public void An_effect_grants_the_rest_though_the_level_of_one_throws(DurationType durationType)
+	{
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		GrantAbilityConfig[] grants =
+		[
+			.. new[] { "First", "Second", "Third" }.Select(x => new GrantAbilityConfig(
+				new AbilityData(x),
+				new ScalableInt(1, x == "Second" ? new ThrowingCurve() : null),
+				AbilityDeactivationPolicy.CancelImmediately,
+				AbilityDeactivationPolicy.CancelImmediately)),
+		];
+
+		target.Invoking(x => Apply(
+				x,
+				new EffectData(
+					"Training",
+					new DurationData(durationType),
+					effectComponents: [new GrantAbilityEffectComponent(grants)])))
+			.Should().Throw<InvalidOperationException>().WithMessage("Level");
+
+		target.Abilities.GrantedAbilities.Should().HaveCount(2);
+		RemoveAll(target);
+
+		target.Abilities.GrantedAbilities.Should().HaveCount(durationType == DurationType.Instant ? 2 : 0);
+	}
+
 	private static ModifierMagnitude Magnitude(float value)
 	{
 		return new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(value));
@@ -328,6 +486,21 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		{
 			target.EffectsManager.RemoveEffect(handle);
 		}
+	}
+
+	private static EffectData CreateStacking()
+	{
+		return new EffectData(
+			"Poison",
+			new DurationData(DurationType.Infinite),
+			stackingData: new StackingData(
+				new ScalableInt(3),
+				new ScalableInt(2),
+				StackPolicy.AggregateBySource,
+				StackLevelPolicy.SegregateLevels,
+				StackMagnitudePolicy.Sum,
+				StackOverflowPolicy.DenyApplication,
+				StackExpirationPolicy.RemoveSingleStackAndRefreshDuration));
 	}
 
 	private EffectData CreateBurning(
@@ -375,6 +548,25 @@ public class EffectLandingTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassF
 		public void OnEffectExecuted(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData)
 		{
 			RemoveAll((TestEntity)target);
+		}
+	}
+
+	private sealed class ThrowingCurve : ICurve
+	{
+		public float Evaluate(float value)
+		{
+			throw new InvalidOperationException("Level");
+		}
+	}
+
+	private sealed class LastingBehavior : IAbilityBehavior
+	{
+		public void OnStarted(AbilityBehaviorContext context)
+		{
+		}
+
+		public void OnEnded(AbilityBehaviorContext context)
+		{
 		}
 	}
 

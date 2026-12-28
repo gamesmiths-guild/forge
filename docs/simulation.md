@@ -23,7 +23,9 @@ Each tick runs, in order:
 5. **Abilities advance their fixed rail.** Graphs react to the effects as they stand after this tick's expirations. See [Two update rails](statescript/nodes/state/README.md#two-update-rails).
 6. **Projectiles fly.** If the entity has `Shots`, each lightweight projectile it launched before this tick flies its stretch of path. See [Shots](networking/shots.md).
 
-Every stage runs for every entity even if something in one throws, such as an event listener or an ability, so the tick is over for all of them. The first exception comes out of the call after that. It's the same inside a stage: every listener of an event, such as `OnTagsChanged` or `OnValueChanged`, and every subscription of the `EventManager` hears of it even if one before it throws.
+Every stage runs for every entity even if something in one throws, such as an event listener or an ability, so the tick is over for all of them. The first exception comes out of the call after that. It's the same inside a stage: every listener of an event, such as `OnTagsChanged` or `OnValueChanged`, and every subscription of the `EventManager` hears of it even if one before it throws. What a listener ends isn't announced to the ones after it anymore: they hear that an effect or ability ended, never that it was added or granted.
+
+An exception that comes out of a call, such as `ApplyEffect` or `GrantAbilityPermanently`, doesn't mean that the call did nothing. The effect is applied and the ability granted, and what brought them, such as an effect or a graph's node, still takes them back when it ends.
 
 ### Entities that affect each other
 
@@ -160,4 +162,4 @@ Updates follow orders that depend only on what was built and granted, never on h
 
 Durations and periods count down by the fixed step, so a duration that isn't a whole number of steps ends on the first tick that reaches it.
 
-Durations authored as `float` are converted to `double`. A `float` 1/60 s is slightly longer than the `double` 1/60 s step it's counted down by, so it ends one tick later than you might expect. The result is the same on every machine. When exact tick boundaries matter, author durations as whole numbers of steps, or use a step that's a power of two, such as 1/64 s.
+Rounding never costs a step. Adding up steps, or converting a duration authored as a `float`, leaves a time slightly off, so one that's within a hundredth of a millisecond of its end counts as reached: a `float` 1/60 s ends after one 1/60 s step. The result is the same on every machine. Compare your own timers with `SteppedTime.HasPassed`, and they end in the same step as Forge's.

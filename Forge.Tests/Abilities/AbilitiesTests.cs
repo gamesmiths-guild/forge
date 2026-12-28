@@ -3174,6 +3174,87 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		second.IsActive.Should().BeFalse();
 	}
 
+	[Fact]
+	[Trait("Grant ability", null)]
+	public void Ability_granted_to_run_once_is_taken_back_despite_a_throw()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		int runs = 0;
+		var data = new AbilityData("Once", behaviorFactory: () => new CountingAbilityBehavior(() => runs++));
+		entity.Abilities.OnAbilityGranted += _ => throw new InvalidOperationException("granted");
+		entity.Abilities.OnAbilityEnded += _ => throw new InvalidOperationException("ended");
+
+		entity.Abilities.Invoking(x => x.TryGrantAbilityAndActivateOnce(data, 1, LevelComparison.None, out _, out _))
+			.Should().Throw<InvalidOperationException>().WithMessage("granted");
+
+		runs.Should().Be(1);
+		entity.Abilities.GrantedAbilities.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Grant ability", null)]
+	public void Ability_a_listener_took_back_is_not_announced_to_the_next()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		int heard = 0;
+		entity.Abilities.OnAbilityGranted += _ => entity.Abilities.ClearAllAbilities();
+		entity.Abilities.OnAbilityGranted += _ => heard++;
+
+		entity.Abilities.GrantAbilityPermanently(new AbilityData("Gone"), 1, LevelComparison.None, null);
+
+		entity.Abilities.GrantedAbilities.Should().BeEmpty();
+		heard.Should().Be(0);
+	}
+
+	[Fact]
+	[Trait("Commit", null)]
+	public void Committing_starts_the_cooldown_though_the_cost_s_handler_throws()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityHandle handle = entity.Abilities.GrantAbilityPermanently(
+			CreateLevelingAbility(), 1, LevelComparison.None, null);
+		handle.TryActivate(out _).Should().BeTrue();
+		entity.PlayerAttributeSet.Attribute90.OnValueChanged += (_, _) =>
+			throw new InvalidOperationException("cost");
+
+		handle.Invoking(x => x.TryCommitAbility()).Should().Throw<InvalidOperationException>().WithMessage("cost");
+
+		entity.Tags.AllTags.HasTag(Tag.RequestTag(_tagsManager, "simple.tag")).Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Trigger", null)]
+	public void Ability_answers_a_tag_that_came_as_it_ended_though_a_listener_throws()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		TagContainer red = TagsOf("color.red");
+		AbilityHandle handle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Answer",
+				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+				behaviorFactory: () => new CountingAbilityBehavior(() => { }, endsAtOnce: false)),
+			1,
+			LevelComparison.None,
+			null);
+		ActiveEffectHandle? tag = CreateAndApplyTagEffect(entity, red);
+		handle.IsActive.Should().BeTrue();
+		bool throws = true;
+		entity.Abilities.OnAbilityEnded += _ =>
+		{
+			if (throws)
+			{
+				throws = false;
+				CreateAndApplyTagEffect(entity, red);
+				throw new InvalidOperationException("ended");
+			}
+		};
+
+		entity.EffectsManager.Invoking(x => x.RemoveEffect(tag!))
+			.Should().Throw<InvalidOperationException>().WithMessage("ended");
+
+		handle.IsActive.Should().BeTrue();
+	}
+
 	[Theory]
 	[Trait("Activate by tag", null)]
 	[InlineData(false)]

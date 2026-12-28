@@ -9,7 +9,9 @@ namespace Gamesmiths.Forge.Statescript.Nodes;
 
 internal static class EffectApplicationUtilities
 {
-	public static void ApplyEffects(
+	// An effect a handler throws for as it lands lands all the same, and so do the ones after it: the handles of all
+	// are kept, and the first exception is handed back.
+	public static ExceptionDispatchInfo? ApplyEffects(
 		GraphContext graphContext,
 		StringKey effectInputName,
 		StringKey entityInputName,
@@ -20,7 +22,7 @@ internal static class EffectApplicationUtilities
 		if (!TryResolveEffects(graphContext, effectInputName, out IReadOnlyList<Effect> effects)
 			|| !TryResolveEntities(graphContext, entityInputName, out IReadOnlyList<IForgeEntity?> entities))
 		{
-			return;
+			return null;
 		}
 
 		// Resolved for every target before any effect applies, so what one target's effects change does not reach the
@@ -28,6 +30,7 @@ internal static class EffectApplicationUtilities
 		EffectApplicationContext?[]? applicationContexts =
 			ResolveContextData(graphContext, contextDataInputName, entities);
 		ulong run = graphContext.RunStamp;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int entityIndex = 0; entityIndex < entities.Count; entityIndex++)
 		{
@@ -42,13 +45,15 @@ internal static class EffectApplicationUtilities
 				// applying it, and the rest are then not applied for a graph or a node that is gone.
 				if (graphContext.RunStamp != run || nodeContext?.Active == false)
 				{
-					return;
+					return failure;
 				}
 
 				// The context is null when no context-data input is bound; ApplyEffectInternal handles both cases.
 				ActiveEffectHandle? handle = entity.EffectsManager.ApplyEffectInternal(
 					effects[effectIndex],
-					applicationContexts?[entityIndex]);
+					applicationContexts?[entityIndex],
+					out _,
+					ref failure);
 
 				if (handle is not null && activeHandles is not null)
 				{
@@ -56,6 +61,8 @@ internal static class EffectApplicationUtilities
 				}
 			}
 		}
+
+		return failure;
 	}
 
 	/// <summary>
@@ -104,11 +111,9 @@ internal static class EffectApplicationUtilities
 	}
 
 	// A removal that throws still lets the rest be removed, rather than leave them applied with nothing left tracking
-	// them. What threw first propagates after.
-	public static void RemoveEffects(IList<ActiveEffectHandle> activeHandles)
+	// them. What threw first is handed back.
+	public static void RemoveEffects(IList<ActiveEffectHandle> activeHandles, ref ExceptionDispatchInfo? failure)
 	{
-		ExceptionDispatchInfo? failure = null;
-
 		for (int i = 0; i < activeHandles.Count; i++)
 		{
 			ActiveEffectHandle handle = activeHandles[i];
@@ -129,7 +134,6 @@ internal static class EffectApplicationUtilities
 		}
 
 		activeHandles.Clear();
-		failure?.Throw();
 	}
 
 	public static bool RetainActiveEffects(IList<ActiveEffectHandle> activeHandles)

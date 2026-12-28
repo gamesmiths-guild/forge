@@ -924,7 +924,7 @@ internal sealed class ActiveEffect
 			if (IsExpired && StackCount == 1)
 			{
 				Unapply();
-				EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this);
+				EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this, ref failure);
 
 				return false;
 			}
@@ -961,10 +961,19 @@ internal sealed class ActiveEffect
 				return;
 			}
 
+			ExceptionDispatchInfo? failure = null;
+
 			if (EffectData.PeriodicData.Value.PeriodInhibitionRemovedPolicy
 				== PeriodInhibitionRemovedPolicy.ExecuteAndResetPeriod)
 			{
-				Execute();
+				try
+				{
+					Execute();
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 
 			if (EffectData.PeriodicData.Value.PeriodInhibitionRemovedPolicy
@@ -973,6 +982,7 @@ internal sealed class ActiveEffect
 				NextPeriodicTick = _internalTime + EffectEvaluatedData.Period;
 			}
 
+			failure?.Throw();
 			return;
 		}
 
@@ -1028,7 +1038,8 @@ internal sealed class ActiveEffect
 
 		if (EffectData.PeriodicData.HasValue)
 		{
-			while (SteppedTime.HasPassed(_internalTime, NextPeriodicTick))
+			// What an execution sets off can end the effect.
+			while (IsApplied && SteppedTime.HasPassed(_internalTime, NextPeriodicTick))
 			{
 				if (!IsInhibited)
 				{
@@ -1297,7 +1308,9 @@ internal sealed class ActiveEffect
 		if (IsExpired && StackCount == 1)
 		{
 			Unapply();
-			EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this);
+			ExceptionDispatchInfo? failure = null;
+			EffectEvaluatedData.Target.EffectsManager.RemoveActiveEffect_InternalCall(this, ref failure);
+			failure?.Throw();
 			return;
 		}
 

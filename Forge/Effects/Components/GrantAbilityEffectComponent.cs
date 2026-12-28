@@ -59,14 +59,19 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 	/// <inheritdoc/>
 	public void OnPostActiveEffectAdded(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		if (activeEffectEvaluatedData.ActiveEffectHandle.IsInhibited)
 		{
 			_isInhibited = activeEffectEvaluatedData.ActiveEffectHandle.IsInhibited;
-			InhibitGrantedAbilities(target);
-			return;
+			InhibitGrantedAbilities(target, ref failure);
+		}
+		else
+		{
+			TryActivateAll(x => x.TryActivateOnGrant, ref failure);
 		}
 
-		TryActivateAll(x => x.TryActivateOnGrant);
+		failure?.Throw();
 	}
 
 	/// <inheritdoc/>
@@ -88,12 +93,15 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 		if (_isInhibited != activeEffectEvaluatedData.ActiveEffectHandle.IsInhibited)
 		{
 			_isInhibited = activeEffectEvaluatedData.ActiveEffectHandle.IsInhibited;
-			InhibitGrantedAbilities(target);
+			ExceptionDispatchInfo? failure = null;
+			InhibitGrantedAbilities(target, ref failure);
 
 			if (!_isInhibited)
 			{
-				TryActivateAll(x => x.TryActivateOnEnable);
+				TryActivateAll(x => x.TryActivateOnEnable, ref failure);
 			}
+
+			failure?.Throw();
 		}
 	}
 
@@ -113,17 +121,23 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 		_isInhibited = restored.IsInhibited;
 	}
 
-	// Takes a step for each of the abilities. One that a handler throws in doesn't keep the others from following, and
-	// the first exception comes out.
-	private void ForEachAbility(Action<int> step)
+	private void GrantAbilitiesPermanently(IForgeEntity target, EffectEvaluatedData effectEvaluatedData)
 	{
+		_hasGrantedAbilities = true;
 		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < _grantAbilityConfigs.Length; i++)
 		{
+			GrantAbilityConfig config = _grantAbilityConfigs[i];
+
 			try
 			{
-				step(i);
+				_grantedAbilities[i] = target.Abilities.GrantPermanently(
+					config.AbilityData,
+					config.ScalableLevel.GetValue(effectEvaluatedData.Level),
+					config.LevelOverridePolicy,
+					effectEvaluatedData.Effect.Ownership,
+					ref failure);
 			}
 			catch (Exception exception)
 			{
@@ -131,38 +145,20 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 			}
 		}
 
-		failure?.Throw();
-	}
-
-	private void GrantAbilitiesPermanently(IForgeEntity target, EffectEvaluatedData effectEvaluatedData)
-	{
-		_hasGrantedAbilities = true;
-
-		ForEachAbility(i =>
-		{
-			GrantAbilityConfig config = _grantAbilityConfigs[i];
-
-			_grantedAbilities[i] = target.Abilities.GrantPermanently(
-				config.AbilityData,
-				config.ScalableLevel.GetValue(effectEvaluatedData.Level),
-				config.LevelOverridePolicy,
-				effectEvaluatedData.Effect.Ownership);
-		});
-
 		// Try to activate on grant for permanent abilities
-		TryActivateAll(x => x.TryActivateOnGrant);
+		TryActivateAll(x => x.TryActivateOnGrant, ref failure);
+		failure?.Throw();
 	}
 
 	private void GrantAbilities(IForgeEntity target, ActiveEffectEvaluatedData activeEffectEvaluatedData)
 	{
-		ForEachAbility(i =>
-		{
-			// A listener that hears of a grant can end the effect, which takes away the ones before it.
-			if (!activeEffectEvaluatedData.ActiveEffectHandle.IsValid)
-			{
-				return;
-			}
+		ExceptionDispatchInfo? failure = null;
 
+		// A listener that hears of a grant can end the effect, which takes away the ones before it.
+		for (int i = 0;
+			i < _grantAbilityConfigs.Length && activeEffectEvaluatedData.ActiveEffectHandle.IsValid;
+			i++)
+		{
 			GrantAbilityConfig config = _grantAbilityConfigs[i];
 
 			var grantSource = new EffectGrantSource(
@@ -178,43 +174,63 @@ public class GrantAbilityEffectComponent(GrantAbilityConfig[] grantAbilityConfig
 					config.ScalableLevel.GetValue(activeEffectEvaluatedData.EffectEvaluatedData.Level),
 					config.LevelOverridePolicy,
 					grantSource,
-					activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership);
+					activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership,
+					ref failure);
 			}
-			finally
+			catch (Exception exception)
 			{
-				// One whose listener threw is granted all the same.
-				_grantedAbilities[i] ??= target.Abilities.GrantedBy(grantSource);
-
-				if (!activeEffectEvaluatedData.ActiveEffectHandle.IsValid)
-				{
-					target.Abilities.RemoveGrantedAbility(_grantedAbilities[i], grantSource);
-				}
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
-		});
+
+			if (!activeEffectEvaluatedData.ActiveEffectHandle.IsValid)
+			{
+				target.Abilities.RemoveGrantedAbility(_grantedAbilities[i], grantSource, ref failure);
+			}
+		}
 
 		_hasGrantedAbilities = true;
+		failure?.Throw();
 	}
 
-	private void TryActivateAll(Func<GrantAbilityConfig, bool> isWanted)
+	private void TryActivateAll(Func<GrantAbilityConfig, bool> isWanted, ref ExceptionDispatchInfo? failure)
 	{
-		ForEachAbility(i =>
+		for (int i = 0; i < _grantAbilityConfigs.Length; i++)
 		{
-			if (isWanted(_grantAbilityConfigs[i]))
+			if (!isWanted(_grantAbilityConfigs[i]))
+			{
+				continue;
+			}
+
+			try
 			{
 				_grantedAbilities[i].TryActivate(out _);
 			}
-		});
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
 	}
 
 	private void RemoveGrantedAbilities(IForgeEntity target)
 	{
 		_hasGrantedAbilities = false;
-		ForEachAbility(i => target.Abilities.RemoveGrantedAbility(_grantedAbilities[i], _grantSources[i]));
+		ExceptionDispatchInfo? failure = null;
+
+		for (int i = 0; i < _grantAbilityConfigs.Length; i++)
+		{
+			target.Abilities.RemoveGrantedAbility(_grantedAbilities[i], _grantSources[i], ref failure);
+		}
+
+		failure?.Throw();
 	}
 
-	private void InhibitGrantedAbilities(IForgeEntity target)
+	private void InhibitGrantedAbilities(IForgeEntity target, ref ExceptionDispatchInfo? failure)
 	{
-		ForEachAbility(i => target.Abilities.InhibitGrantedAbility(_grantedAbilities[i], _grantSources[i]));
+		for (int i = 0; i < _grantAbilityConfigs.Length; i++)
+		{
+			target.Abilities.InhibitGrantedAbility(_grantedAbilities[i], _grantSources[i], ref failure);
+		}
 	}
 
 	private sealed record Snapshot(

@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects.Duration;
 
@@ -104,6 +105,7 @@ public class AdditionalEffectsEffectComponent(
 	public void OnEffectApplied(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData)
 	{
 		Effect parentEffect = effectEvaluatedData.Effect;
+		ExceptionDispatchInfo? failure = null;
 
 		foreach (ConditionalEffect conditionalEffect in OnApplication)
 		{
@@ -111,7 +113,8 @@ public class AdditionalEffectsEffectComponent(
 				target,
 				parentEffect,
 				effectEvaluatedData.Level,
-				CopyDataFromOriginalEffect);
+				CopyDataFromOriginalEffect,
+				ref failure);
 
 			// Instant effects never become active and denied applications return nothing; neither leaves anything to
 			// take back later.
@@ -120,6 +123,8 @@ public class AdditionalEffectsEffectComponent(
 				_removeOnEndEffects.Add(new RemoveOnEndEffect(handle, conditionalEffect.StacksToRemove));
 			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <inheritdoc/>
@@ -137,18 +142,21 @@ public class AdditionalEffectsEffectComponent(
 
 		EffectEvaluatedData effectEvaluatedData = activeEffectEvaluatedData.EffectEvaluatedData;
 		Effect parentEffect = effectEvaluatedData.Effect;
+		ExceptionDispatchInfo? failure = null;
 
-		ApplyCompletionEffects(OnCompleteAlways, target, parentEffect, effectEvaluatedData.Level);
+		ApplyCompletionEffects(OnCompleteAlways, target, parentEffect, effectEvaluatedData.Level, ref failure);
 
 		ApplyCompletionEffects(
 			reason == EffectRemovalReason.Expired ? OnCompleteNormal : OnCompletePrematurely,
 			target,
 			parentEffect,
-			effectEvaluatedData.Level);
+			effectEvaluatedData.Level,
+			ref failure);
 
 		// The aftermath lands before the clean-up, so a completion effect can replace something the effect was keeping
 		// alive without the removal pass taking its replacement away.
-		RemoveTrackedEffects();
+		RemoveTrackedEffects(ref failure);
+		failure?.Throw();
 	}
 
 	/// <inheritdoc/>
@@ -173,17 +181,18 @@ public class AdditionalEffectsEffectComponent(
 		ConditionalEffect[] completionEffects,
 		IForgeEntity target,
 		Effect parentEffect,
-		int level)
+		int level,
+		ref ExceptionDispatchInfo? failure)
 	{
 		foreach (ConditionalEffect completionEffect in completionEffects)
 		{
 			// The removal policy is meaningless here — the effect that would take these back is the one ending — so a
 			// completion effect is never tracked. EffectData rejects one that asks for it.
-			completionEffect.TryApply(target, parentEffect, level, CopyDataFromOriginalEffect);
+			completionEffect.TryApply(target, parentEffect, level, CopyDataFromOriginalEffect, ref failure);
 		}
 	}
 
-	private void RemoveTrackedEffects()
+	private void RemoveTrackedEffects(ref ExceptionDispatchInfo? failure)
 	{
 		// Snapshotting is required: removal callbacks can apply or remove further effects.
 		RemoveOnEndEffect[] trackedEffects = [.. _removeOnEndEffects];
@@ -198,9 +207,16 @@ public class AdditionalEffectsEffectComponent(
 				continue;
 			}
 
-			trackedEffect.Handle.Target?.EffectsManager.RemoveEffect(
-				trackedEffect.Handle,
-				trackedEffect.StacksToRemove);
+			try
+			{
+				trackedEffect.Handle.Target?.EffectsManager.RemoveEffect(
+					trackedEffect.Handle,
+					trackedEffect.StacksToRemove);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 	}
 

@@ -12,7 +12,20 @@ internal static class Listeners
 	internal static void Raise<T>(Action<T>? listeners, T argument)
 	{
 		ExceptionDispatchInfo? failure = null;
+		Raise(listeners, argument, ref failure);
+		failure?.Throw();
+	}
 
+	internal static void Raise<T1, T2>(Action<T1, T2>? listeners, T1 first, T2 second)
+	{
+		ExceptionDispatchInfo? failure = null;
+		Raise(listeners, first, second, ref failure);
+		failure?.Throw();
+	}
+
+	// For one who has more to do after: the first exception is handed back, unless there was one before.
+	internal static void Raise<T>(Action<T>? listeners, T argument, ref ExceptionDispatchInfo? failure)
+	{
 		foreach (Action<T> listener in Delegate.EnumerateInvocationList(listeners))
 		{
 			try
@@ -24,14 +37,39 @@ internal static class Listeners
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-
-		failure?.Throw();
 	}
 
-	internal static void Raise<T1, T2>(Action<T1, T2>? listeners, T1 first, T2 second)
+	// For what a listener can end: the ones after it heard of that end already, and nothing is announced of it anymore.
+	internal static void Raise<T>(
+		Action<T>? listeners,
+		T argument,
+		Func<T, bool> isThere,
+		ref ExceptionDispatchInfo? failure)
 	{
-		ExceptionDispatchInfo? failure = null;
+		foreach (Action<T> listener in Delegate.EnumerateInvocationList(listeners))
+		{
+			if (!isThere(argument))
+			{
+				return;
+			}
 
+			try
+			{
+				listener(argument);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+	}
+
+	internal static void Raise<T1, T2>(
+		Action<T1, T2>? listeners,
+		T1 first,
+		T2 second,
+		ref ExceptionDispatchInfo? failure)
+	{
 		foreach (Action<T1, T2> listener in Delegate.EnumerateInvocationList(listeners))
 		{
 			try
@@ -43,8 +81,6 @@ internal static class Listeners
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-
-		failure?.Throw();
 	}
 
 	internal static void Raise<T1, T2, T3>(Action<T1, T2, T3>? listeners, T1 first, T2 second, T3 third)

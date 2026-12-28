@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
@@ -90,16 +91,20 @@ public class GrantAbilityPermanentlyNode(LevelComparison levelOverridePolicy = L
 			InputProperties[SourceInput].BoundName);
 
 		ulong run = graphContext.RunStamp;
+		ExceptionDispatchInfo? failure = null;
 		AbilityHandle handle = entity.Abilities.GrantPermanently(
 			abilityData,
 			level,
 			_levelOverridePolicy,
-			grantedBy);
+			grantedBy,
+			ref failure);
 
 		// What hears of the grant can end the graph, and one started over from there has outputs of its own.
 		if (graphContext.RunStamp == run)
 		{
 			AbilityNodeUtilities.WriteHandleOutput(graphContext, OutputVariables[AbilityOutput], handle);
 		}
+
+		failure?.Throw();
 	}
 }
