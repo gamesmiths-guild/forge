@@ -5768,9 +5768,11 @@ public class PredictionTests
 			.Should().Equal(rig.Assets.Awe, rig.Assets.Slow);
 	}
 
-	[Fact]
+	[Theory]
 	[Trait("Networking", "Prediction")]
-	public void The_next_correction_is_made_when_a_calculator_throws_in_one()
+	[InlineData(false)]
+	[InlineData(true)]
+	public void The_next_correction_is_made_when_a_calculator_throws_in_one(bool handlerThrows)
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		Player player = rig.JoinWithPlayer();
@@ -5791,7 +5793,17 @@ public class PredictionTests
 			}
 		};
 
+		player.Attributes[Morale].OnValueChanged += (_, _) =>
+		{
+			if (handlerThrows && !throws)
+			{
+				handlerThrows = false;
+				throw new InvalidOperationException("the handler fails");
+			}
+		};
+
 		rig.Invoking(x => x.Idle(24)).Should().Throw<InvalidOperationException>().WithMessage("the calculator fails");
+		handlerThrows.Should().BeFalse("the handler heard of the change after that");
 		long corrections = rig.Mirror.Corrections;
 		Apply(rig, rig.ServerAssets.Slow);
 		rig.Idle(12);
@@ -5808,14 +5820,19 @@ public class PredictionTests
 	}
 
 	// Both entities have the same client, which runs the graph of the second in the first's tick, or in a run of the
-	// first the server started. A third isn't networked, and is the same on both machines.
+	// first the server started. A third isn't networked, and is the same on both machines, ServerOnly abilities too.
 	[Theory]
 	[Trait("Networking", "Prediction")]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	[InlineData(false, false)]
-	[InlineData(false, true)]
-	public void What_another_entity_s_graph_grants_on_both_machines_is_a_grant_both_have(bool isOwned, bool isStarted)
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(false, true, true)]
+	public void What_another_entity_s_graph_grants_on_both_machines_is_a_grant_both_have(
+		bool isOwned,
+		bool isStarted,
+		bool isServerOnly)
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		Player player = rig.JoinWithPlayer();
@@ -5823,8 +5840,8 @@ public class PredictionTests
 			? rig.AddPet()
 			: (new Player(rig.Assets, rig.ClientCues), new Player(rig.ServerAssets, rig.ServerCues));
 		GrantOnBoth(rig, player, x => x.Echo);
-		AbilityHandle here = Shelter(otherHere, player, rig.Assets);
-		AbilityHandle there = Shelter(otherThere, rig.ServerPlayer, rig.ServerAssets);
+		AbilityHandle here = Shelter(otherHere, player, rig.Assets, isServerOnly);
+		AbilityHandle there = Shelter(otherThere, rig.ServerPlayer, rig.ServerAssets, isServerOnly);
 		rig.Assets.OnEcho = _ => Summon(otherHere, rig.Assets);
 		rig.ServerAssets.OnEcho = _ => Summon(otherThere, rig.ServerAssets);
 		rig.Assets.OnSiren = rig.Assets.OnEcho;
