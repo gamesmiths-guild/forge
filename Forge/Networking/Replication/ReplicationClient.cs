@@ -2820,7 +2820,7 @@ public sealed class ReplicationClient
 			state.Number,
 			state.Level,
 			state.IsInhibited,
-			state.Grants.IsPermanent,
+			state.Grants,
 			Ownership(0, state.SourceId) with { HasUnnamedSource = state.HasUnnamedSource },
 			grantTick);
 	}

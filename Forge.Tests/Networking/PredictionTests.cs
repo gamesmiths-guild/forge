@@ -1030,6 +1030,140 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "nothing was left to put right");
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(EffectVisibility.Public)]
+	[InlineData(EffectVisibility.ServerOnly)]
+	public void What_the_server_grants_an_ability_by_is_there_as_it_s_announced(EffectVisibility visibility)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+		bool? stays = null;
+		int removed = 0;
+		player.Abilities.OnAbilityGranted += x =>
+		{
+			if (stays is null)
+			{
+				player.Abilities.RevokeAbility(x).Should().BeTrue();
+				stays = x.IsValid;
+			}
+		};
+		player.Abilities.OnAbilityRemoved += _ => removed++;
+
+		Player there = rig.ServerPlayer;
+		there.Abilities.GrantAbilityPermanently(rig.ServerAssets.Trinket, 1, LevelComparison.None, there);
+		there.EffectsManager.ApplyEffect(new Effect(
+			GiftOf(rig.ServerAssets.Trinket, 1, visibility, DurationType.Infinite),
+			new EffectOwnership(there, there)));
+		rig.Idle(24);
+
+		stays.Should().BeTrue("the effect grants it too");
+		removed.Should().Be(0);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_stays_for_what_a_server_only_region_grants_before_the_session()
+	{
+		var gifts = new Dictionary<Player, ActiveEffectHandle>();
+		var rig = new Rig(NetworkConditions.Good);
+		rig.Assets.SetUp = x => Begin(x, rig.Assets);
+		rig.ServerAssets.SetUp = x => Begin(x, rig.ServerAssets);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Idle(15);
+		AbilityHandle strike = Find(player, rig.Assets.Strike)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.Assets.OnEcho = x => x.EffectsManager.RemoveEffect(gifts[x]);
+		rig.ServerAssets.OnEcho = rig.Assets.OnEcho;
+
+		rig.Press("right");
+		rig.Idle(24);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().NotBeNull();
+		strike.IsValid.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		void Begin(Player player, Assets assets)
+		{
+			var lend = new AbilityData(
+				"Lend",
+				behaviorFactory: () => new GraphAbilityBehavior(Assets.Lending(assets.Strike, NodeRegion.ServerOnly)));
+			player.Abilities.GrantAbilityPermanently(lend, 1, LevelComparison.None, player).TryActivate(out _);
+			gifts[player] = player.EffectsManager.ApplyEffect(new Effect(
+				GiftOf(assets.Strike, 1, EffectVisibility.Public, DurationType.Infinite),
+				new EffectOwnership(player, player)))!;
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_ability_goes_with_the_server_s_last_grant_of_it(bool inOwnTick)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.Assets.SetUp = x => Lend(x, rig.Assets);
+		rig.ServerAssets.SetUp = x => Lend(x, rig.ServerAssets);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Idle(24);
+		rig.Press("spark");
+		rig.Idle(24);
+		AbilityHandle strike = Find(player, rig.Assets.Strike)!;
+		long corrections = rig.Mirror.Corrections;
+
+		if (inOwnTick)
+		{
+			rig.Assets.OnEcho = x => x.Abilities.RevokeAbility(Find(x, rig.Assets.Strike)!);
+			rig.ServerAssets.OnEcho = x => x.Abilities.RevokeAbility(Find(x, rig.ServerAssets.Strike)!);
+			rig.Press("right");
+		}
+		else
+		{
+			rig.ServerPlayer.Abilities.RevokeAbility(Find(rig.ServerPlayer, rig.ServerAssets.Strike)!);
+		}
+
+		rig.Idle(24);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().BeNull();
+		strike.IsValid.Should().BeFalse();
+		Find(player, rig.Assets.Strike).Should().BeNull();
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+
+		// The region ends the grant of Strike on the server alone, while the run goes on for the one of Poise.
+		static void Lend(Player player, Assets assets)
+		{
+			Graph graph = Assets.Lending(assets.Poise);
+			var lend = new GrantAbilityNode();
+			var end = new SchemeNode("update", _ => { }) { Region = NodeRegion.ServerOnly };
+			graph.AddNode(lend);
+			graph.AddNode(end);
+			graph.VariableDefinitions.DefineObjectVariable("strike", assets.Strike);
+			lend.BindInput(GrantAbilityNode.AbilityDataInput, "strike");
+			lend.BindInput(GrantAbilityNode.SourceInput, "owner");
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				lend.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				end.InputPorts[StateNode<StateNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				end.OutputPorts[StateNode<StateNodeContext>.OnDeactivatePort],
+				lend.InputPorts[StateNode<GrantAbilityNodeContext>.AbortPort]));
+			player.Abilities.GrantAbilityPermanently(
+				new AbilityData(
+					"Lend",
+					behaviorFactory: () => new GraphAbilityBehavior(graph),
+					inputBinding: AbilityInputBinding.ForAction("spark")),
+				1,
+				LevelComparison.None,
+				player);
+			player.Abilities.GrantAbilityPermanently(assets.Strike, 1, LevelComparison.None, player);
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_starts_though_a_handler_throws_as_its_ability_is_granted()
