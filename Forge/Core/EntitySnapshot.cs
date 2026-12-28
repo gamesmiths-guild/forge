@@ -87,8 +87,14 @@ public sealed class EntitySnapshot
 			writer.Write("Current", value.CurrentValue);
 			writer.Write("Min", value.Min);
 			writer.Write("Max", value.Max);
-			writer.Write("Modifier", value.Modifier);
-			writer.Write("Overflow", value.Overflow);
+
+			// How a predicting client's value came to be the server's can differ.
+			if (scope is null)
+			{
+				writer.Write("Modifier", value.Modifier);
+				writer.Write("Overflow", value.Overflow);
+			}
+
 			writer.Close();
 		}
 

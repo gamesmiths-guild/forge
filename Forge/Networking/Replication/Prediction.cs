@@ -328,7 +328,7 @@ internal sealed class Prediction(
 			&& History.Holds(tick);
 	}
 
-	public readonly record struct ServerAttribute(int BaseValue, int Min, int Max);
+	public readonly record struct ServerAttribute(int CurrentValue, int BaseValue, int Min, int Max);
 
 	// A run the server started from outside the entity's ticks, after the tick it started after.
 	public readonly record struct ServerRun(

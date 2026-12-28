@@ -817,8 +817,13 @@ public sealed class ReplicationClient
 			if (mirror.Prediction is Prediction prediction)
 			{
 				Prediction.ServerAttribute known = prediction.Attributes[index]
-					?? new Prediction.ServerAttribute(mirror.Attributes[index].BaseValue, int.MinValue, int.MaxValue);
+					?? new Prediction.ServerAttribute(
+						value,
+						mirror.Attributes[index].BaseValue,
+						int.MinValue,
+						int.MaxValue);
 				prediction.Attributes[index] = new Prediction.ServerAttribute(
+					value,
 					baseValue ?? known.BaseValue,
 					min ?? (known.Min == int.MinValue ? mirror.Attributes[index].Min : known.Min),
 					max ?? (known.Max == int.MaxValue ? mirror.Attributes[index].Max : known.Max));
@@ -881,6 +886,34 @@ public sealed class ReplicationClient
 		catch (Exception exception)
 		{
 			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+	}
+
+	// With its effects as the server has them, what a value still lacks or has too much of comes from what this client
+	// can't tell, as an effect it doesn't hear of, and is kept as it is until the server says otherwise.
+	private static void SettleValues(Mirror mirror, ref ExceptionDispatchInfo? failure)
+	{
+		// An effect can work one attribute's modifier out from another, so each round can put others off, one further
+		// along at a time.
+		for (int round = 0; round < mirror.Attributes.Length; round++)
+		{
+			bool settled = true;
+
+			for (int i = 0; i < mirror.Attributes.Length; i++)
+			{
+				if (mirror.Prediction!.Attributes[i] is Prediction.ServerAttribute server
+					&& mirror.Attributes[i].CurrentValue != server.CurrentValue)
+				{
+					EntityAttribute attribute = mirror.Attributes[i];
+					Attempt(() => attribute.TakeServerValue(server.CurrentValue), ref failure);
+					settled = false;
+				}
+			}
+
+			if (settled)
+			{
+				return;
+			}
 		}
 	}
 
@@ -2935,9 +2968,8 @@ public sealed class ReplicationClient
 	}
 
 	// Makes the entity, as the packet's tick left it here, what the server says: its body, unless within a step, its
-	// base values and ranges, and the effects that came from outside, the ones gone going, as the runs it took in that
-	// the server ended do. A handler that throws doesn't keep the rest from being settled, and the first exception is
-	// kept.
+	// values and ranges, and the effects that came from outside, the ones gone going, as the runs it took in that the
+	// server ended do. A handler that throws doesn't keep the rest from being settled, and the first exception is kept.
 	private void Settle(Mirror mirror, long tick, ref ExceptionDispatchInfo? failure)
 	{
 		Prediction prediction = mirror.Prediction!;
@@ -3024,6 +3056,7 @@ public sealed class ReplicationClient
 			() => SettleTags(entity.Abilities.BlockedAbilityTags, prediction.BlockedAbilityTags),
 			ref failure);
 		prediction.SettleRuns(tick, ref failure);
+		SettleValues(mirror, ref failure);
 	}
 
 	// With its effects and runs as the server has them, a tag the server has that nothing gives the entity here is a
@@ -3287,6 +3320,7 @@ public sealed class ReplicationClient
 			mirror.RemoveAllCues,
 			() => WithdrawPredictedCues(mirror.Entity),
 			mirror.RemoveAllEffects,
+			.. mirror.Attributes.Select<EntityAttribute, Action>(x => x.ForgetServerValue),
 		])
 		{
 			try

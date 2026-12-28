@@ -12,5 +12,6 @@ internal sealed record AttributeSnapshot(
 	int Modifier,
 	int Overflow,
 	int PendingValueChange,
+	int ServerDifference,
 	ChannelData[] Channels,
 	AttributeOverride[] Overrides);

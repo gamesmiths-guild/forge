@@ -16,6 +16,10 @@ public sealed class EntityAttribute
 
 	private readonly LinkedList<AttributeOverride> _attributeOverrides = [];
 
+	// On the client predicting the entity: what the server's value has beyond what the entity's effects make it here,
+	// as from an effect the client doesn't hear of.
+	private int _serverDifference;
+
 	/// <summary>
 	/// Event triggered when this Attribute receives any changes in its <see cref="CurrentValue"/>.
 	/// </summary>
@@ -371,7 +375,7 @@ public sealed class EntityAttribute
 				* _channels[i].EvaluatePercentModifier(pendingPercent));
 		}
 
-		return Math.Clamp((int)evaluatedValue, Min, Max);
+		return Math.Clamp(Math.Clamp((int)evaluatedValue, Min, Max) + _serverDifference, Min, Max);
 	}
 
 	internal void ApplyPendingValueChanges()
@@ -401,6 +405,7 @@ public sealed class EntityAttribute
 			Modifier,
 			Overflow,
 			PendingValueChange,
+			_serverDifference,
 			channels,
 			[.. _attributeOverrides]);
 	}
@@ -416,6 +421,7 @@ public sealed class EntityAttribute
 		Modifier = snapshot.Modifier;
 		Overflow = snapshot.Overflow;
 		PendingValueChange = snapshot.PendingValueChange;
+		_serverDifference = snapshot.ServerDifference;
 
 		for (int i = 0; i < _channels.Length; i++)
 		{
@@ -439,6 +445,7 @@ public sealed class EntityAttribute
 
 		Array.Clear(_channels, 0, _channels.Length);
 		_attributeOverrides.Clear();
+		_serverDifference = 0;
 		Min = min;
 		Max = max;
 		BaseValue = baseValue;
@@ -470,13 +477,39 @@ public sealed class EntityAttribute
 		}
 	}
 
+	// Makes the current value the server's on the client predicting the attribute's entity, whatever makes it that
+	// there. Raises OnValueChanged with the change.
+	internal void TakeServerValue(int currentValue)
+	{
+		TakeServerDifference(_serverDifference + currentValue - CurrentValue);
+	}
+
+	// Goes back to what the entity's effects make the value here, as the client stops predicting it.
+	internal void ForgetServerValue()
+	{
+		TakeServerDifference(0);
+	}
+
 	// Takes every modifier away without raising OnValueChanged, for an entity restore that takes the attribute's set
 	// away. Only active effects add modifiers, so this is where removing the set would leave it.
 	internal void DropModifiers()
 	{
 		Array.Clear(_channels, 0, _channels.Length);
 		_attributeOverrides.Clear();
+		_serverDifference = 0;
 		UpdateCachedValues();
+	}
+
+	private void TakeServerDifference(int difference)
+	{
+		int previous = CurrentValue;
+		_serverDifference = difference;
+		UpdateCachedValues();
+
+		if (CurrentValue != previous)
+		{
+			OnValueChanged?.Invoke(this, CurrentValue - previous);
+		}
 	}
 
 	/// <summary>
@@ -564,21 +597,11 @@ public sealed class EntityAttribute
 			evaluatedValue = (float)((evaluatedValue + channel.FlatModifier) * channel.PercentModifier);
 		}
 
-		CurrentValue = Math.Clamp((int)evaluatedValue, Min, Max);
-		Modifier = (int)evaluatedValue - BaseValue;
-
-		if (evaluatedValue > Max)
-		{
-			Overflow = (int)evaluatedValue - Max;
-		}
-		else if (evaluatedValue < Min)
-		{
-			Overflow = (int)evaluatedValue - Min;
-		}
-		else
-		{
-			Overflow = 0;
-		}
+		int evaluated = (int)evaluatedValue;
+		int inRange = Math.Clamp(evaluated, Min, Max);
+		CurrentValue = Math.Clamp(inRange + _serverDifference, Min, Max);
+		Modifier = evaluated + _serverDifference - BaseValue;
+		Overflow = Modifier + BaseValue - CurrentValue;
 	}
 
 	private void ValidateData()

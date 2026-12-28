@@ -3,6 +3,7 @@
 using System.Numerics;
 using FluentAssertions;
 using Gamesmiths.Forge.Abilities;
+using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
@@ -1802,6 +1803,130 @@ public class PredictionTests
 		player.Abilities.TryGetAbility(rig.Assets.Gift, out AbilityHandle? gift, null, exactSourceMatch: true)
 			.Should().BeTrue();
 		gift!.Level.Should().Be(4);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(ModifierOperation.FlatBonus, -20, 70, 60)]
+	[InlineData(ModifierOperation.PercentBonus, -0.5f, 45, 40)]
+	[InlineData(ModifierOperation.Override, 30, 30, 30)]
+	public void The_owner_has_the_values_a_hidden_effect_makes(
+		ModifierOperation operation,
+		float magnitude,
+		int value,
+		int hurt)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		EntityAttribute health = player.Attributes[Health];
+		ActiveEffectHandle hidden = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(HiddenModifier(Health, operation, magnitude), new EffectOwnership(null, null)))!;
+		rig.Idle(30);
+
+		health.CurrentValue.Should().Be(value);
+		health.ValidModifier.Should().Be(value - 90);
+		rig.Mirror.Corrections.Should().Be(1);
+
+		Apply(rig, rig.ServerAssets.Hurt);
+		rig.Idle(30);
+		health.CurrentValue.Should().Be(hurt);
+		health.BaseValue.Should().Be(80);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(hidden);
+		rig.Idle(30);
+		health.CurrentValue.Should().Be(80);
+		health.Modifier.Should().Be(0);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_owner_s_effects_add_to_the_values_a_hidden_effect_makes()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		int speed = player.Attributes[Speed].CurrentValue;
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(HiddenModifier(Speed, ModifierOperation.FlatBonus, -20), new EffectOwnership(null, null)));
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.Assets.Slow, new EffectOwnership(x, x))),
+			x => x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Slow, new EffectOwnership(x, x))));
+
+		player.Attributes[Speed].CurrentValue.Should().Be(speed - 70);
+		rig.Idle(60);
+		player.Attributes[Speed].CurrentValue.Should().Be(speed - 20);
+		rig.Mirror.Corrections.Should().Be(corrections, "it predicts its own effect from the server's value");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_follows_an_attribute_a_hidden_effect_changes()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Lend(rig, rig.ServerAssets.Rally, rig.ServerPlayer);
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(HiddenModifier(Health, ModifierOperation.FlatBonus, -20), new EffectOwnership(null, null)));
+		rig.Idle(30);
+
+		player.Attributes[Health].CurrentValue.Should().Be(70);
+		player.Attributes[Morale].CurrentValue.Should().Be(70);
+		player.Attributes[Morale].Modifier.Should().Be(70);
+		rig.Mirror.Corrections.Should().Be(corrections + 1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void The_owner_has_the_value_an_effect_reads_from_a_source_it_never_had()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player source = rig.AddDummy();
+		rig.Server.Replication!.Relevancy = new SwitchedRelevancy { Hidden = source };
+		rig.Idle(20);
+		Lend(rig, rig.ServerAssets.Rally, source);
+		rig.Idle(20);
+
+		player.Attributes[Morale].CurrentValue.Should().Be(90);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		source.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		rig.Idle(30);
+		player.Attributes[Morale].CurrentValue.Should().Be(80);
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the client can't foresee the change");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_player_let_go_of_goes_back_to_what_its_own_effects_make_its_values()
+	{
+		var rig = new Rig(NetworkConditions.Good) { OwnerReusesPlayer = true };
+		Player player = rig.JoinWithPlayer();
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(HiddenModifier(Health, ModifierOperation.FlatBonus, -20), new EffectOwnership(null, null)));
+		rig.Idle(30);
+		player.Attributes[Health].CurrentValue.Should().Be(70);
+		var heard = new List<int>();
+		player.Attributes[Health].OnValueChanged += (_, change) => heard.Add(change);
+
+		rig.Server.Replication!.Unregister(rig.ServerPlayer);
+		rig.Idle(30);
+
+		player.Attributes[Health].CurrentValue.Should().Be(90);
+		heard.Should().Equal(20);
 	}
 
 	[Fact]
@@ -4954,6 +5079,21 @@ public class PredictionTests
 	{
 		player.Abilities.TryGetAbility(ability, out AbilityHandle? handle);
 		return handle;
+	}
+
+	// Lasts until removed, and the client hears nothing of it.
+	private static EffectData HiddenModifier(string attribute, ModifierOperation operation, float magnitude)
+	{
+		return new EffectData(
+			"Hidden",
+			new DurationData(DurationType.Infinite),
+			[
+				new Modifier(
+					attribute,
+					operation,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(magnitude))),
+			],
+			visibility: EffectVisibility.ServerOnly);
 	}
 
 	private static EffectData GiftOf(
