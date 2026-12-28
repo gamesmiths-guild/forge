@@ -85,6 +85,9 @@ internal sealed class Ability
 	// settled once they can.
 	private int _startsPending;
 
+	// Whether the start running now is the answer to the trigger's tag.
+	private bool _isAnsweringTag;
+
 	private EventSubscriptionToken? _eventSubscriptionToken;
 
 	private AbilityInstance? _persistentInstance;
@@ -1364,11 +1367,9 @@ internal sealed class Ability
 			FollowTriggerTag();
 			return instance;
 		}
-		catch (Exception exception)
+		catch
 		{
-			// A tag that appeared meanwhile still waits for its answer.
-			var failure = ExceptionDispatchInfo.Capture(exception);
-			FollowTriggerTag(ref failure);
+			FollowTriggerTagAfterFailedStart();
 			throw;
 		}
 		finally
@@ -1401,11 +1402,9 @@ internal sealed class Ability
 			FollowTriggerTag();
 			return instance is not null;
 		}
-		catch (Exception exception)
+		catch
 		{
-			// A tag that appeared meanwhile still waits for its answer.
-			var failure = ExceptionDispatchInfo.Capture(exception);
-			FollowTriggerTag(ref failure);
+			FollowTriggerTagAfterFailedStart();
 			throw;
 		}
 		finally
@@ -1721,14 +1720,7 @@ internal sealed class Ability
 			return;
 		}
 
-		try
-		{
-			EndRunsOfLostTag();
-		}
-		catch (Exception exception)
-		{
-			failure ??= ExceptionDispatchInfo.Capture(exception);
-		}
+		EndRunsOfLostTag(ref failure);
 
 		if (_startsPending > 0 || TriggerTag != TriggerTagState.Appeared || !Handle.IsValid)
 		{
@@ -1741,9 +1733,43 @@ internal sealed class Ability
 			return;
 		}
 
+		bool wasAnsweringTag = _isAnsweringTag;
+		_isAnsweringTag = true;
+
 		try
 		{
 			TryActivateAbility(null, out _, 0f);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+		finally
+		{
+			_isAnsweringTag = wasAnsweringTag;
+		}
+	}
+
+	// A tag that appeared during a start that threw still gets its answer. When that start was the answer, another
+	// would only throw again: the tag waits, as after a refused one. The start's own exception is the first.
+	private void FollowTriggerTagAfterFailedStart()
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		if (_isAnsweringTag)
+		{
+			EndRunsOfLostTag(ref failure);
+			return;
+		}
+
+		FollowTriggerTag(ref failure);
+	}
+
+	private void EndRunsOfLostTag(ref ExceptionDispatchInfo? failure)
+	{
+		try
+		{
+			EndRunsOfLostTag();
 		}
 		catch (Exception exception)
 		{

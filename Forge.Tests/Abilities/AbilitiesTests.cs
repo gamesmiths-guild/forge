@@ -3255,6 +3255,38 @@ public class AbilitiesTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixtu
 		handle.IsActive.Should().BeTrue();
 	}
 
+	[Fact]
+	[Trait("Tag present trigger", null)]
+	public void Ability_whose_start_throws_for_its_tag_is_not_started_again_at_once()
+	{
+		TestEntity entity = new(_tagsManager, _cuesManager);
+		AbilityHandle rival = ActivateTaggedAbility(entity, "Rival", ["color.blue"]);
+		AbilityHandle handle = entity.Abilities.GrantAbilityPermanently(
+			new AbilityData(
+				"Answer",
+				abilityTriggerData: AbilityTriggerData.ForTagPresent(Tag.RequestTag(_tagsManager, "color.red")),
+				cancelAbilitiesWithTag: TagsOf("color.blue"),
+				behaviorFactory: () => new CountingAbilityBehavior(() => { }, endsAtOnce: false)),
+			1,
+			LevelComparison.None,
+			null);
+		int ended = 0;
+		entity.Abilities.OnAbilityEnded += _ =>
+		{
+			if (++ended < 50)
+			{
+				rival.TryActivate(out AbilityActivationFailures _);
+				throw new InvalidOperationException("the rival is back");
+			}
+		};
+
+		entity.Invoking(x => CreateAndApplyTagEffect(x, TagsOf("color.red")))
+			.Should().Throw<InvalidOperationException>().WithMessage("the rival is back");
+
+		ended.Should().Be(1);
+		handle.IsActive.Should().BeFalse();
+	}
+
 	[Theory]
 	[Trait("Activate by tag", null)]
 	[InlineData(false)]
