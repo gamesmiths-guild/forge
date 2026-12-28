@@ -7,10 +7,14 @@ namespace Gamesmiths.Forge.Abilities;
 /// </summary>
 /// <param name="removalPolicy">The policy for removing the ability when the grant source is removed.</param>
 /// <param name="inhibitionPolicy">The policy for inhibiting the ability when the grant source is inhibited.</param>
+/// <param name="ownerHas">Whether the client predicting the entity makes the grant too.</param>
 internal sealed class StatescriptGrantSource(
 	AbilityDeactivationPolicy removalPolicy,
-	AbilityDeactivationPolicy inhibitionPolicy) : IAbilityGrantSource
+	AbilityDeactivationPolicy inhibitionPolicy,
+	bool ownerHas) : IAbilityGrantSource
 {
+	public bool OwnerHas { get; } = ownerHas;
+
 	public bool IsInhibited => false;
 
 	public AbilityDeactivationPolicy RemovalPolicy { get; init; } = removalPolicy;

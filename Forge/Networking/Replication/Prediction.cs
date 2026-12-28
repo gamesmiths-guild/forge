@@ -132,10 +132,7 @@ internal sealed class Prediction(
 			if (matches[i] != ability
 				|| state.Level != server[i].Level
 				|| state.IsInhibited != server[i].IsInhibited
-				|| !EntityAbilities.AreGrantsAs(
-					here[i].GrantSources,
-					server[i].IsPermanent,
-					server[i].IsRestInhibited)
+				|| !EntityAbilities.AreGrantsAs(here[i].GrantSources, server[i].Grants)
 				|| (ability.FollowsTag
 					&& ability.IsPredictable()
 					&& state.TriggerTagState != Ability.TriggerTagState.Absent
@@ -286,7 +283,7 @@ internal sealed class Prediction(
 
 			ability.TakeServerTriggerTag(server.Waits);
 
-			if (server.IsLeaving)
+			if (server.Grants.IsLeaving)
 			{
 				try
 				{

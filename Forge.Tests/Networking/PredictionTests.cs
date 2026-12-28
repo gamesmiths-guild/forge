@@ -659,6 +659,101 @@ public class PredictionTests
 		rig.Mirror.Corrections.Should().Be(corrections + 1, "one brings both the ability and its run");
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public void An_ability_stays_for_what_only_the_server_has(bool isInhibited, bool isFromGraph)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		var gifts = new Dictionary<Player, ActiveEffectHandle>();
+		EchoOnBoth(rig, player, x => Give(x, rig.Assets), x => Give(x, rig.ServerAssets));
+		int abilities = rig.ServerPlayer.Abilities.GrantedAbilities.Count;
+
+		if (isFromGraph)
+		{
+			var lend = new AbilityData(
+				"Lend",
+				behaviorFactory: () => new GraphAbilityBehavior(Assets.Lending(rig.ServerAssets.Strike)),
+				serverOnly: true);
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(lend, 1, LevelComparison.None, rig.ServerPlayer)
+				.TryActivate(out _).Should().BeTrue();
+		}
+		else
+		{
+			rig.ServerPlayer.EffectsManager.ApplyEffect(new Effect(
+				GiftOf(rig.ServerAssets.Strike, 1, EffectVisibility.ServerOnly, DurationType.Infinite),
+				new EffectOwnership(rig.ServerPlayer, rig.ServerPlayer)));
+		}
+
+		rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+			rig.ServerAssets.Strike, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(15);
+		rig.ServerPlayer.Abilities.GrantedAbilities
+			.Should().HaveCount(isFromGraph ? abilities + 1 : abilities, "all of the grants are of one ability");
+		long corrections = rig.Mirror.Corrections;
+		var here = new List<bool?>();
+		var there = new List<bool?>();
+		rig.Assets.OnEcho = x => here.Add(Take(x, rig.Assets.Strike));
+		rig.ServerAssets.OnEcho = x => there.Add(Take(x, rig.ServerAssets.Strike));
+
+		rig.Press("right");
+		rig.Idle(24);
+
+		there.Should().Equal(false);
+		here.Should().Equal(there);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		void Give(Player player, Assets assets)
+		{
+			TagRequirements? needs = isInhibited
+				? new TagRequirements(new TagContainer(assets.Tags, [assets.Tag("state.marked")]))
+				: null;
+			gifts[player] = player.EffectsManager.ApplyEffect(new Effect(
+				GiftOf(assets.Strike, 1, EffectVisibility.Public, DurationType.Infinite, needs),
+				new EffectOwnership(player, player)))!;
+		}
+
+		// An inhibited gift stays, and the other goes.
+		bool? Take(Player player, AbilityData ability)
+		{
+			player.Abilities.RevokeAbility(Find(player, ability)!, AbilityDeactivationPolicy.CancelImmediately);
+
+			if (!isInhibited)
+			{
+				player.EffectsManager.RemoveEffect(gifts[player]);
+			}
+
+			return Find(player, ability)?.IsInhibited;
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_a_run_taken_in_grants_goes_with_the_run()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		GrantOnBoth(rig, player, x => x.Mentor);
+		Find(rig.ServerPlayer, rig.ServerAssets.Mentor)!.TryActivate(out _).Should().BeTrue();
+		rig.Idle(15);
+		Find(player, rig.Assets.Strike).Should().NotBeNull();
+		long corrections = rig.Mirror.Corrections;
+		rig.Assets.OnEcho = x => Find(x, rig.Assets.Mentor)!.Cancel();
+		rig.ServerAssets.OnEcho = x => Find(x, rig.ServerAssets.Mentor)!.Cancel();
+
+		rig.Press("right");
+
+		Find(player, rig.Assets.Strike).Should().BeNull();
+		rig.Idle(24);
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().BeNull();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_permanent_grant_the_server_never_made_does_not_keep_an_ability()
@@ -4464,6 +4559,9 @@ public class PredictionTests
 		// trinket, all from its own source, and the other runs on.
 		public EffectData KeepsakeLoan { get; }
 
+		// Grants strike while it runs.
+		public AbilityData Mentor { get; }
+
 		// Two seconds long.
 		public EffectData[] Ripples { get; }
 
@@ -4913,6 +5011,9 @@ public class PredictionTests
 				behaviorFactory: () => new GraphAbilityBehavior(guard),
 				inputBinding: AbilityInputBinding.ForAction("guard"));
 
+			Graph mentor = Lending(Strike);
+			Mentor = new AbilityData("Mentor", behaviorFactory: () => new GraphAbilityBehavior(mentor));
+
 			Registry.Register(AssetKind.Scene, "uid://player", "Player");
 			Registry.Register(AssetKind.Effect, "uid://lesson", Lesson);
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
@@ -4946,6 +5047,7 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://ripple", ripple);
 			Registry.Register(AssetKind.Ability, "uid://hold", hold);
 			Registry.Register(AssetKind.Ability, "uid://echo", Echo);
+			Registry.Register(AssetKind.Ability, "uid://mentor", Mentor);
 			Registry.Register(AssetKind.Ability, "uid://trinket", Trinket);
 			Registry.Register(AssetKind.Ability, "uid://tiring", tiring);
 			Registry.Register(AssetKind.Ability, "uid://dash", Dash);
@@ -4967,6 +5069,21 @@ public class PredictionTests
 			Registry.Register(AssetKind.Ability, "uid://volley", Volley);
 			Registry.Register(AssetKind.Projectile, "uid://ball", Ball);
 			Registry.Seal();
+		}
+
+		public static Graph Lending(AbilityData ability)
+		{
+			var graph = new Graph();
+			var lend = new GrantAbilityNode();
+			graph.AddNode(lend);
+			graph.VariableDefinitions.DefineObjectVariable("ability", ability);
+			graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+			lend.BindInput(GrantAbilityNode.AbilityDataInput, "ability");
+			lend.BindInput(GrantAbilityNode.SourceInput, "owner");
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				lend.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+			return graph;
 		}
 
 		public Tag Tag(string name)

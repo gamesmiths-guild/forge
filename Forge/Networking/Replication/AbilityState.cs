@@ -1,15 +1,14 @@
 // Copyright © Gamesmiths Guild.
 
 using Gamesmiths.Forge.Abilities;
-using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 
 namespace Gamesmiths.Forge.Networking.Replication;
 
 // What the server tells an entity's owner of one of its abilities: a number of its own on that entity, its index in the
 // asset registry, the id of what granted it or whether that has none, the key of the owner's own spawn that did or,
-// from another source, of the grant, its level, whether it's inhibited and still runs, whether it has a permanent
-// grant, whether what else grants it is inhibited, or null for nothing, and whether it waits to answer its trigger's
-// tag.
+// from another source, of the grant, its level, whether it's inhibited and still runs, what grants it, and
+// whether it waits to answer its trigger's tag.
 internal readonly record struct AbilityState(
 	uint Number,
 	int Asset,
@@ -20,14 +19,10 @@ internal readonly record struct AbilityState(
 	int Level,
 	bool IsInhibited,
 	bool RunsInhibited,
-	bool IsPermanent,
-	bool? IsRestInhibited,
+	ServerGrants Grants,
 	bool Waits)
 {
-	// Whether it goes once its run ends.
-	public bool IsLeaving => !IsPermanent && IsRestInhibited is null;
-
-	public static AbilityState Of(Ability ability, int asset, PeerId owner)
+	public static AbilityState Of(Ability ability, int asset, PeerId owner, Func<ActiveEffect, bool> ownerHas)
 	{
 		uint sourceId = ability.Ownership.SourceId.Value;
 
@@ -41,8 +36,6 @@ internal readonly record struct AbilityState(
 		// The entity itself is known to its owner by its id.
 		bool needsKey = sourceKey is null && ability.SourceEntity is not null && ability.SourceEntity != ability.Owner;
 
-		EntityAbilities abilities = ability.Owner.Abilities;
-
 		return new AbilityState(
 			ability.Number,
 			asset,
@@ -53,8 +46,7 @@ internal readonly record struct AbilityState(
 			ability.Level,
 			ability.IsInhibited,
 			ability.IsInhibited && ability.IsActive,
-			abilities.IsPermanent(ability),
-			abilities.IsRestInhibited(ability),
+			ability.Owner.Abilities.GrantsForOwner(ability, ownerHas),
 			ability.WaitsForTag);
 	}
 

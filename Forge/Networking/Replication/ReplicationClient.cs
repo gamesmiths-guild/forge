@@ -743,6 +743,11 @@ public sealed class ReplicationClient
 		return true;
 	}
 
+	private static bool? ReadInhibited(BitReader reader)
+	{
+		return reader.ReadBool() ? reader.ReadBool() : null;
+	}
+
 	private static bool IsPredictedHere(IForgeEntity? entity)
 	{
 		return entity?.EffectsManager.IsPredicted == true;
@@ -1446,8 +1451,7 @@ public sealed class ReplicationClient
 			Level = level,
 			IsInhibited = isInhibited,
 			RunsInhibited = isInhibited && reader.ReadBool(),
-			IsPermanent = reader.ReadBool(),
-			IsRestInhibited = reader.ReadBool() ? reader.ReadBool() : null,
+			Grants = new ServerGrants(reader.ReadBool(), ReadInhibited(reader), ReadInhibited(reader)),
 			Waits = reader.ReadBool(),
 		};
 	}
@@ -2867,8 +2871,7 @@ public sealed class ReplicationClient
 						state.Level,
 						state.IsInhibited,
 						state.RunsInhibited,
-						state.IsPermanent,
-						state.IsRestInhibited),
+						state.Grants),
 					ref failure);
 			}
 		}
@@ -2882,8 +2885,7 @@ public sealed class ReplicationClient
 			&& server.Zip(matches).All(x => x.Second is Ability ability
 				&& ability.Level == x.First.Level
 				&& ability.IsInhibited == x.First.IsInhibited
-				&& (x.First.IsLeaving
-					|| abilities.IsGrantedAs(ability, x.First.IsPermanent, x.First.IsRestInhibited)));
+				&& (x.First.Grants.IsLeaving || abilities.IsGrantedAs(ability, x.First.Grants)));
 	}
 
 	private Ability?[] MatchHere(EntityAbilities abilities, AbilityState[] server)

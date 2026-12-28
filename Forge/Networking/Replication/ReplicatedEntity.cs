@@ -310,8 +310,6 @@ public sealed class ReplicatedEntity
 		}
 	}
 
-	// Looks at the effects active on the entity: one seen for the first time gets a record, and one that was there and
-	// isn't any more leaves a tombstone.
 	// Whether the entity's owner has the effect: one the entity's own tick applied, which the owner predicts, or one
 	// that landed from outside, which the owner takes from the server when it hears of it.
 	internal bool OwnerHas(ActiveEffect activeEffect)
@@ -333,6 +331,8 @@ public sealed class ReplicatedEntity
 				&& OwnerHas(activeEffect));
 	}
 
+	// Looks at the effects active on the entity: one seen for the first time gets a record, and one that was there and
+	// isn't any more leaves a tombstone.
 	internal void CaptureEffects(long tick, ReplicationServer server, SimulationClock clock)
 	{
 		IReadOnlyList<ActiveEffect> activeEffects = Entity.EffectsManager.ActiveEffects;
@@ -468,7 +468,7 @@ public sealed class ReplicatedEntity
 
 			if (asset >= 0)
 			{
-				_abilities.Add(AbilityState.Of(ability, asset, Owner));
+				_abilities.Add(AbilityState.Of(ability, asset, Owner, OwnerHas));
 			}
 		}
 

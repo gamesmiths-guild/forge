@@ -1284,15 +1284,20 @@ public sealed class ReplicationServer
 				_entry.WriteBool(ability.RunsInhibited);
 			}
 
-			_entry.WriteBool(ability.IsPermanent);
-			_entry.WriteBool(ability.IsRestInhibited is not null);
-
-			if (ability.IsRestInhibited is bool isRestInhibited)
-			{
-				_entry.WriteBool(isRestInhibited);
-			}
-
+			_entry.WriteBool(ability.Grants.IsPermanent);
+			WriteInhibited(ability.Grants.AreSharedInhibited);
+			WriteInhibited(ability.Grants.AreHiddenInhibited);
 			_entry.WriteBool(ability.Waits);
+		}
+	}
+
+	private void WriteInhibited(bool? areInhibited)
+	{
+		_entry.WriteBool(areInhibited is not null);
+
+		if (areInhibited is bool value)
+		{
+			_entry.WriteBool(value);
 		}
 	}
 
