@@ -222,8 +222,8 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 	internal bool RaisesOwnTick => IsAdvancing && !IsExecutingOutsideEffect && Owner.Abilities.UnpredictedDepth == 0;
 
 	// Whether what lands on the owner now comes from outside its ticks: from another entity, the host between ticks or
-	// what the owner doesn't predict. Before its first tick, it's how the owner starts.
-	internal bool FromOutside => Tick >= 0 && !RaisesOwnTick;
+	// what the owner doesn't predict. The rest before its first tick is how the owner starts.
+	internal bool FromOutside => Owner.Abilities.UnpredictedDepth > 0 || (Tick >= 0 && !RaisesOwnTick);
 
 	// Who hears of an effect whose data leaves it to the session, for the effects that go active from here on.
 	internal EffectVisibility DefaultVisibility { get; set; }

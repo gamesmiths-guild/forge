@@ -854,6 +854,114 @@ public class PredictionTests
 		}
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_ability_stays_for_what_only_the_server_starts_at_the_setup(bool serverOnly)
+	{
+		var gifts = new Dictionary<Player, ActiveEffectHandle>();
+		var rig = new Rig(NetworkConditions.Good)
+		{
+			AtSetup = (player, assets) =>
+			{
+				var lend = new AbilityData(
+					"Lend",
+					behaviorFactory: () => new GraphAbilityBehavior(
+						Assets.Lending(assets.Strike, serverOnly ? NodeRegion.None : NodeRegion.ServerOnly)),
+					serverOnly: serverOnly);
+				player.Abilities.GrantAbilityPermanently(lend, 1, LevelComparison.None, player).TryActivate(out _);
+				gifts[player] = player.EffectsManager.ApplyEffect(new Effect(
+					GiftOf(assets.Strike, 1, EffectVisibility.Public, DurationType.Infinite),
+					new EffectOwnership(player, player)))!;
+			},
+		};
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Echo);
+		rig.Idle(15);
+		AbilityHandle strike = Find(player, rig.Assets.Strike)!;
+		long corrections = rig.Mirror.Corrections;
+		rig.Assets.OnEcho = x => x.EffectsManager.RemoveEffect(gifts[x]);
+		rig.ServerAssets.OnEcho = rig.Assets.OnEcho;
+
+		rig.Press("right");
+		rig.Idle(24);
+
+		Find(rig.ServerPlayer, rig.ServerAssets.Strike).Should().NotBeNull();
+		strike.IsValid.Should().BeTrue();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false, "effect")]
+	[InlineData(false, "run")]
+	[InlineData(false, "cue")]
+	[InlineData(true, "effect")]
+	[InlineData(true, "run")]
+	[InlineData(true, "cue")]
+	public void What_only_the_server_does_at_the_setup_reaches_the_owner(bool serverOnly, string what)
+	{
+		var acted = new List<Player>();
+		var started = new List<Player>();
+		var slowed = new List<Player>();
+		var rig = new Rig(NetworkConditions.Good)
+		{
+			AtSetup = (player, assets) =>
+			{
+				Grant(player, assets.Poise);
+				Graph graph = assets.Scheming("start", x => Act(x, assets));
+				Grant(player, new AbilityData(
+					"Scheme", behaviorFactory: () => new GraphAbilityBehavior(graph), serverOnly: serverOnly));
+				player.Abilities.OnAbilityActivated += x =>
+				{
+					if (x == Find(player, assets.Poise))
+					{
+						started.Add(player);
+					}
+				};
+				player.EffectsManager.OnEffectApplied += _ => slowed.Add(player);
+				player.Abilities.GrantedAbilities.Last().TryActivate(out _);
+			},
+		};
+
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(24);
+
+		acted.Should().Equal(rig.ServerPlayer);
+		started.Count(x => x == player).Should().Be(what == "run" ? 1 : 0);
+		rig.ClientCueLog.Executed.Should().HaveCount(what == "cue" ? 1 : 0);
+		slowed.Count(x => x == player).Should().Be(what == "effect" ? 1 : 0);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(12);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		static void Grant(Player player, AbilityData ability)
+		{
+			player.Abilities.GrantAbilityPermanently(ability, 1, LevelComparison.None, player);
+		}
+
+		void Act(Player player, Assets assets)
+		{
+			acted.Add(player);
+
+			switch (what)
+			{
+				case "effect":
+					player.EffectsManager.ApplyEffect(new Effect(assets.Slow, new EffectOwnership(player, player)));
+					break;
+
+				case "run":
+					Find(player, assets.Poise)!.TryActivate(out _).Should().BeTrue();
+					break;
+
+				default:
+					player.CuesManager.ExecuteCue(assets.Tag("cue.dash"), player, null);
+					break;
+			}
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_the_server_starts_late_takes_the_place_of_one_only_the_owner_started()
@@ -6168,6 +6276,9 @@ public class PredictionTests
 		// Whether the players start with a periodic effect of their own.
 		public bool Pulses { get; init; }
 
+		// What the players' setup does once the network has them.
+		public Action<Player, Assets>? AtSetup { get; init; }
+
 		// Whether the players' setup activates Sparks.
 		public bool SparksAtSetup { get; init; }
 
@@ -6470,6 +6581,8 @@ public class PredictionTests
 				player.Abilities.TryGetAbility(assets.Sparks, out AbilityHandle? sparks, player).Should().BeTrue();
 				sparks!.TryActivate(out _).Should().BeTrue();
 			}
+
+			AtSetup?.Invoke(player, assets);
 		}
 	}
 }
