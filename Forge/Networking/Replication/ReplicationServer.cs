@@ -1538,7 +1538,14 @@ public sealed class ReplicationServer
 				_entry.WriteVarInt(tick - effect.Active.AfterTick);
 			}
 
-			_entry.WriteBool(effect.ContextCodec >= 0);
+			// Data that can't be sent isn't the same as none: the client keeps its own then.
+			bool known = effect.ContextCodec >= 0 || effect.Active.EffectEvaluatedData.ApplicationContext is null;
+			_entry.WriteBool(known);
+
+			if (known)
+			{
+				_entry.WriteBool(effect.ContextCodec >= 0);
+			}
 
 			if (effect.ContextCodec >= 0)
 			{

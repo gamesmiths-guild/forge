@@ -255,10 +255,11 @@ public sealed class EffectEvaluatedData
 		return changed;
 	}
 
-	// Has what the server's was applied with, if that's sent. Returns whether that changed any.
+	// Has what the server's was applied with, which can be nothing. Returns whether that changed any.
 	internal bool KeepContext(EffectApplicationContext? kept)
 	{
-		if (kept is null || Equals(kept.UntypedData, ApplicationContext?.UntypedData))
+		if (kept?.GetType() == ApplicationContext?.GetType()
+			&& Equals(kept?.UntypedData, ApplicationContext?.UntypedData))
 		{
 			return false;
 		}

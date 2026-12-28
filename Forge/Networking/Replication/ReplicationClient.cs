@@ -1629,13 +1629,14 @@ public sealed class ReplicationClient
 
 			EffectData? data = null;
 			EffectApplicationContext? context = null;
+			bool knowsContext = false;
 			long? afterTick = null;
 
 			if (reader.ReadBool())
 			{
 				data = ReadEffectData(reader);
 				afterTick = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
-				context = ReadEffectContext(reader);
+				context = ReadEffectContext(reader, out knowsContext);
 			}
 
 			EffectState? state = reader.ReadBool() ? ReadEffectState(reader, tagCount, tick) : null;
@@ -1650,7 +1651,16 @@ public sealed class ReplicationClient
 
 			if (mirror?.Prediction is Prediction prediction)
 			{
-				KnowEffect(prediction, (uint)instance, data, context, afterTick, state, kept, executionCount);
+				KnowEffect(
+					prediction,
+					(uint)instance,
+					data,
+					context,
+					knowsContext,
+					afterTick,
+					state,
+					kept,
+					executionCount);
 			}
 			else if (mirror is not null)
 			{
@@ -1669,9 +1679,12 @@ public sealed class ReplicationClient
 			: throw new MalformedPacketException($"The registry has no effect {index}.");
 	}
 
-	private EffectApplicationContext? ReadEffectContext(BitReader reader)
+	// The custom data the effect was applied with, and whether that's known: the server can have some it can't send.
+	private EffectApplicationContext? ReadEffectContext(BitReader reader, out bool isKnown)
 	{
-		if (!reader.ReadBool())
+		isKnown = reader.ReadBool();
+
+		if (!isKnown || !reader.ReadBool())
 		{
 			return null;
 		}
@@ -2218,6 +2231,7 @@ public sealed class ReplicationClient
 		uint instance,
 		EffectData? data,
 		EffectApplicationContext? context,
+		bool knowsContext,
 		long? afterTick,
 		EffectState? state,
 		bool kept,
@@ -2231,7 +2245,12 @@ public sealed class ReplicationClient
 				return;
 			}
 
-			effect = new ServerEffect(effectData, context, afterTick is not null, afterTick ?? -1);
+			effect = new ServerEffect(
+				effectData,
+				context,
+				knowsContext,
+				afterTick is not null,
+				afterTick ?? -1);
 			prediction.Effects[instance] = effect;
 		}
 

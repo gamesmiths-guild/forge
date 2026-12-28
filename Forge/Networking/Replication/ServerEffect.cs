@@ -6,11 +6,19 @@ using Gamesmiths.Forge.Tags;
 namespace Gamesmiths.Forge.Networking.Replication;
 
 // An effect the server says is on a predicted entity, as it last said, with when it landed for one from outside.
-internal sealed class ServerEffect(EffectData data, EffectApplicationContext? context, bool fromOutside, long afterTick)
+internal sealed class ServerEffect(
+	EffectData data,
+	EffectApplicationContext? context,
+	bool knowsContext,
+	bool fromOutside,
+	long afterTick)
 {
 	public EffectData Data { get; } = data;
 
 	public EffectApplicationContext? Context { get; } = context;
+
+	// Whether that's what it was applied with. If not, it was with data the server can't send.
+	public bool KnowsContext { get; } = knowsContext;
 
 	public bool FromOutside { get; } = fromOutside;
 

@@ -1051,6 +1051,57 @@ public class PredictionTests
 		}
 	}
 
+	// The server applied it with nothing, with data nothing is registered for, or with the same value as another type.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(null, false, false)]
+	[InlineData("unregistered", true, false)]
+	[InlineData(1f, true, true)]
+	public void An_effect_has_data_of_its_own_only_where_the_server_s_is_not_known(object? there, bool any, bool typed)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(20);
+
+		// The levels differ, so a correction has the effect be as the server's.
+		EchoOnBoth(
+			rig,
+			player,
+			x => x.EffectsManager.ApplyEffect<object>(Boost(x, rig.Assets, 2), 1f),
+			x => Apply(x, Boost(x, rig.ServerAssets, 1)));
+		rig.Idle(60);
+
+		ActiveEffectHandle boost = player.EffectsManager.GetActiveEffects().Should().ContainSingle().Subject;
+		boost.Level.Should().Be(1);
+		boost.TryGetContextData(out object? own).Should().Be(any && !typed);
+		boost.TryGetContextData(out float data).Should().Be(typed);
+		data.Should().Be(typed ? 1 : 0);
+		(own is null).Should().Be(!any || typed);
+
+		static Effect Boost(Player player, Assets assets, int level)
+		{
+			return new Effect(assets.Boost, new EffectOwnership(player, player), level);
+		}
+
+		void Apply(Player x, Effect effect)
+		{
+			switch (there)
+			{
+				case float amount:
+					x.EffectsManager.ApplyEffect(effect, amount);
+					break;
+
+				case string text:
+					x.EffectsManager.ApplyEffect(effect, text);
+					break;
+
+				default:
+					x.EffectsManager.ApplyEffect(effect);
+					break;
+			}
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void An_effect_put_back_as_it_was_has_the_data_it_had()
