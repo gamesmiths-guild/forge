@@ -9,4 +9,7 @@ internal readonly record struct AttributeSnapshotKey(
 	StringKey Attribute,
 	AttributeCaptureSource Source,
 	AttributeCalculationType CalculationType,
-	int FinalChannel);
+	int FinalChannel)
+{
+	public AttributeCaptureDefinition Capture => new(Attribute, Source);
+}

@@ -23,7 +23,8 @@ public abstract class CustomExecution : CustomCalculator
 	internal static bool ExecutionHasInvalidAttributeCaptures(
 		CustomExecution execution,
 		Effect effect,
-		IForgeEntity target)
+		IForgeEntity target,
+		EffectEvaluatedData? effectEvaluatedData)
 	{
 		foreach (AttributeCaptureDefinition capturedAttribute in execution.AttributesToCapture)
 		{
@@ -32,7 +33,8 @@ public abstract class CustomExecution : CustomCalculator
 			IForgeEntity? captureTarget = capturedAttribute.Source.Resolve(target, effect.Ownership);
 
 			if (captureTarget?.Attributes.ContainsAttribute(capturedAttribute.Attribute) != true
-				&& !effect.HasLastRead(capturedAttribute))
+				&& !effect.HasLastRead(capturedAttribute)
+				&& effectEvaluatedData?.HasKept(capturedAttribute) != true)
 			{
 				return true;
 			}

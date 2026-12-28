@@ -7,6 +7,7 @@ using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Cues;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Effects.Duration;
+using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
 using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Networking.Messages;
@@ -60,6 +61,8 @@ public sealed class ReplicationClient
 	private readonly List<Tag> _removed = [];
 	private readonly HashSet<Tag> _blocked = [];
 	private readonly Dictionary<Tag, float> _setByCallers = [];
+	private readonly Dictionary<Tag, float> _keptSetByCallers = [];
+	private readonly List<KeptAttribute> _keptAttributes = [];
 	private readonly List<RunningState> _graphStates = [];
 	private readonly List<KeyValuePair<int, Variant128>> _graphValues = [];
 	private readonly List<KeyValuePair<int, Variant128[]>> _graphArrays = [];
@@ -1617,11 +1620,18 @@ public sealed class ReplicationClient
 			}
 
 			EffectState? state = reader.ReadBool() ? ReadEffectState(reader, tagCount, tick) : null;
+			bool kept = reader.ReadBool();
+
+			if (kept)
+			{
+				ReadKeptAttributes(reader);
+			}
+
 			int? executionCount = reader.ReadBool() ? ReplicationCodec.ReadCount(reader, int.MaxValue) : null;
 
 			if (mirror?.Prediction is Prediction prediction)
 			{
-				KnowEffect(prediction, (uint)instance, data, context, afterTick, state, executionCount);
+				KnowEffect(prediction, (uint)instance, data, context, afterTick, state, kept, executionCount);
 			}
 			else if (mirror is not null)
 			{
@@ -1665,21 +1675,87 @@ public sealed class ReplicationClient
 		long endTick = isTimed ? tick + reader.ReadVarInt() : 0;
 		uint ownerId = ReplicationCodec.ReadEntityId(reader);
 		uint sourceId = ReplicationCodec.ReadEntityId(reader);
-		int setByCallers = ReplicationCodec.ReadCount(reader);
+		int effectLevel = level;
 
-		_setByCallers.Clear();
+		ReadSetByCallers(reader, tagCount, _setByCallers);
+		_keptSetByCallers.Clear();
 
-		for (int i = 0; i < setByCallers; i++)
+		if (reader.ReadBool())
+		{
+			effectLevel = ReplicationCodec.ReadInt(reader);
+			ReadSetByCallers(reader, tagCount, _keptSetByCallers);
+		}
+
+		return new EffectState(
+			level,
+			effectLevel,
+			stackCount,
+			isInhibited,
+			duration,
+			isTimed,
+			endTick,
+			ownerId,
+			sourceId);
+	}
+
+	private void ReadKeptAttributes(BitReader reader)
+	{
+		int count = ReplicationCodec.ReadCount(reader);
+		_keptAttributes.Clear();
+
+		for (int i = 0; i < count; i++)
+		{
+			int capture = ReplicationCodec.ReadCount(reader);
+			int calculationType = ReplicationCodec.ReadCount(reader);
+
+			if (calculationType > (int)AttributeCalculationType.MagnitudeEvaluatedUpToChannel)
+			{
+				throw new MalformedPacketException($"{calculationType} is not a calculation of an attribute.");
+			}
+
+			_keptAttributes.Add(new KeptAttribute(
+				capture,
+				(AttributeCalculationType)calculationType,
+				ReplicationCodec.ReadCount(reader),
+				ReplicationCodec.ReadInt(reader)));
+		}
+	}
+
+	private KeyValuePair<AttributeSnapshotKey, int>[] KeptAttributes(EffectData data)
+	{
+		AttributeCaptureDefinition[] captures = EffectEvaluatedData.SnapshotCaptures(data);
+
+		if (_keptAttributes.Exists(x => x.Capture >= captures.Length))
+		{
+			throw new MalformedPacketException($"{data.Name} takes {captures.Length} snapshots of attributes.");
+		}
+
+		return
+		[
+			.. _keptAttributes.Select(x => KeyValuePair.Create(
+				new AttributeSnapshotKey(
+					captures[x.Capture].Attribute,
+					captures[x.Capture].Source,
+					x.CalculationType,
+					x.FinalChannel),
+				x.Value)),
+		];
+	}
+
+	private void ReadSetByCallers(BitReader reader, int tagCount, Dictionary<Tag, float> setByCallers)
+	{
+		int count = ReplicationCodec.ReadCount(reader);
+		setByCallers.Clear();
+
+		for (int i = 0; i < count; i++)
 		{
 			Tag tag = TagAt(ReplicationCodec.ReadTagIndex(reader, tagCount));
 
-			if (!_setByCallers.TryAdd(tag, reader.ReadFloat()))
+			if (!setByCallers.TryAdd(tag, reader.ReadFloat()))
 			{
 				throw new MalformedPacketException($"An effect's state names {tag} twice.");
 			}
 		}
-
-		return new EffectState(level, stackCount, isInhibited, duration, isTimed, endTick, ownerId, sourceId);
 	}
 
 	private void ApplyEffect(
@@ -1696,7 +1772,7 @@ public sealed class ReplicationClient
 			if (data is EffectData effectData && state is EffectState first)
 			{
 				var created = new Effect(effectData, Ownership(first), first.Level);
-				created.RestoreSnapshot(first.Level, [.. _setByCallers]);
+				created.RestoreSnapshot(first.EffectLevel, [.. _setByCallers]);
 				ActiveEffect active = mirror.Entity.EffectsManager.AddMirrorEffect(
 					created,
 					context,
@@ -1731,7 +1807,7 @@ public sealed class ReplicationClient
 
 		effect.State = changed;
 		ExceptionDispatchInfo? failure = effect.Active.Effect.ChangeOwnership(Ownership(changed));
-		effect.Active.Effect.RestoreSnapshot(changed.Level, [.. _setByCallers]);
+		effect.Active.Effect.RestoreSnapshot(changed.EffectLevel, [.. _setByCallers]);
 		effect.Active.SetMirrored(changed.Level, changed.StackCount, changed.Duration, changed.IsInhibited);
 		effect.Active.RemainingDuration = RemainingDuration(changed, tick);
 		mirror.Entity.EffectsManager.RaiseMirrorEffect(effect.Active, added: false);
@@ -2129,6 +2205,7 @@ public sealed class ReplicationClient
 		EffectApplicationContext? context,
 		long? afterTick,
 		EffectState? state,
+		bool kept,
 		int? executionCount)
 	{
 		if (!prediction.Effects.TryGetValue(instance, out ServerEffect? effect))
@@ -2146,6 +2223,7 @@ public sealed class ReplicationClient
 		if (state is EffectState known)
 		{
 			effect.Level = known.Level;
+			effect.EffectLevel = known.EffectLevel;
 			effect.StackCount = known.StackCount;
 			effect.IsInhibited = known.IsInhibited;
 			effect.IsTimed = known.IsTimed;
@@ -2153,6 +2231,12 @@ public sealed class ReplicationClient
 			effect.OwnerId = known.OwnerId;
 			effect.SourceId = known.SourceId;
 			effect.SetByCallers = [.. _setByCallers];
+			effect.KeptSetByCallers = [.. _keptSetByCallers];
+		}
+
+		if (kept)
+		{
+			effect.KeptAttributes = KeptAttributes(effect.Data);
 		}
 
 		if (executionCount is int count)
@@ -2460,6 +2544,12 @@ public sealed class ReplicationClient
 
 				foreach (ActiveEffect active in prediction.Entity.EffectsManager.ActiveEffects.ToArray())
 				{
+					// It may have ended since, and another taken in for it.
+					if (active.ServerNumber is uint number)
+					{
+						prediction.Taken[number] = active;
+					}
+
 					ExceptionDispatchInfo? reading = active.ReadOthersAgain();
 					failure ??= reading;
 				}
@@ -2562,6 +2652,7 @@ public sealed class ReplicationClient
 					fromOutside: true,
 					ref failure) is ActiveEffect taken)
 				{
+					taken.ServerNumber = arrival.Key;
 					prediction.Taken[arrival.Key] = taken;
 				}
 			}
@@ -2773,16 +2864,16 @@ public sealed class ReplicationClient
 	{
 		var effect = new Effect(server.Data, Ownership(server.OwnerId, server.SourceId), server.Level);
 		effect.RestoreSnapshot(server.Level, server.SetByCallers);
+		effect.TakenIn = server;
 		Attempt(() => entity.EffectsManager.ApplyServerEffect(effect, server.Context, fromOutside), ref failure);
+		effect.TakenIn = null;
 
 		// Found rather than returned, since one a handler threw for as it landed is on the entity all the same.
 		ActiveEffect? taken = entity.EffectsManager.ActiveEffects.FirstOrDefault(x => x.Effect == effect);
 
+		taken?.FollowServer(server);
 		ExceptionDispatchInfo? settling = taken?.TakeServerState(
-			server.Level,
-			server.SetByCallers,
-			server.StackCount,
-			server.IsInhibited,
+			server,
 			server.IsTimed ? Math.Max(server.EndTick - after, 0) * _session.Clock.FixedDeltaTime : null,
 			taken.ExecutionCount);
 		failure ??= settling;
@@ -3014,6 +3105,7 @@ public sealed class ReplicationClient
 				continue;
 			}
 
+			taken.Value.FollowServer(server);
 			ExceptionDispatchInfo? following =
 				taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
 			failure ??= following;
@@ -3025,6 +3117,7 @@ public sealed class ReplicationClient
 
 				if (TakeIn(entity, server, tick, fromOutside: true, ref failure) is ActiveEffect again)
 				{
+					again.ServerNumber = taken.Key;
 					prediction.Taken[taken.Key] = again;
 				}
 
@@ -3032,10 +3125,7 @@ public sealed class ReplicationClient
 			}
 
 			ExceptionDispatchInfo? settling = taken.Value.TakeServerState(
-				server.Level,
-				server.SetByCallers,
-				server.StackCount,
-				server.IsInhibited,
+				server,
 				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
 				server.ExecutionCount);
 			failure ??= settling;
@@ -3108,6 +3198,8 @@ public sealed class ReplicationClient
 		{
 			ServerEffect server = there[i];
 
+			matches[i]?.FollowServer(server);
+
 			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
 			{
 				ExceptionDispatchInfo? following =
@@ -3123,10 +3215,7 @@ public sealed class ReplicationClient
 			}
 
 			ExceptionDispatchInfo? settling = match.TakeServerState(
-				server.Level,
-				server.SetByCallers,
-				server.StackCount,
-				server.IsInhibited,
+				server,
 				server.IsTimed ? Math.Max(server.EndTick - tick, 0) * _session.Clock.FixedDeltaTime : null,
 				server.ExecutionCount);
 			failure ??= settling;
@@ -3771,6 +3860,7 @@ public sealed class ReplicationClient
 
 	private readonly record struct EffectState(
 		int Level,
+		int EffectLevel,
 		int StackCount,
 		bool IsInhibited,
 		float Duration,

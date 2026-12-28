@@ -19,6 +19,9 @@ internal sealed class ServerEffect(EffectData data, EffectApplicationContext? co
 
 	public int Level { get; set; }
 
+	// The level of the effect itself, which the level it's applied at doesn't always follow.
+	public int EffectLevel { get; set; }
+
 	public int StackCount { get; set; }
 
 	public bool IsInhibited { get; set; }
@@ -34,4 +37,20 @@ internal sealed class ServerEffect(EffectData data, EffectApplicationContext? co
 	public int ExecutionCount { get; set; }
 
 	public KeyValuePair<Tag, float>[] SetByCallers { get; set; } = [];
+
+	// The values the application keeps that its effect's changed from since.
+	public KeyValuePair<Tag, float>[] KeptSetByCallers { get; set; } = [];
+
+	// The values the application keeps of the attributes it took a snapshot of.
+	public KeyValuePair<AttributeSnapshotKey, int>[] KeptAttributes { get; set; } = [];
+
+	// Whether both can be applications of the same effect.
+	public bool CanShareEffectWith(ServerEffect other)
+	{
+		return EffectLevel == other.EffectLevel
+			&& OwnerId == other.OwnerId
+			&& SourceId == other.SourceId
+			&& SetByCallers.Length == other.SetByCallers.Length
+			&& Array.TrueForAll(SetByCallers, x => Array.IndexOf(other.SetByCallers, x) >= 0);
+	}
 }

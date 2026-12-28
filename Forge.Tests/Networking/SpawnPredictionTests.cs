@@ -10,6 +10,7 @@ using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Events;
 using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Networking.Replication;
@@ -828,6 +829,44 @@ public class SpawnPredictionTests
 		rig.Despawned.Should().NotContain(bolt, "its host took it away already");
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_on_a_player_and_its_shot_stays_the_shots_as_the_server_hands_the_players_over()
+	{
+		var rig = new Rig(NetworkConditions.Good, boltSeconds: 5);
+		rig.JoinWithPlayer();
+		Player other = rig.AddServerPlayer();
+		rig.Idle(30);
+		Player player = rig.ClientPlayer!;
+		rig.ServerAssets.Shot = x => Share(rig.ServerAssets, rig.ServerPlayer, x);
+		rig.Assets.Shot = x => Share(rig.Assets, player, x);
+		rig.Press("fire");
+		rig.Idle(30);
+		Bolt bolt = rig.ClientBolts.Single();
+		int changes = 0;
+		bolt.EffectsManager.OnActiveEffectChanged += _ => changes++;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Banner, new EffectOwnership(other, other)));
+		rig.Idle(30);
+
+		OwnerOn(player).Should().Be(rig.Mirror.Find(other.NetworkId));
+		OwnerOn(bolt).Should().Be(player);
+		changes.Should().Be(0);
+
+		static void Share(Assets assets, Player player, Bolt bolt)
+		{
+			var effect = new Effect(assets.Banner, new EffectOwnership(player, player));
+			player.EffectsManager.ApplyEffect(effect);
+			bolt.EffectsManager.ApplyEffect(effect);
+		}
+
+		static IForgeEntity? OwnerOn(IForgeEntity entity)
+		{
+			return entity.EffectsManager.GetActiveEffects().Single().Effect!.Ownership.Owner;
+		}
+	}
+
 	private static void GrantWithShot(Assets assets, Player player, Func<Bolt> shot)
 	{
 		Action<GraphContext, int> shoot = assets.Shoot!;
@@ -859,6 +898,9 @@ public class SpawnPredictionTests
 		// Half a second: -0.5 to the speed, and the state.slowed tag.
 		public EffectData Slow { get; }
 
+		// Lasts, and goes to the owner of its last stack.
+		public EffectData Banner { get; }
+
 		// Bound to fire: shoots a bolt.
 		public AbilityData Fire { get; }
 
@@ -873,6 +915,9 @@ public class SpawnPredictionTests
 
 		// Makes the bolts a graph shoots, on its machine, with the node's index.
 		public Action<GraphContext, int>? Shoot { get; set; }
+
+		// Told of each bolt a graph shot, on its machine.
+		public Action<Bolt>? Shot { get; set; }
 
 		// Frees a bolt its graph is done with, on its machine.
 		public Action<IForgeEntity>? Vanish { get; set; }
@@ -894,6 +939,21 @@ public class SpawnPredictionTests
 				[
 					new ModifierTagsEffectComponent(new TagContainer(Tags, [Tag.RequestTag(Tags, "state.slowed")])),
 				]);
+
+			Banner = new EffectData(
+				"Banner",
+				new DurationData(DurationType.Infinite),
+				stackingData: new StackingData(
+					new ScalableInt(3),
+					new ScalableInt(1),
+					StackPolicy.AggregateByTarget,
+					StackLevelPolicy.SegregateLevels,
+					StackMagnitudePolicy.Sum,
+					StackOverflowPolicy.AllowApplication,
+					StackExpirationPolicy.ClearEntireStack,
+					OwnerDenialPolicy: StackOwnerDenialPolicy.AlwaysAllow,
+					OwnerOverridePolicy: StackOwnerOverridePolicy.Override,
+					OwnerOverrideStackCountPolicy: StackOwnerOverrideStackCountPolicy.IncreaseStacks));
 
 			Graph fire = Shooting(1);
 			Fire = new AbilityData(
@@ -920,6 +980,7 @@ public class SpawnPredictionTests
 			Registry.Register(AssetKind.Scene, "uid://player", "Player");
 			Registry.Register(AssetKind.Scene, "uid://bolt", "Bolt");
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
+			Registry.Register(AssetKind.Effect, "uid://banner", Banner);
 			Registry.Register(AssetKind.Ability, "uid://fire", Fire);
 			Registry.Register(AssetKind.Ability, "uid://server_fire", ServerFire);
 			Registry.Register(AssetKind.Ability, "uid://volley", Volley);
@@ -1455,6 +1516,7 @@ public class SpawnPredictionTests
 			}
 
 			bolt.Setup();
+			ServerAssets.Shot?.Invoke(bolt);
 			Server.Replication.Register(bolt, 1, Server.Peers[0].Id, key);
 			ServerBolts.Add(bolt);
 		}
@@ -1489,6 +1551,7 @@ public class SpawnPredictionTests
 			}
 
 			bolt.Setup();
+			Assets.Shot?.Invoke(bolt);
 			ClientKeys.Add(key);
 			ClientBolts.Add(bolt);
 

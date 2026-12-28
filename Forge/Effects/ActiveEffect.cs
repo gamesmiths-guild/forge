@@ -10,6 +10,7 @@ using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
 using Gamesmiths.Forge.Effects.Periodic;
 using Gamesmiths.Forge.Effects.Stacking;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Effects;
@@ -66,6 +67,9 @@ internal sealed class ActiveEffect
 	// applied: the application didn't fire them. Replaced rather than changed, so a snapshot can share it.
 	internal CueParameters[]? AppliedCues { get; set; }
 
+	// What the server says of it, on the client predicting its target, or null before that's known.
+	internal ServerEffect? Server { get; private set; }
+
 	internal EffectData EffectData => EffectEvaluatedData.Effect.EffectData;
 
 	internal Effect Effect => EffectEvaluatedData.Effect;
@@ -96,6 +100,12 @@ internal sealed class ActiveEffect
 	// A predicting client's copy of an effect the server applied from outside: its executions count and time as the
 	// server's do, and change nothing, since the server sends what they did.
 	internal bool ExecutesOnServer { get; init; }
+
+	// The server's number for the effect it's such a copy of, which it keeps through a rollback.
+	internal uint? ServerNumber { get; set; }
+
+	internal AttributeCaptureDefinition[] SnapshotCaptures =>
+		field ??= EffectEvaluatedData.SnapshotCaptures(EffectData);
 
 	internal ActiveEffect(
 		Effect effect,
@@ -482,28 +492,48 @@ internal sealed class ActiveEffect
 		ExecutionCount = executionCount;
 	}
 
+	// Takes what the server says of this application, on the client predicting its target. The server can have applied
+	// different effects where the same one was applied here, and each application goes on with one of its own then.
+	internal void FollowServer(ServerEffect server)
+	{
+		Server = server;
+
+		if (!IsAttachedToEffect || !Effect.IsAnotherOnServer(this, server))
+		{
+			return;
+		}
+
+		Effect own = Effect.Copy();
+		Effect.DetachApplication(this);
+		EffectEvaluatedData.HandTo(own);
+		own.AttachApplication(this);
+	}
+
 	// Puts the effect as the server says it is, on the client predicting its target. A level, set by caller values or
 	// a stack count that changed re-evaluate it as any change of them does, and an inhibition that changed applies. It
 	// takes all of it even if a handler throws, and the first exception is handed back.
 	internal ExceptionDispatchInfo? TakeServerState(
-		int level,
-		KeyValuePair<Tag, float>[] setByCallers,
-		int stackCount,
-		bool isInhibited,
+		ServerEffect server,
 		double? remainingDuration,
 		int executionCount)
 	{
 		ExceptionDispatchInfo? failure = null;
-		bool reevaluate = StackCount != stackCount || Effect.Level != level || !SameDataTags(setByCallers);
+		bool reevaluate = StackCount != server.StackCount
+			|| EffectEvaluatedData.Level != server.Level
+			|| !SameDataTags(server.SetByCallers);
+
+		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
+
+		reevaluate |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
+		reevaluate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes);
 
 		if (reevaluate)
 		{
-			Effect.RestoreSnapshot(level, setByCallers);
-			StackCount = stackCount;
+			StackCount = server.StackCount;
 
 			try
 			{
-				ReapplyEffect(Effect);
+				ReapplyEffect(Effect, server.Level);
 			}
 			catch (Exception exception)
 			{
@@ -519,7 +549,7 @@ internal sealed class ActiveEffect
 
 		try
 		{
-			SetInhibit(isInhibited);
+			SetInhibit(server.IsInhibited);
 		}
 		catch (Exception exception)
 		{

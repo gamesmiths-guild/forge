@@ -1551,12 +1551,34 @@ public sealed class ReplicationServer
 
 			_entry.WriteVarUInt(effect.OwnerId);
 			_entry.WriteVarUInt(effect.SourceId);
-			_entry.WriteVarUInt((ulong)effect.SetByCallers.Count);
+			WriteSetByCallers(effect.SetByCallers);
 
-			for (int i = 0; i < effect.SetByCallers.Count; i++)
+			// The effect itself can have gone on from what it was applied with.
+			bool differs = effect.EffectLevel != effect.Level || effect.KeptSetByCallers.Count > 0;
+			_entry.WriteBool(differs);
+
+			if (differs)
 			{
-				WriteTag(effect.SetByCallers[i].Key);
-				_entry.WriteFloat(effect.SetByCallers[i].Value);
+				_entry.WriteVarInt(effect.EffectLevel);
+				WriteSetByCallers(effect.KeptSetByCallers);
+			}
+		}
+
+		// The attributes it read can differ from what the client has, or be gone by now.
+		bool kept = forOwner && effect.KeptStamp > acked;
+		_entry.WriteBool(kept);
+
+		if (kept)
+		{
+			_entry.WriteVarUInt((ulong)effect.KeptAttributes.Count);
+
+			for (int i = 0; i < effect.KeptAttributes.Count; i++)
+			{
+				KeptAttribute attribute = effect.KeptAttributes[i];
+				_entry.WriteVarUInt((ulong)attribute.Capture);
+				_entry.WriteVarUInt((ulong)attribute.CalculationType);
+				_entry.WriteVarUInt((ulong)attribute.FinalChannel);
+				_entry.WriteVarInt(attribute.Value);
 			}
 		}
 
@@ -1566,6 +1588,17 @@ public sealed class ReplicationServer
 		if (executions)
 		{
 			_entry.WriteVarUInt((ulong)effect.ExecutionCount);
+		}
+	}
+
+	private void WriteSetByCallers(IReadOnlyList<KeyValuePair<ushort, float>> setByCallers)
+	{
+		_entry.WriteVarUInt((ulong)setByCallers.Count);
+
+		for (int i = 0; i < setByCallers.Count; i++)
+		{
+			WriteTag(setByCallers[i].Key);
+			_entry.WriteFloat(setByCallers[i].Value);
 		}
 	}
 

@@ -1008,7 +1008,7 @@ public class EffectsManager(IForgeEntity owner, CuesManager cuesManager)
 			"StackingData should always be valid at this point.");
 
 		return newEffect.EffectData.StackingData.Value.StackLevelPolicy == StackLevelPolicy.AggregateLevels
-			|| existingEffect.EffectEvaluatedData.Effect.Level == newEffect.Level;
+			|| existingEffect.EffectEvaluatedData.Level == newEffect.Level;
 	}
 
 	private static IEnumerable<EffectStackInstanceData> ConvertToStackInstanceData(

@@ -20,6 +20,9 @@ internal sealed class ReplicatedEffect(
 	private const double TickTolerance = 1e-6;
 
 	private readonly List<KeyValuePair<ushort, float>> _setByCallers = [];
+	private readonly List<KeyValuePair<ushort, float>> _keptSetByCallers = [];
+	private readonly List<KeptAttribute> _keptAttributes = [];
+	private readonly List<KeptAttribute> _attributeScratch = [];
 	private readonly List<KeyValuePair<ushort, float>> _scratch = [];
 
 	public uint Instance { get; } = instance;
@@ -40,9 +43,13 @@ internal sealed class ReplicatedEffect(
 
 	public long ExecutionStamp { get; private set; } = -1;
 
+	public long KeptStamp { get; private set; } = -1;
+
 	public long SeenAt { get; private set; }
 
 	public int Level { get; private set; }
+
+	public int EffectLevel { get; private set; }
 
 	public int StackCount { get; private set; }
 
@@ -62,7 +69,13 @@ internal sealed class ReplicatedEffect(
 
 	public IReadOnlyList<KeyValuePair<ushort, float>> SetByCallers => _setByCallers;
 
-	public long LastChange => Math.Max(StateStamp, ExecutionStamp);
+	// What the effect's own values changed from since it was applied, that the application keeps.
+	public IReadOnlyList<KeyValuePair<ushort, float>> KeptSetByCallers => _keptSetByCallers;
+
+	// What it keeps of the attributes it took a snapshot of, which its target's owner hears of.
+	public IReadOnlyList<KeptAttribute> KeptAttributes => _keptAttributes;
+
+	public long LastChange => Math.Max(Math.Max(StateStamp, ExecutionStamp), KeptStamp);
 
 	// Stamps what changed since the last look with this send's tick.
 	public void Capture(long tick, SimulationClock clock, TagsManager tagsManager)
@@ -82,11 +95,19 @@ internal sealed class ReplicatedEffect(
 			? tick + (long)Math.Ceiling(clock.TicksIn(Active.RemainingDuration) - TickTolerance)
 			: 0;
 
-		bool setByCallersChanged = CaptureSetByCallers(evaluated.Effect, tagsManager);
+		Dictionary<Tag, float> effectValues = evaluated.Effect.DataTag;
+		bool setByCallersChanged = CaptureSetByCallers(_setByCallers, effectValues, null, tagsManager);
+		bool keptChanged = CaptureSetByCallers(
+			_keptSetByCallers,
+			evaluated.SnapshotSetByCallers,
+			effectValues,
+			tagsManager);
 
 		if (CreatedStamp == ReplicatedEntity.Pending
 			|| setByCallersChanged
+			|| keptChanged
 			|| Level != evaluated.Level
+			|| EffectLevel != evaluated.Effect.Level
 			|| StackCount != Active.StackCount
 			|| IsInhibited != Active.IsInhibited
 			|| !SameFloat(Duration, evaluated.Duration)
@@ -96,6 +117,7 @@ internal sealed class ReplicatedEffect(
 		{
 			StateStamp = tick;
 			Level = evaluated.Level;
+			EffectLevel = evaluated.Effect.Level;
 			StackCount = Active.StackCount;
 			IsInhibited = Active.IsInhibited;
 			Duration = evaluated.Duration;
@@ -107,6 +129,11 @@ internal sealed class ReplicatedEffect(
 		if (CreatedStamp == ReplicatedEntity.Pending)
 		{
 			CreatedStamp = tick;
+		}
+
+		if (CaptureKeptAttributes(evaluated))
+		{
+			KeptStamp = tick;
 		}
 
 		if (ExecutionCount != Active.ExecutionCount)
@@ -121,31 +148,67 @@ internal sealed class ReplicatedEffect(
 		return BitConverter.SingleToInt32Bits(first) == BitConverter.SingleToInt32Bits(second);
 	}
 
-	private bool CaptureSetByCallers(Effect effect, TagsManager tagsManager)
+	private bool CaptureKeptAttributes(EffectEvaluatedData evaluated)
+	{
+		if (evaluated.SnapshotAttributes.Count == 0)
+		{
+			return false;
+		}
+
+		_attributeScratch.Clear();
+
+		foreach (KeyValuePair<AttributeSnapshotKey, int> kept in evaluated.SnapshotAttributes)
+		{
+			int capture = Array.IndexOf(Active.SnapshotCaptures, kept.Key.Capture);
+
+			if (capture >= 0)
+			{
+				_attributeScratch.Add(
+					new KeptAttribute(capture, kept.Key.CalculationType, kept.Key.FinalChannel, kept.Value));
+			}
+		}
+
+		if (_attributeScratch.SequenceEqual(_keptAttributes))
+		{
+			return false;
+		}
+
+		_keptAttributes.Clear();
+		_keptAttributes.AddRange(_attributeScratch);
+		return true;
+	}
+
+	// Takes the current values, without the ones the others have too, and returns whether that changed the known ones.
+	private bool CaptureSetByCallers(
+		List<KeyValuePair<ushort, float>> known,
+		Dictionary<Tag, float> current,
+		Dictionary<Tag, float>? others,
+		TagsManager tagsManager)
 	{
 		_scratch.Clear();
 
-		foreach (KeyValuePair<Tag, float> setByCaller in effect.DataTag)
+		foreach (KeyValuePair<Tag, float> setByCaller in current)
 		{
 			ushort index = tagsManager.GetNetIndexFromTag(setByCaller.Key);
 
-			if (index != tagsManager.InvalidTagNetIndex)
+			if (index != tagsManager.InvalidTagNetIndex
+				&& (others is null || !EffectEvaluatedData.Has(others, setByCaller)))
 			{
 				_scratch.Add(new KeyValuePair<ushort, float>(index, setByCaller.Value));
 			}
 		}
 
-		bool changed = _scratch.Count != _setByCallers.Count;
+		bool changed = _scratch.Count != known.Count;
 
 		for (int i = 0; !changed && i < _scratch.Count; i++)
 		{
-			changed = _scratch[i].Key != _setByCallers[i].Key || !SameFloat(_scratch[i].Value, _setByCallers[i].Value);
+			changed = _scratch[i].Key != known[i].Key || !SameFloat(_scratch[i].Value, known[i].Value);
 		}
 
 		if (changed)
 		{
-			_setByCallers.Clear();
-			_setByCallers.AddRange(_scratch);
+			known.Clear();
+			known.AddRange(_scratch);
 		}
 
 		return changed;

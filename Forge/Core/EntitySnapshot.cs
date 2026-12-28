@@ -117,7 +117,8 @@ public sealed class EntitySnapshot
 			EffectOwnership ownership = effect.EffectEvaluatedData.Effect.Ownership;
 			writer.Open("Effects", i);
 			writer.Write("Effect", Effects[i].Key.EffectData.Name);
-			writer.Write("Level", effect.EffectLevel);
+			writer.Write("Level", effect.EffectEvaluatedData.Level);
+			writer.Write("Effect level", effect.EffectLevel);
 			writer.Write("Stacks", effect.StackCount);
 			writer.Write("Remaining duration", effect.RemainingDuration);
 			writer.Write("Next periodic tick", effect.NextPeriodicTick);
@@ -134,6 +135,15 @@ public sealed class EntitySnapshot
 			}
 
 			writer.Close();
+			writer.OpenSet("Kept set by caller");
+
+			foreach (KeyValuePair<Tag, float> value in effect.EffectEvaluatedData.SnapshotSetByCallers)
+			{
+				writer.Write(value.Key.ToString(), value.Value);
+			}
+
+			writer.Close();
+			WriteKeptAttributes(writer, Effects[i].Key, effect);
 			writer.Close();
 		}
 
@@ -376,6 +386,22 @@ public sealed class EntitySnapshot
 		writer.Close();
 	}
 
+	// Without one a custom calculator read and didn't declare, which the server can't name to a client.
+	private static void WriteKeptAttributes(IStateWriter writer, ActiveEffect active, ActiveEffectSnapshot effect)
+	{
+		writer.OpenSet("Kept attributes");
+
+		foreach (KeyValuePair<AttributeSnapshotKey, int> kept in effect.EffectEvaluatedData.SnapshotAttributes)
+		{
+			if (active.SnapshotCaptures.Contains(kept.Key.Capture))
+			{
+				writer.Write(kept.Key.ToString(), kept.Value);
+			}
+		}
+
+		writer.Close();
+	}
+
 	private void WritePredicted(IStateWriter writer, PredictionScope scope)
 	{
 		writer.OpenSet("Effects");
@@ -390,7 +416,8 @@ public sealed class EntitySnapshot
 			ActiveEffectSnapshot effect = entry.Value;
 			EffectOwnership ownership = effect.EffectEvaluatedData.Effect.Ownership;
 			writer.Open(entry.Key.EffectData.Name);
-			writer.Write("Level", effect.EffectLevel);
+			writer.Write("Level", effect.EffectEvaluatedData.Level);
+			writer.Write("Effect level", effect.EffectLevel);
 			writer.Write("Stacks", effect.StackCount);
 			writer.Write("Remaining ticks", scope.Ticks(effect.RemainingDuration));
 			writer.Write("Executions", effect.ExecutionCount);
@@ -412,6 +439,15 @@ public sealed class EntitySnapshot
 			}
 
 			writer.Close();
+			writer.OpenSet("Kept set by caller");
+
+			foreach (KeyValuePair<Tag, float> value in effect.EffectEvaluatedData.SnapshotSetByCallers)
+			{
+				writer.Write(value.Key.ToString(), value.Value);
+			}
+
+			writer.Close();
+			WriteKeptAttributes(writer, entry.Key, effect);
 			writer.Close();
 		}
 

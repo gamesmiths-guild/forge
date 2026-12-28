@@ -334,6 +334,73 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_effect_a_handler_takes_away_as_the_server_changes_it_leaves_nothing()
+	{
+		var rig = new Rig(NetworkConditions.Good) { OwnerReusesPlayer = true };
+		Player player = rig.JoinWithPlayer();
+		int morale = player.Attributes[Morale].CurrentValue;
+		var effect = new Effect(rig.ServerAssets.Focus, new EffectOwnership(null, null));
+		ActiveEffectHandle there = rig.ServerPlayer.EffectsManager.ApplyEffect(effect)!;
+		ActiveEffectHandle slow = rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Slow, new EffectOwnership(null, null)))!;
+		rig.Idle(20);
+		ActiveEffectHandle here = player.EffectsManager.GetActiveEffects()
+			.Single(x => x.Effect!.EffectData == rig.Assets.Focus);
+		here.IsInhibited.Should().BeTrue();
+		player.EffectsManager.OnActiveEffectChanged += x =>
+		{
+			if (x == here)
+			{
+				player.EffectsManager.RemoveEffect(x);
+			}
+		};
+
+		effect.SetLevel(2);
+		rig.ServerPlayer.EffectsManager.RemoveEffect(slow);
+		rig.Idle(20);
+
+		here.IsValid.Should().BeFalse();
+		player.Attributes[Morale].CurrentValue.Should().Be(morale + 10, "the server still has it");
+
+		rig.ServerPlayer.EffectsManager.RemoveEffect(there);
+		rig.Idle(20);
+		rig.Server.Replication!.Unregister(rig.ServerPlayer);
+		rig.Idle(20);
+
+		player.EffectsManager.GetActiveEffects().Should().BeEmpty();
+		player.Attributes[Morale].CurrentValue.Should().Be(morale);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_a_handler_takes_away_as_it_comes_back_is_there_once()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Apply(rig, rig.ServerAssets.Rally);
+		rig.Idle(20);
+		int removals = 0;
+
+		player.EffectsManager.OnActiveEffectAdded += x =>
+		{
+			if (removals++ == 0)
+			{
+				player.EffectsManager.RemoveEffect(x);
+			}
+		};
+
+		player.EffectsManager.RemoveEffect(player.EffectsManager.GetActiveEffects().Single());
+		rig.Idle(40);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(30);
+
+		removals.Should().BePositive();
+		player.EffectsManager.GetActiveEffects().Should().ContainSingle();
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void The_owner_s_abilities_take_the_order_the_server_granted_them_in()
 	{
 		var rig = new Rig(NetworkConditions.Good) { OwnerGrantsDashLast = true };
@@ -4061,6 +4128,163 @@ public class PredictionTests
 			.StackCount.Should().Be(2, "the effect took the rest of the server's state");
 	}
 
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void An_effect_predicted_at_another_level_and_value_goes_to_the_servers(bool goesOn)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+		Effect? made = null;
+
+		EchoOnBoth(rig, player, x => made = Swear(rig.Assets, x, 1, 1), x => Swear(rig.ServerAssets, x, 2, 5));
+
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(24);
+
+		ActiveEffectHandle oath = player.EffectsManager.GetActiveEffects().Single(x => x.Effect == made);
+		oath.Level.Should().Be(2);
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+		player.Attributes[Morale].CurrentValue.Should().Be(25);
+		made!.Level.Should().Be(goesOn ? 4 : 2, "the next one is applied at the effect's own level");
+		made.DataTag.Values.Should().Equal(goesOn ? 9 : 5);
+		rig.Mirror.Corrections.Should().Be(corrections, "nothing is left to put right");
+
+		// The effect can go on once applied, which what it was applied with doesn't follow.
+		Effect Swear(Assets assets, Player on, int level, float bonus)
+		{
+			var effect = new Effect(assets.Oath, new EffectOwnership(on, on), level);
+			effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), bonus);
+			on.EffectsManager.ApplyEffect(effect);
+
+			if (goesOn)
+			{
+				effect.SetLevel(4);
+				effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), 9);
+			}
+
+			return effect;
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void An_effect_goes_on_with_the_attributes_the_server_took_a_snapshot_of(bool isPredicted)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player other = rig.AddDummy();
+		rig.Idle(10);
+		var hidden = new EffectData(
+			"Hidden strength",
+			new DurationData(DurationType.Infinite),
+			[
+				new Modifier(
+					Speed,
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(50))),
+			],
+			visibility: EffectVisibility.ServerOnly);
+
+		if (isPredicted)
+		{
+			EchoOnBoth(rig, player, x => Bleed(rig.Assets, x, x), x => BleedStronger(x, x));
+		}
+		else
+		{
+			BleedStronger(rig.ServerPlayer, other);
+			rig.Idle(24);
+		}
+
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(60);
+
+		player.EffectsManager.GetActiveEffects().Single(x => x.Effect!.EffectData == rig.Assets.Bleed)
+			.TotalDuration.Should().Be(15, "the source was that strong as it was applied");
+		player.Attributes[Health].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Health].CurrentValue);
+
+		if (isPredicted)
+		{
+			rig.Mirror.Corrections.Should().Be(corrections, "each period takes what the server's does");
+		}
+
+		// The source is stronger only as the effect is applied.
+		void BleedStronger(Player on, Player by)
+		{
+			ActiveEffectHandle buff = by.EffectsManager.ApplyEffect(new Effect(hidden, new EffectOwnership(by, by)))!;
+			Bleed(rig.ServerAssets, on, by);
+			by.EffectsManager.RemoveEffect(buff);
+		}
+
+		static void Bleed(Assets assets, Player on, Player by)
+		{
+			on.EffectsManager.ApplyEffect(new Effect(assets.Bleed, new EffectOwnership(by, by)));
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_applied_twice_takes_the_level_and_value_of_each_the_server_applied()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		rig.Idle(10);
+
+		EchoOnBoth(
+			rig,
+			player,
+			x =>
+			{
+				Effect oath = Oath(rig.Assets, x, 1, 1);
+				x.EffectsManager.ApplyEffect(oath);
+				x.EffectsManager.ApplyEffect(oath);
+			},
+			x =>
+			{
+				x.EffectsManager.ApplyEffect(Oath(rig.ServerAssets, x, 1, 1));
+				x.EffectsManager.ApplyEffect(Oath(rig.ServerAssets, x, 2, 5));
+			});
+
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(24);
+
+		player.EffectsManager.GetActiveEffects().Select(x => (x.Effect!.Level, x.Effect.DataTag.Values.Single()))
+			.Should().BeEquivalentTo([(1, 1f), (2, 5f)]);
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+		rig.Mirror.Corrections.Should().Be(corrections, "nothing is left to put right");
+
+		static Effect Oath(Assets assets, Player on, int level, float bonus)
+		{
+			var effect = new Effect(assets.Oath, new EffectOwnership(on, on), level);
+			effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), bonus);
+			return effect;
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_mirror_tells_an_effects_level_from_the_one_it_was_applied_at()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player dummy = rig.AddDummy();
+		var effect = new Effect(rig.ServerAssets.Oath, new EffectOwnership(dummy, dummy), 2);
+		effect.SetSetByCallerMagnitude(rig.ServerAssets.Tag("state.marked"), 5);
+		dummy.EffectsManager.ApplyEffect(effect);
+		rig.Idle(8);
+
+		effect.SetLevel(4);
+		rig.Idle(8);
+
+		ActiveEffectHandle mirrored = rig.Mirror.Find(dummy.NetworkId)!.EffectsManager.GetActiveEffects().Single();
+		mirrored.Level.Should().Be(2);
+		mirrored.Effect!.Level.Should().Be(4);
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void An_effect_that_follows_its_source_can_bind_another_entity()
@@ -5337,6 +5561,13 @@ public class PredictionTests
 		// Two seconds long, and adds its level to the target's morale: a new owner's stack takes it over.
 		public EffectData Mantle { get; }
 
+		// For good: +10 to the morale for each level, and what the caller sets for state.marked.
+		public EffectData Oath { get; }
+
+		// A second for every 10 of its source's speed as it was applied: -1 to the health for every 50, each quarter of
+		// a second.
+		public EffectData Bleed { get; }
+
 		// Two seconds long: takes the slows away as it's applied.
 		public EffectData Cleanse { get; }
 
@@ -5345,6 +5576,9 @@ public class PredictionTests
 
 		// Adds its source's health to the target's morale.
 		public EffectData Rally { get; }
+
+		// Raises morale while its target isn't slowed.
+		public EffectData Focus { get; }
 
 		// Hears of the sources a rally or a stacking effect goes on with.
 		public Action<IForgeEntity?>? Followed { get; set; }
@@ -5676,6 +5910,21 @@ public class PredictionTests
 								new ScalableFloat(0)))),
 				],
 				effectComponents: [new FollowingComponent(this)]);
+			Focus = new EffectData(
+				"Focus",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(10))),
+				],
+				snapshotLevel: false,
+				effectComponents:
+				[
+					new TargetTagRequirementsEffectComponent(
+						ongoingTagRequirements: new TagRequirements(IgnoreTags: Container("state.slowed"))),
+				]);
 			var health = new AttributeCaptureDefinition(Health, AttributeCaptureSource.Source, false);
 			Cloak = new EffectData(
 				"Cloak",
@@ -5729,6 +5978,31 @@ public class PredictionTests
 							new ScalableFloat(0)))));
 			Grudge = Stacking("Grudge", StackPolicy.AggregateBySource, null);
 			Feud = Stacking("Feud", StackPolicy.AggregateByTarget, StackOwnerDenialPolicy.DenyIfDifferent);
+			Oath = new EffectData(
+				"Oath",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.ScalableFloat,
+							new ScalableFloat(10, new Curve([new CurveKey(1, 1), new CurveKey(4, 4)])))),
+					new Modifier(
+						Morale,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.SetByCaller,
+							setByCallerFloat: new SetByCallerFloat(Tag("state.marked")))),
+				]);
+			Bleed = new EffectData(
+				"Bleed",
+				new DurationData(DurationType.HasDuration, OfSpeed(0.1f)),
+				[new Modifier(Health, ModifierOperation.FlatBonus, OfSpeed(-0.02f))],
+				periodicData: new PeriodicData(
+					new ScalableFloat(0.25f),
+					false,
+					PeriodInhibitionRemovedPolicy.NeverReset));
 			Mantle = Stacking(
 				"Mantle",
 				StackPolicy.AggregateByTarget,
@@ -5790,9 +6064,12 @@ public class PredictionTests
 			Registry.Register(AssetKind.Effect, "uid://cleanse", Cleanse);
 			Registry.Register(AssetKind.Effect, "uid://hurry", Hurry);
 			Registry.Register(AssetKind.Effect, "uid://rally", Rally);
+			Registry.Register(AssetKind.Effect, "uid://focus", Focus);
 			Registry.Register(AssetKind.Effect, "uid://grudge", Grudge);
 			Registry.Register(AssetKind.Effect, "uid://feud", Feud);
 			Registry.Register(AssetKind.Effect, "uid://mantle", Mantle);
+			Registry.Register(AssetKind.Effect, "uid://oath", Oath);
+			Registry.Register(AssetKind.Effect, "uid://bleed", Bleed);
 
 			for (int i = 0; i < Ripples.Length; i++)
 			{
@@ -5871,6 +6148,19 @@ public class PredictionTests
 				player.EffectsManager.ApplyEffect(new Effect(Grudge, bequest.Effect!.Ownership));
 				player.EffectsManager.ApplyEffect(new Effect(Feud, bequest.Effect.Ownership));
 			}
+		}
+
+		// A part of its source's speed as the effect was applied.
+		private static ModifierMagnitude OfSpeed(float part)
+		{
+			return new ModifierMagnitude(
+				MagnitudeCalculationType.AttributeBased,
+				attributeBasedFloat: new AttributeBasedFloat(
+					new AttributeCaptureDefinition(Speed, AttributeCaptureSource.Source),
+					AttributeCalculationType.CurrentValue,
+					new ScalableFloat(part),
+					new ScalableFloat(0),
+					new ScalableFloat(0)));
 		}
 
 		private static Modifier Flat(string attribute, int amount)

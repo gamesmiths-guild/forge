@@ -1533,7 +1533,7 @@ internal sealed class Ability
 
 		foreach (CustomExecution execution in effect.EffectData.CustomExecutions)
 		{
-			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, effect, Owner))
+			if (CustomExecution.ExecutionHasInvalidAttributeCaptures(execution, effect, Owner, null))
 			{
 				continue;
 			}
