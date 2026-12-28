@@ -679,11 +679,13 @@ public class PredictionTests
 
 	[Theory]
 	[Trait("Networking", "Prediction")]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	[InlineData(true, true)]
-	public void An_ability_stays_for_what_only_the_server_has(bool isInhibited, bool isFromGraph)
+	[InlineData(false, "effect")]
+	[InlineData(true, "effect")]
+	[InlineData(false, "graph")]
+	[InlineData(true, "graph")]
+	[InlineData(false, "region")]
+	[InlineData(true, "region")]
+	public void An_ability_stays_for_what_only_the_server_has(bool isInhibited, string from)
 	{
 		var rig = new Rig(NetworkConditions.Good);
 		Player player = rig.JoinWithPlayer();
@@ -691,14 +693,11 @@ public class PredictionTests
 		EchoOnBoth(rig, player, x => Give(x, rig.Assets), x => Give(x, rig.ServerAssets));
 		int abilities = rig.ServerPlayer.Abilities.GrantedAbilities.Count;
 
-		if (isFromGraph)
+		if (from != "effect")
 		{
-			var lend = new AbilityData(
-				"Lend",
-				behaviorFactory: () => new GraphAbilityBehavior(Assets.Lending(rig.ServerAssets.Strike)),
-				serverOnly: true);
-			rig.ServerPlayer.Abilities.GrantAbilityPermanently(lend, 1, LevelComparison.None, rig.ServerPlayer)
-				.TryActivate(out _).Should().BeTrue();
+			GrantLend(player, rig.Assets.Strike);
+			GrantLend(rig.ServerPlayer, rig.ServerAssets.Strike).TryActivate(out _).Should().BeTrue();
+			abilities++;
 		}
 		else
 		{
@@ -711,7 +710,7 @@ public class PredictionTests
 			rig.ServerAssets.Strike, 1, LevelComparison.None, rig.ServerPlayer);
 		rig.Idle(15);
 		rig.ServerPlayer.Abilities.GrantedAbilities
-			.Should().HaveCount(isFromGraph ? abilities + 1 : abilities, "all of the grants are of one ability");
+			.Should().HaveCount(abilities, "all of the grants are of one ability");
 		long corrections = rig.Mirror.Corrections;
 		var here = new List<bool?>();
 		var there = new List<bool?>();
@@ -735,6 +734,17 @@ public class PredictionTests
 				new EffectOwnership(player, player)))!;
 		}
 
+		// Grants another, in what only the server runs, for as long as it runs.
+		AbilityHandle GrantLend(Player player, AbilityData ability)
+		{
+			var lend = new AbilityData(
+				"Lend",
+				behaviorFactory: () => new GraphAbilityBehavior(
+					Assets.Lending(ability, from == "region" ? NodeRegion.ServerOnly : NodeRegion.None)),
+				serverOnly: from == "graph");
+			return player.Abilities.GrantAbilityPermanently(lend, 1, LevelComparison.None, player);
+		}
+
 		// An inhibited gift stays, and the other goes.
 		bool? Take(Player player, AbilityData ability)
 		{
@@ -747,6 +757,68 @@ public class PredictionTests
 
 			return Find(player, ability)?.IsInhibited;
 		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData("start", "effect")]
+	[InlineData("start", "run")]
+	[InlineData("start", "cue")]
+	[InlineData("update", "effect")]
+	[InlineData("update", "run")]
+	[InlineData("update", "cue")]
+	[InlineData("action", "effect")]
+	[InlineData("action", "run")]
+	[InlineData("action", "cue")]
+	[InlineData("disabling", "effect")]
+	[InlineData("disabling", "run")]
+	[InlineData("disabling", "cue")]
+	[InlineData("end", "effect")]
+	[InlineData("end", "run")]
+	[InlineData("end", "cue")]
+	public void What_a_server_only_region_of_a_predicted_graph_does_reaches_the_owner(string when, string what)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		GrantOnBoth(rig, player, x => x.Poise);
+		GrantScheme(player, rig.Assets, when, _ => throw new InvalidOperationException("Only the server runs it."));
+		GrantScheme(rig.ServerPlayer, rig.ServerAssets, when, x =>
+		{
+			switch (what)
+			{
+				case "effect":
+					x.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Slow, new EffectOwnership(x, x)));
+					break;
+
+				case "run":
+					Find(x, rig.ServerAssets.Poise)!.TryActivate(out _).Should().BeTrue();
+					break;
+
+				default:
+					x.CuesManager.ExecuteCue(rig.ServerAssets.Tag("cue.dash"), x, null);
+					break;
+			}
+		});
+		rig.Idle(10);
+		var started = new List<AbilityHandle>();
+		player.Abilities.OnAbilityActivated += x =>
+		{
+			if (x == Find(player, rig.Assets.Poise))
+			{
+				started.Add(x);
+			}
+		};
+		int slowed = 0;
+		player.EffectsManager.OnEffectApplied += _ => slowed++;
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("right");
+		rig.Idle(60);
+
+		started.Should().HaveCount(what == "run" ? 1 : 0);
+		rig.ClientCueLog.Executed.Should().HaveCount(what == "cue" ? 1 : 0);
+		slowed.Should().Be(what == "effect" ? 1 : 0);
+		rig.Mirror.Corrections.Should().Be(corrections + (what == "cue" ? 0 : 1));
 	}
 
 	[Fact]
@@ -4394,6 +4466,17 @@ public class PredictionTests
 		handle!.TryActivate(out _).Should().BeTrue();
 	}
 
+	// Bound to right, it runs for half a second, and on the server alone does something as a node of its runs.
+	private static void GrantScheme(Player player, Assets assets, string when, Action<Player> act)
+	{
+		Graph graph = assets.Scheming(when, act);
+		var scheme = new AbilityData(
+			"Scheme",
+			behaviorFactory: () => new GraphAbilityBehavior(graph),
+			inputBinding: AbilityInputBinding.ForAction("right"));
+		player.Abilities.GrantAbilityPermanently(scheme, 1, LevelComparison.None, player);
+	}
+
 	private static AbilityHandle? Find(Player player, AbilityData ability)
 	{
 		player.Abilities.TryGetAbility(ability, out AbilityHandle? handle);
@@ -5131,10 +5214,10 @@ public class PredictionTests
 			Registry.Seal();
 		}
 
-		public static Graph Lending(AbilityData ability)
+		public static Graph Lending(AbilityData ability, NodeRegion region = NodeRegion.None)
 		{
 			var graph = new Graph();
-			var lend = new GrantAbilityNode();
+			var lend = new GrantAbilityNode { Region = region };
 			graph.AddNode(lend);
 			graph.VariableDefinitions.DefineObjectVariable("ability", ability);
 			graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
@@ -5143,6 +5226,20 @@ public class PredictionTests
 			graph.AddConnection(new Connection(
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
 				lend.InputPorts[StateNode<GrantAbilityNodeContext>.InputPort]));
+			return graph;
+		}
+
+		public Graph Scheming(string when, Action<Player> act)
+		{
+			Graph graph = Glow();
+			Node scheme = when is "action" or "disabling" ? new SchemeActionNode(when, act) : new SchemeNode(when, act);
+			scheme.Region = NodeRegion.ServerOnly;
+			graph.AddNode(scheme);
+			graph.AddConnection(new Connection(
+				when == "disabling"
+					? graph.Nodes[0].OutputPorts[StateNode<StateNodeContext>.SubgraphPort]
+					: graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				scheme.InputPorts[0]));
 			return graph;
 		}
 
@@ -5659,6 +5756,56 @@ public class PredictionTests
 		protected override void Execute(GraphContext graphContext)
 		{
 			log.Add(graphContext.IsCorrecting ? "spark again while correcting" : "spark");
+		}
+	}
+
+	// Does something as it starts, is updated for the only time or ends.
+	private sealed class SchemeNode(string when, Action<Player> act) : StateNode<StateNodeContext>
+	{
+		protected override void OnActivate(GraphContext graphContext)
+		{
+			Act("start", graphContext);
+		}
+
+		protected override void OnDeactivate(GraphContext graphContext)
+		{
+			Act("end", graphContext);
+		}
+
+		protected override void OnFixedUpdate(double deltaTime, GraphContext graphContext)
+		{
+			Act("update", graphContext);
+			DeactivateNode(graphContext);
+		}
+
+		private void Act(string now, GraphContext graphContext)
+		{
+			if (now == when)
+			{
+				act((Player)((AbilityBehaviorContext)graphContext.ActivationContext!).Owner);
+			}
+		}
+	}
+
+	// Does something as it executes or as the state it's under ends.
+	private sealed class SchemeActionNode(string when, Action<Player> act) : ActionNode
+	{
+		protected override void Execute(GraphContext graphContext)
+		{
+			Act("action", graphContext);
+		}
+
+		protected override void AfterDisable(GraphContext graphContext)
+		{
+			Act("disabling", graphContext);
+		}
+
+		private void Act(string now, GraphContext graphContext)
+		{
+			if (now == when)
+			{
+				act((Player)((AbilityBehaviorContext)graphContext.ActivationContext!).Owner);
+			}
 		}
 	}
 

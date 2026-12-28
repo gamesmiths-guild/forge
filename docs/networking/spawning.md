@@ -14,7 +14,7 @@ Both machines run the entity's graph through the same ticks from the same input,
 | `Node` | The index of the node that made it, in its graph. |
 | `Sequence` | How many spawns that node made before it in the tick. |
 
-A node that makes a spawn asks for its key as it makes it: `ReplicationServer.KeySpawn` on the server, `ReplicationClient.KeySpawn` on the client. Each ask takes the next key, so ask once per spawn, whether or not the node goes on to make it. There's no key for a graph the owner's client doesn't predict, such as a `ServerOnly` ability's: its spawns are the server's alone to make. The client also has none while the server hasn't given the entity its id yet: the server's spawn, which comes with its key, is the only one then. The server registers the spawned entity with its key, and the key goes with the spawn to the entity's owner alone. A spawn's random rolls from its key: seed it with `SpawnKey.SeedFor(session.SessionSeed)` on both machines, since the client makes it before the server gives it an id.
+A node that makes a spawn asks for its key as it makes it: `ReplicationServer.KeySpawn` on the server, `ReplicationClient.KeySpawn` on the client. Each ask takes the next key, so ask once per spawn, whether or not the node goes on to make it. There's no key for what the owner's client doesn't run, a graph it doesn't predict, such as a `ServerOnly` ability's, or a node in a [`ServerOnly` region](statescript.md#regions): its spawns are the server's alone to make. The client also has none while the server hasn't given the entity its id yet: the server's spawn, which comes with its key, is the only one then. The server registers the spawned entity with its key, and the key goes with the spawn to the entity's owner alone. A spawn's random rolls from its key: seed it with `SpawnKey.SeedFor(session.SessionSeed)` on both machines, since the client makes it before the server gives it an id.
 
 ```csharp
 // The server's node:
@@ -44,7 +44,7 @@ if (client.Mirror!.KeySpawn(graphContext, Index) is SpawnKey key)
 }
 ```
 
-`KeySpawn` gives `null` for a graph that isn't an ability's run, for one that runs before its entity's first tick, or, on the client, for one it doesn't predict: a mirror's copy of the server's graph, or a graph of a spawn the server hasn't bound yet. Such spawns are the server's to make.
+`KeySpawn` gives `null` for a graph that isn't an ability's run, for one that runs before its entity's first tick, for a node in a `ServerOnly` region, or, on the client, for one it doesn't predict: a mirror's copy of the server's graph, or a graph of a spawn the server hasn't bound yet. Such spawns are the server's to make.
 
 ## On the client's timeline
 

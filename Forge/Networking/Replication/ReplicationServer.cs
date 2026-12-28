@@ -277,12 +277,14 @@ public sealed class ReplicationServer
 	/// <param name="graphContext">The context of the graph making the spawn.</param>
 	/// <param name="node">The index of the node making it, its <see cref="Node.Index"/>.</param>
 	/// <returns>The key, or <see langword="null"/> for a graph that isn't a run a client predicts, such as a
-	/// <see cref="AbilityData.ServerOnly"/> ability's, or one that runs before the entity's first tick.</returns>
+	/// <see cref="AbilityData.ServerOnly"/> ability's, for a node in a <see cref="NodeRegion.ServerOnly"/> region, or
+	/// for a graph that runs before the entity's first tick.</returns>
 	public SpawnKey? KeySpawn(GraphContext graphContext, int node)
 	{
 		return graphContext.TryGetActivationContext(out AbilityBehaviorContext? context)
 			&& context.Owner.Abilities.TracksPrediction
 			&& context.AbilityHandle.Ability!.IsPredictable()
+			&& graphContext.Processor?.Graph.Nodes.Find(x => x.Index == node)?.Region != NodeRegion.ServerOnly
 				? _spawnKeys.Next(context, node)
 				: null;
 	}

@@ -419,6 +419,78 @@ public class SpawnPredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_spawn_of_a_server_only_region_stays_through_a_correction_from_before_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		GrantScout(rig.ClientPlayer!, rig.Assets);
+		GrantScout(rig.ServerPlayer, rig.ServerAssets);
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		// The packets saying the slow landed are lost until the one with the spawn.
+		rig.SlowServerPlayer();
+		rig.ServerLink.Conditions = NetworkConditions.Good with { LossRate = 1 };
+		rig.Press("fire");
+		rig.Idle(10);
+		rig.ServerLink.Conditions = NetworkConditions.Good;
+		rig.Idle(20);
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle("the server's spawn made it").Subject;
+		rig.Mirror.Predicted.Should().Contain(bolt);
+		rig.ServerKeys.Should().BeEmpty("the owner doesn't make it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_that_came_with_its_ability_goes_on_through_a_correction_from_its_start()
+	{
+		var rig = new Rig(NetworkConditions.Good, boltSeconds: 10);
+		rig.JoinWithPlayer();
+		GrantScout(rig.ClientPlayer!, rig.Assets);
+		GrantScout(rig.ServerPlayer, rig.ServerAssets);
+		rig.Idle(10);
+
+		// A packet holds one entry, so a spawn waits a send behind the player's state.
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Server.Replication.SendInterval = 3;
+		rig.ServerAssets.Shoot = (_, _) =>
+		{
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+				rig.ServerAssets.Fade, 1, LevelComparison.None, rig.ServerPlayer)
+				.TryActivate(out _).Should().BeTrue();
+		};
+		var ended = new List<AbilityEndedData>();
+		rig.ClientPlayer!.Abilities.OnAbilityEnded += x =>
+		{
+			if (x.AbilityData == rig.Assets.Fade)
+			{
+				ended.Add(x);
+			}
+		};
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("fire");
+		long pressed = rig.Client.Clock.Tick - 2;
+
+		while (rig.Server.Clock.Tick < pressed)
+		{
+			rig.Step();
+		}
+
+		// It joins the timeline where the run's tick starts from.
+		rig.SpawnServerBolt();
+		rig.Idle(30);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 2, "the bolt came in a packet of its own");
+		rig.ClientPlayer.Abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? fade).Should().BeTrue();
+		fade!.IsActive.Should().BeTrue();
+		ended.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_shot_whose_spawn_comes_late_comes_back_from_limbo()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -766,6 +838,18 @@ public class SpawnPredictionTests
 		};
 	}
 
+	// Has the player nothing but an ability bound to fire that shoots on the server alone.
+	private static void GrantScout(Player player, Assets assets)
+	{
+		player.Abilities.ClearAllAbilities();
+		Graph graph = assets.Shooting(1, NodeRegion.ServerOnly);
+		var scout = new AbilityData(
+			"Scout",
+			behaviorFactory: () => new GraphAbilityBehavior(graph),
+			inputBinding: AbilityInputBinding.ForAction("fire"));
+		player.Abilities.GrantAbilityPermanently(scout, 1, LevelComparison.None, player);
+	}
+
 	private sealed class Assets
 	{
 		public TagsManager Tags { get; } = new(_tagNames);
@@ -843,10 +927,10 @@ public class SpawnPredictionTests
 			Registry.Seal();
 		}
 
-		private Graph Shooting(int bolts)
+		public Graph Shooting(int bolts, NodeRegion region = NodeRegion.None)
 		{
 			var graph = new Graph();
-			var shoot = new ShootNode(this, bolts);
+			var shoot = new ShootNode(this, bolts) { Region = region };
 			graph.AddNode(shoot);
 			graph.AddConnection(new Connection(
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
