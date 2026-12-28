@@ -520,12 +520,17 @@ public sealed class NetworkSession
 		}
 		catch (MalformedPacketException)
 		{
-			MalformedPackets++;
+			CountMalformed(received.Peer);
+		}
+	}
 
-			if (IsServer && _peers.TryGetValue(received.Peer, out NetworkPeer? peer))
-			{
-				peer.MalformedPackets++;
-			}
+	private void CountMalformed(PeerId from)
+	{
+		MalformedPackets++;
+
+		if (IsServer && _peers.TryGetValue(from, out NetworkPeer? peer))
+		{
+			peer.MalformedPackets++;
 		}
 	}
 
@@ -539,10 +544,10 @@ public sealed class NetworkSession
 			{
 				listener(from, channel, payload);
 			}
-			catch (MalformedPacketException exception)
+			catch (MalformedPacketException)
 			{
 				// The packet is dropped, so it isn't handed to anyone else.
-				failure ??= ExceptionDispatchInfo.Capture(exception);
+				CountMalformed(from);
 				break;
 			}
 			catch (Exception exception)

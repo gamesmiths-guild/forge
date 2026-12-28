@@ -102,6 +102,24 @@ public class GameChannelTests
 
 	[Fact]
 	[Trait("Networking", "GameChannel")]
+	public void A_refused_game_packet_counts_though_a_handler_threw_before()
+	{
+		var network = new LoopbackNetwork();
+		NetworkSession server = Server(network);
+		NetworkSession client = Client(network.Connect());
+		server.GamePacketReceived += (_, _, _) => throw new InvalidOperationException("Not now.");
+		server.GamePacketReceived += (_, _, _) => throw new MalformedPacketException("Not one of the game's.");
+		Join(server, client);
+
+		client.Transport.Send(PeerId.Server, Protocol.FirstGameChannel, reliable: true, [1]);
+
+		server.Invoking(x => x.Update(0.1)).Should().Throw<InvalidOperationException>().WithMessage("Not now.");
+		server.MalformedPackets.Should().Be(1);
+		server.Peers[0].MalformedPackets.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Networking", "GameChannel")]
 	public void A_game_packet_a_handler_refuses_reaches_no_other()
 	{
 		var network = new LoopbackNetwork();
