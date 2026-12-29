@@ -7,6 +7,8 @@ namespace Gamesmiths.Forge.Abilities;
 // Untyped data is an event's that was raised without its type, which the behavior finds only in its context.
 internal sealed class ServerActivation<TData>(TData data, bool isTyped) : IServerActivation
 {
+	public object? Data => data;
+
 	public AbilityInstance? Activate(
 		Ability ability,
 		IForgeEntity? abilityTarget,

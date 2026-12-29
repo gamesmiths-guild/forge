@@ -5002,6 +5002,7 @@ public class PredictionTests
 		rig.Assets.Log.Should().Equal("untyped 7", "untyped 7");
 	}
 
+	// The behavior changes the object as it starts, before the session the player joins has the run.
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void A_run_that_went_on_from_another_session_starts_here_with_its_data()
@@ -5019,10 +5020,10 @@ public class PredictionTests
 					ActivationDataCodec.For(static (_, _) => { }, static _ => new UnsentData(0)));
 				registry.Register(
 					AssetKind.ActivationData,
-					"blow",
+					"purse",
 					ActivationDataCodec.For(
-						static (writer, data) => writer.WriteString(data.From),
-						static reader => new BlowData(0, reader.ReadString())));
+						static (writer, purse) => writer.WriteVarInt(purse.Coins),
+						static reader => new Purse { Coins = (int)reader.ReadVarInt() }));
 				registry.Seal();
 				var before = new NetworkSession(
 					new LoopbackNetwork().Server,
@@ -5033,14 +5034,16 @@ public class PredictionTests
 				before.Replication!.Register(player, 0, new PeerId(5));
 				AbilityHandle recoil =
 					player.Abilities.GrantAbilityPermanently(assets.Recoil, 1, LevelComparison.None, null);
-				recoil.TryActivate(new BlowData(7, "north"), out _).Should().BeTrue();
+				var purse = new Purse { Coins = 7 };
+				recoil.TryActivate(purse, out _).Should().BeTrue();
+				purse.Coins.Should().Be(8);
 				before.Replication.Unregister(player);
 			},
 		};
 
 		rig.JoinWithPlayer();
 
-		rig.Assets.Log.Distinct().Should().Equal($"typed {new BlowData(7, "north")}");
+		rig.Assets.Log.Distinct().Should().Equal("untyped 7");
 		rig.Client.MalformedPackets.Should().Be(0);
 	}
 

@@ -12,14 +12,14 @@ namespace Gamesmiths.Forge.Networking.Replication;
 /// </summary>
 public sealed class ActivationDataCodec
 {
-	private readonly Action<BitWriter, AbilityBehaviorContext> _write;
+	private readonly Action<BitWriter, object?> _write;
 	private readonly Func<BitReader, bool, IServerActivation> _read;
 
 	internal Type DataType { get; }
 
 	private ActivationDataCodec(
 		Type dataType,
-		Action<BitWriter, AbilityBehaviorContext> write,
+		Action<BitWriter, object?> write,
 		Func<BitReader, bool, IServerActivation> read)
 	{
 		DataType = dataType;
@@ -40,16 +40,14 @@ public sealed class ActivationDataCodec
 	{
 		return new ActivationDataCodec(
 			typeof(TData),
-			(writer, context) => write(
-				writer,
-				context is AbilityBehaviorContext<TData> typed ? typed.Data : (TData)context.UntypedData!),
+			(writer, data) => write(writer, (TData)data!),
 			(reader, isTyped) => new ServerActivation<TData>(read(reader), isTyped));
 	}
 
-	internal void Write(BitWriter writer, AbilityBehaviorContext context)
+	internal void Write(BitWriter writer, object? data, bool isTyped)
 	{
-		writer.WriteBool(context.DataType is not null);
-		_write(writer, context);
+		writer.WriteBool(isTyped);
+		_write(writer, data);
 	}
 
 	internal IServerActivation Read(BitReader reader)

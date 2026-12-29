@@ -34,8 +34,9 @@ internal sealed class RunDataWriter
 		return failure;
 	}
 
-	// Null for a run started without data.
-	public RunData? Write(AbilityBehaviorContext context)
+	// Null for a run started without data. What an earlier session kept is written rather than the object, which the
+	// behavior can have changed since.
+	public RunData? Write(AbilityBehaviorContext context, RunData? before)
 	{
 		Type? type = context.DataType ?? context.UntypedData?.GetType();
 
@@ -54,7 +55,8 @@ internal sealed class RunDataWriter
 
 		try
 		{
-			codec.Write(writer, context);
+			object? data = before?.ToActivation() is IServerActivation start ? start.Data : context.UntypedData;
+			codec.Write(writer, data, context.DataType is not null);
 		}
 		catch (Exception exception)
 		{
