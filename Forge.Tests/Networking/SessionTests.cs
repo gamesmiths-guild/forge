@@ -241,6 +241,8 @@ public class SessionTests
 		var link = new ConditionedTransport(failing, new NetworkConditions(0.1), new DeterministicRandom(1));
 		NetworkSession server = Client(link);
 		NetworkSession client = Client(network.Connect());
+		var left = new List<PeerId>();
+		server.PeerLeft += x => left.Add(x.Id);
 		client.Update(0);
 		server.Update(0);
 
@@ -251,6 +253,7 @@ public class SessionTests
 		server.Update(0.1);
 		client.State.Should().Be(SessionState.Disconnected);
 		server.Peers.Should().BeEmpty();
+		left.Should().Equal(client.Transport.LocalPeer);
 	}
 
 	[Fact]

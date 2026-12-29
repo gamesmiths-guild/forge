@@ -346,6 +346,30 @@ public class TransportTests
 		first.TryReceive(out _).Should().BeFalse("nothing goes out twice");
 	}
 
+	[Fact]
+	[Trait("Networking", "Transport")]
+	public void A_held_reliable_packet_that_fails_to_go_out_disconnects_its_peer_alone()
+	{
+		var network = new LoopbackNetwork();
+		INetworkTransport first = network.Connect();
+		INetworkTransport second = network.Connect();
+		var failing = new FailingTransport(network.Server) { FailsToSendTo = second.LocalPeer };
+		var server = new ConditionedTransport(failing, new NetworkConditions(0.1), new DeterministicRandom(1));
+		Drain(first);
+		Drain(second);
+
+		server.Send(second.LocalPeer, Input, reliable: true, [1]);
+		server.Send(second.LocalPeer, Input, reliable: true, [2]);
+		server.Send(first.LocalPeer, Input, reliable: true, [3]);
+
+		FluentActions.Invoking(() => server.Update(0.1)).Should().Throw<InvalidOperationException>();
+
+		failing.Attempts.Should().Equal(second.LocalPeer, first.LocalPeer);
+		Next(first).Payload.ToArray().Should().Equal(3);
+		Next(second).Kind.Should().Be(TransportEventKind.PeerDisconnected);
+		server.Peers.Should().Equal(first.LocalPeer);
+	}
+
 	private static TransportEvent Next(INetworkTransport transport)
 	{
 		transport.TryReceive(out TransportEvent transportEvent).Should().BeTrue("something should have arrived");

@@ -20,6 +20,11 @@ internal sealed class FailingTransport(INetworkTransport inner) : INetworkTransp
 	/// </summary>
 	public PeerId? FailsToDisconnect { get; set; }
 
+	/// <summary>
+	/// Gets the peers it was asked to send to, in order, one for each packet.
+	/// </summary>
+	public List<PeerId> Attempts { get; } = [];
+
 	/// <inheritdoc/>
 	public PeerId LocalPeer => inner.LocalPeer;
 
@@ -32,6 +37,7 @@ internal sealed class FailingTransport(INetworkTransport inner) : INetworkTransp
 	/// <inheritdoc/>
 	public void Send(PeerId peer, byte channel, bool reliable, ReadOnlySpan<byte> payload)
 	{
+		Attempts.Add(peer);
 		ThrowIfFailing(peer, FailsToSendTo);
 		inner.Send(peer, channel, reliable, payload);
 	}
