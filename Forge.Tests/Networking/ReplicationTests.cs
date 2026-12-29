@@ -41,6 +41,72 @@ public class ReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Replication")]
+	public void A_client_that_acknowledges_nothing_is_disconnected_after_the_timeout()
+	{
+		var rig = new Rig();
+		rig.Server.AckTimeout = 1;
+		rig.Join();
+		Client silent = rig.Join();
+		Entity entity = rig.Spawn();
+		rig.Step(10);
+		var left = new List<NetworkPeer>();
+		rig.Server.PeerLeft += left.Add;
+
+		silent.IsSilent = true;
+		Rig.Apply(entity, Rig.Raise());
+		rig.Step(TickRate - 1);
+		rig.Server.Peers.Should().HaveCount(2);
+
+		rig.Step(5);
+		rig.Server.Peers.Should().ContainSingle();
+		left.Should().ContainSingle();
+		rig.Network.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_listener_that_throws_as_silent_clients_go_keeps_none_of_them()
+	{
+		var rig = new Rig();
+		rig.Server.AckTimeout = 1;
+		Client one = rig.Join();
+		Client other = rig.Join();
+		rig.Spawn();
+		one.IsSilent = true;
+		other.IsSilent = true;
+		int left = 0;
+		rig.Server.PeerLeft += _ =>
+		{
+			left++;
+			throw new InvalidOperationException("the handler fails");
+		};
+
+		FluentActions.Invoking(() => rig.Step(TickRate * 2)).Should().Throw<InvalidOperationException>();
+
+		left.Should().Be(2);
+		rig.Network.Server.Peers.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_with_nothing_to_acknowledge_or_lost_packets_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.1, 0.02, 0.3f));
+		rig.Server.AckTimeout = 1;
+		rig.Join();
+		Entity entity = rig.Spawn();
+
+		for (int i = 0; i < 10; i++)
+		{
+			Rig.Apply(entity, Rig.Raise());
+			rig.Step(TickRate * 3);
+		}
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
 	public void A_spawned_entity_reaches_a_client_whole()
 	{
 		var rig = new Rig();
@@ -1740,7 +1806,7 @@ public class ReplicationTests
 				_time += 1.0 / TickRate;
 				ServerLink?.Update(_time);
 
-				foreach (Client client in _clients)
+				foreach (Client client in _clients.Where(x => !x.IsSilent))
 				{
 					client.Update(_time);
 				}
@@ -1780,6 +1846,9 @@ public class ReplicationTests
 	private sealed class Client : IReplicationHost
 	{
 		private readonly ConditionedTransport? _link;
+
+		// Connected, and does nothing.
+		public bool IsSilent { get; set; }
 
 		public NetworkSession Session { get; }
 

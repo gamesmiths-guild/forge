@@ -561,6 +561,20 @@ public sealed class ReplicationServer
 		Prune();
 	}
 
+	// Whether the client was sent something of an entity by the tick and has acknowledged nothing of it since.
+	internal bool HasUnanswered(NetworkPeer peer, double sinceTick)
+	{
+		foreach (EntityView view in _clients[peer.Id].Views.Values)
+		{
+			if (view.UnansweredSince <= sinceTick)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	internal void ReceiveAck(NetworkPeer peer, BitReader reader)
 	{
 		var ack = StateAckMessage.Read(reader);
@@ -649,6 +663,7 @@ public sealed class ReplicationServer
 				continue;
 			}
 
+			sent.View.UnansweredSince = null;
 			sent.View.Acked = Math.Max(sent.View.Acked, sent.Stamp);
 			sent.View.EventsAcked = Math.Max(sent.View.EventsAcked, sent.MaxEventSequence);
 		}
@@ -989,6 +1004,7 @@ public sealed class ReplicationServer
 			view.Accumulated = 0;
 			view.LeftOut = false;
 			view.Sent = true;
+			view.UnansweredSince ??= tick;
 			packet.Entries.Add(new SentEntry(view, tick, maxEvent, view.Leaving));
 		}
 
@@ -2014,6 +2030,9 @@ public sealed class ReplicationServer
 		public long Seen => Math.Max(Acked, Base);
 
 		public uint EventsAcked { get; set; }
+
+		// The first send of the entity since the client last acknowledged one, or null for none.
+		public long? UnansweredSince { get; set; }
 
 		public float Accumulated { get; set; }
 

@@ -72,6 +72,11 @@ public sealed class NetworkSession
 	public const double HandshakeTimeout = 5;
 
 	/// <summary>
+	/// How long the server goes on with a client that acknowledges none of the state it's sent, in seconds.
+	/// </summary>
+	public const double DefaultAckTimeout = 30;
+
+	/// <summary>
 	/// How far ahead of the server a client's input may run, in seconds, before the server drops it. In ticks it
 	/// follows the tick rate, so a faster session allows as long a lead.
 	/// </summary>
@@ -226,6 +231,16 @@ public sealed class NetworkSession
 	/// Gets or sets how often a client pings, in seconds.
 	/// </summary>
 	public double PingInterval { get; set; } = DefaultPingInterval;
+
+	/// <summary>
+	/// Gets or sets how long the server goes on with a client that acknowledges none of the state it's sent of an
+	/// entity, in seconds of simulated ticks, before disconnecting it.
+	/// </summary>
+	/// <remarks>
+	/// What ended or went stays in the server's memory, and in every packet to the client, until the client
+	/// acknowledges it.
+	/// </remarks>
+	public double AckTimeout { get; set; } = DefaultAckTimeout;
 
 	/// <summary>
 	/// Gets how many packets couldn't be read and were dropped.
@@ -448,21 +463,36 @@ public sealed class NetworkSession
 
 	private void DisconnectSilentPeers()
 	{
+		double unansweredSince = Clock.Tick - Clock.TicksIn(AckTimeout);
+
 		foreach (NetworkPeer peer in _peers.Values)
 		{
-			if (!peer.IsReady && peer.ConnectedAt + HandshakeTimeout <= _localTime)
+			if (peer.IsReady
+				? Replication!.HasUnanswered(peer, unansweredSince)
+				: peer.ConnectedAt + HandshakeTimeout <= _localTime)
 			{
 				_silent.Add(peer.Id);
 			}
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (PeerId id in _silent)
 		{
-			_peers.Remove(id);
+			try
+			{
+				OnDisconnected(id);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
 			Transport.Disconnect(id);
 		}
 
 		_silent.Clear();
+		failure?.Throw();
 	}
 
 	private void OnConnected(PeerId peer)
