@@ -7053,12 +7053,12 @@ public class PredictionTests
 		var told = new List<float>();
 		rig.Assets.FollowedWith = x => told.Add(x.ModifiersEvaluatedData.Sum(y => y.Magnitude));
 
-		rig.InServerTick(() => ApplyTwice(rig.ServerPlayer, rig.ServerAssets, rig.ServerAssets.Legacy, other));
+		rig.InServerTick(() => ApplyTwice(rig.ServerPlayer, rig.ServerAssets, rig.ServerAssets.Legacy, other, 30));
 		rig.Idle(20);
 		long corrections = rig.Mirror.Corrections;
 		rig.Idle(20);
 
-		told.Should().Equal(90, 90);
+		told.Should().Equal(90, 110);
 		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
 		rig.Mirror.Corrections.Should().Be(corrections);
 	}
@@ -8314,11 +8314,12 @@ public class PredictionTests
 		return handle;
 	}
 
-	private static Effect ApplyTwice(Player target, Assets assets, EffectData data, Player owner)
+	private static Effect ApplyTwice(Player target, Assets assets, EffectData data, Player owner, float second = 10)
 	{
 		var effect = new Effect(data, new EffectOwnership(owner, owner));
 		effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), 10);
 		target.EffectsManager.ApplyEffect(effect);
+		effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), second);
 		effect.LevelUp();
 		target.EffectsManager.ApplyEffect(effect);
 		return effect;
