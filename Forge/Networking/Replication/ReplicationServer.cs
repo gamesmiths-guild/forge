@@ -49,9 +49,9 @@ public sealed class ReplicationServer
 	/// </summary>
 	public const double EventExpirySeconds = 0.2;
 
-	// How many sent packets a client is remembered for, so an acknowledgement finds what the packet carried. An
-	// acknowledgement covers the newest packet and the 32 before it.
-	private const int SentPacketsKept = 64;
+	// How many copies of an entity have to go unanswered before a client counts as silent. The budget can leave an
+	// entity so long between two that losing a few says nothing.
+	private const int SilentCopies = 10;
 
 	// The byte that ends a packet's entries: entity id 0, which no entity has.
 	private const int TerminatorBytes = 1;
@@ -66,15 +66,18 @@ public sealed class ReplicationServer
 	private readonly BitWriter _packet = new();
 	private readonly BitWriter _entry = new();
 	private readonly List<EntityView> _candidates = [];
+	private readonly List<RanInput> _ran = [];
 	private readonly List<ushort> _tagScratch = [];
 	private readonly List<ushort> _entryTags = [];
 	private readonly Dictionary<Type, int> _contextCodecs = [];
+	private readonly RunDataWriter _dataWriter;
 	private readonly HashSet<EffectData> _effectsNotListed = [];
 	private readonly HashSet<AbilityData> _abilitiesNotListed = [];
 	private readonly SpawnKeys _spawnKeys = new();
 	private readonly CueObserver _cueObserver;
 	private readonly GraphObserver _graphObserver;
 	private readonly ShotObserver _shotObserver;
+	private PredictionScope? _predictionScope;
 	private uint _nextId = 1;
 
 	/// <summary>
@@ -119,16 +122,24 @@ public sealed class ReplicationServer
 
 	/// <summary>
 	/// Gets or sets who hears about an effect whose data says <see cref="EffectVisibility.Default"/>. Read as an effect
-	/// first goes active.
+	/// first goes active, or as its entity is registered if that comes later.
 	/// </summary>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when set to <see cref="EffectVisibility.Default"/>, which
 	/// would say nothing.</exception>
 	public EffectVisibility DefaultEffectVisibility
 	{
 		get;
-		set => field = value != EffectVisibility.Default
-			? value
-			: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
+		set
+		{
+			field = value != EffectVisibility.Default
+				? value
+				: throw new ArgumentOutOfRangeException(nameof(value), value, "Say who hears about those effects.");
+
+			foreach (ReplicatedEntity entity in _entityList)
+			{
+				entity.Entity.EffectsManager.DefaultVisibility = value;
+			}
+		}
 	} = EffectVisibility.Public;
 
 	/// <summary>
@@ -171,6 +182,8 @@ public sealed class ReplicationServer
 				_contextCodecs[codec.ContextType] = i;
 			}
 		}
+
+		_dataWriter = new RunDataWriter(session.Registry);
 	}
 
 	/// <summary>
@@ -195,7 +208,7 @@ public sealed class ReplicationServer
 	/// finds the one it made ahead of the server by.</param>
 	/// <returns>The entity's replication record.</returns>
 	/// <exception cref="ArgumentException">Thrown when the entity has no id, its id is taken, it's registered already,
-	/// or the registry has no such scene.</exception>
+	/// here or with another server, or the registry has no such scene.</exception>
 	public ReplicatedEntity Register(IForgeEntity entity, int sceneIndex, PeerId owner, SpawnKey? spawnKey = null)
 	{
 		if (!entity.NetworkId.IsValid)
@@ -203,7 +216,8 @@ public sealed class ReplicationServer
 			throw new ArgumentException("Give the entity its network id before registering it.", nameof(entity));
 		}
 
-		if (_entities.ContainsKey(entity.NetworkId) || _byEntity.ContainsKey(entity))
+		// An entity has room for one server: what watches it and what's settled for its session are kept on it.
+		if (_entities.ContainsKey(entity.NetworkId) || entity.Abilities.GraphObserver is not null)
 		{
 			throw new ArgumentException($"{entity.NetworkId} is already being replicated.", nameof(entity));
 		}
@@ -213,14 +227,27 @@ public sealed class ReplicationServer
 			throw new ArgumentException($"The registry has no scene {sceneIndex}.", nameof(sceneIndex));
 		}
 
+		BodyState? body = BodySource(entity);
+		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
+		_predictionScope ??= new PredictionScope(
+			x => _session.Registry.IndexOfAsset(AssetKind.Effect, x) >= 0,
+			x => _session.Registry.IndexOfAsset(AssetKind.Ability, x),
+			_session.Clock.TickRate);
+
+		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
+		entity.Abilities.Predictor = sceneIndex >= 0 && owner != PeerId.Server ? owner : PeerId.None;
+		entity.Abilities.DataWriter = _dataWriter;
+		entity.EffectsManager.Spawn = spawnKey is SpawnKey key ? new PredictedSpawn(owner, key) : null;
+
 		var replicated = new ReplicatedEntity(
 			entity,
 			sceneIndex,
 			owner,
 			_session.TagsManager,
 			_session.Clock,
-			BodySource(entity),
-			spawnKey);
+			body,
+			spawnKey,
+			_predictionScope);
 		_entities[entity.NetworkId] = replicated;
 		_byEntity[entity] = replicated;
 		_entityList.Add(replicated);
@@ -234,9 +261,6 @@ public sealed class ReplicationServer
 		{
 			shots.Observer = _shotObserver;
 		}
-
-		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
-		entity.Abilities.TracksPrediction = sceneIndex >= 0 && owner != PeerId.None && owner != PeerId.Server;
 
 		foreach (PersistentCue cue in EntitySimulation.PersistentCues(entity))
 		{
@@ -256,12 +280,15 @@ public sealed class ReplicationServer
 	/// </remarks>
 	/// <param name="graphContext">The context of the graph making the spawn.</param>
 	/// <param name="node">The index of the node making it, its <see cref="Node.Index"/>.</param>
-	/// <returns>The key, or <see langword="null"/> for a graph that isn't an ability's run on an entity a client
-	/// predicts, or one that runs before the entity's first tick.</returns>
+	/// <returns>The key, or <see langword="null"/> for a graph that isn't a run a client predicts, such as a
+	/// <see cref="AbilityData.ServerOnly"/> ability's, for a node in a <see cref="NodeRegion.ServerOnly"/> region, or
+	/// for a graph that runs before the entity's first tick.</returns>
 	public SpawnKey? KeySpawn(GraphContext graphContext, int node)
 	{
 		return graphContext.TryGetActivationContext(out AbilityBehaviorContext? context)
 			&& context.Owner.Abilities.TracksPrediction
+			&& context.AbilityHandle.Ability!.IsPredictable()
+			&& graphContext.Processor?.Graph.Nodes.Find(x => x.Index == node)?.Region != NodeRegion.ServerOnly
 				? _spawnKeys.Next(context, node)
 				: null;
 	}
@@ -289,7 +316,8 @@ public sealed class ReplicationServer
 		replicated.Cues.Clear();
 		replicated.ClearEffects();
 		entity.Abilities.GraphObserver = null;
-		entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
+		entity.Abilities.DataWriter = null;
+		replicated.StopNotingChanges();
 
 		if (entity.Shots is EntityShots shots)
 		{
@@ -346,11 +374,27 @@ public sealed class ReplicationServer
 	/// <remarks>
 	/// An exception from an <see cref="EffectContextCodec"/>'s write comes out of here once the send is done, the first
 	/// one if several failed. The entity whose write failed is left out of that send to that client, and from then on,
-	/// other clients in the same send included, the effect goes without its custom data.
+	/// other clients in the same send included, the effect goes without its custom data. One from an
+	/// <see cref="ActivationDataCodec"/>'s write comes out the same way, and only its own run goes without its data.
 	/// </remarks>
 	public void Send(long tick)
 	{
-		if (tick < 0 || (LastSendTick >= 0 && tick - LastSendTick < SendInterval))
+		if (tick < 0)
+		{
+			return;
+		}
+
+		foreach (ReplicatedEntity entity in _entityList)
+		{
+			entity.CaptureRuns(tick);
+
+			if (_clients.TryGetValue(entity.Owner, out ClientState? owner))
+			{
+				entity.CaptureInput(tick, owner.Peer.Input);
+			}
+		}
+
+		if (LastSendTick >= 0 && tick - LastSendTick < SendInterval)
 		{
 			return;
 		}
@@ -358,7 +402,7 @@ public sealed class ReplicationServer
 		LastSendTick = tick;
 		_spawnKeys.ForgetBefore(tick);
 		long oldestEvent = tick - (long)Math.Ceiling(_session.Clock.TicksIn(EventExpirySeconds));
-		ExceptionDispatchInfo? failure = null;
+		ExceptionDispatchInfo? failure = _dataWriter.TakeFailure();
 
 		foreach (ReplicatedEntity entity in _entityList)
 		{
@@ -386,7 +430,6 @@ public sealed class ReplicationServer
 			// A coded behavior or a state hook that can't be captured costs its entity this send's check alone.
 			try
 			{
-				entity.PredictionScope ??= new PredictionScope(entity.HeardByOwner, _session.Clock.TickRate);
 				entity.PredictionChecksum = EntitySimulation.PredictionChecksum(
 					EntitySimulation.CaptureSnapshot(entity.Entity),
 					entity.PredictionScope);
@@ -428,9 +471,7 @@ public sealed class ReplicationServer
 	internal ReplicatedEffect DescribeEffect(uint instance, ActiveEffect activeEffect)
 	{
 		EffectData data = activeEffect.EffectData;
-		EffectVisibility visibility = data.Visibility == EffectVisibility.Default
-			? DefaultEffectVisibility
-			: data.Visibility;
+		EffectVisibility visibility = activeEffect.Visibility;
 		int assetIndex = -1;
 
 		if (visibility != EffectVisibility.ServerOnly)
@@ -443,7 +484,7 @@ public sealed class ReplicationServer
 
 				if (_effectsNotListed.Add(data))
 				{
-					EffectNotListed?.Invoke(data);
+					Listeners.Raise(EffectNotListed, data);
 				}
 			}
 		}
@@ -467,15 +508,14 @@ public sealed class ReplicationServer
 
 			if (assetIndex < 0 && _abilitiesNotListed.Add(ability.AbilityData))
 			{
-				AbilityNotListed?.Invoke(ability.AbilityData);
+				Listeners.Raise(AbilityNotListed, ability.AbilityData);
 			}
 		}
 
 		return new ReplicatedGraph(instance, processor, context, assetIndex);
 	}
 
-	// The session is over: the entities live on, and their cues, graphs and effects are no longer anything to this
-	// server.
+	// The session is over: the entities live on, no longer anything to this server, and another may take them in.
 	internal void StopObserving()
 	{
 		foreach (ReplicatedEntity replicated in _entityList)
@@ -483,23 +523,29 @@ public sealed class ReplicationServer
 			IForgeEntity entity = replicated.Entity;
 			entity.CuesManager.RemoveObserver(_cueObserver);
 			entity.Abilities.GraphObserver = null;
-			entity.Abilities.BlockedAbilityTags.OnTagsChanged -= replicated.NoteBlockedChange;
+			entity.Abilities.DataWriter = null;
+			replicated.StopNotingChanges();
 
 			if (entity.Shots is EntityShots shots)
 			{
 				shots.Observer = null;
 			}
+
+			LagCompensation.Untrack(replicated);
 		}
 
-		foreach (ReplicatedEntity entity in _entityList)
-		{
-			LagCompensation.Untrack(entity);
-		}
+		_entities.Clear();
+		_byEntity.Clear();
+		_entityList.Clear();
 	}
 
 	internal void AddClient(NetworkPeer peer)
 	{
-		var client = new ClientState(peer);
+		// An acknowledgement finds what its packet carried for as long as a client may be behind, even at a send per
+		// tick.
+		var client = new ClientState(
+			peer,
+			(int)Math.Ceiling(_session.Clock.TicksIn(NetworkSession.MaxInputLead)));
 		_clients[peer.Id] = client;
 
 		// The client has every entity placed in the scene, including the ones gone here before it joined.
@@ -517,6 +563,20 @@ public sealed class ReplicationServer
 	{
 		_clients.Remove(peer.Id);
 		Prune();
+	}
+
+	// Whether the client was sent something of an entity by the tick and has acknowledged none of the copies since.
+	internal bool HasUnanswered(NetworkPeer peer, double sinceTick)
+	{
+		foreach (EntityView view in _clients[peer.Id].Views.Values)
+		{
+			if (view.UnansweredCopies >= SilentCopies && view.UnansweredSince <= sinceTick)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	internal void ReceiveAck(NetworkPeer peer, BitReader reader)
@@ -566,9 +626,25 @@ public sealed class ReplicationServer
 		}
 	}
 
+	// Whether the abilities are the ones before, less some and with their own after them.
+	private static bool Follows(AbilityState[] abilities, AbilityState[] before)
+	{
+		int kept = 0;
+
+		foreach (AbilityState ability in before)
+		{
+			if (kept < abilities.Length && abilities[kept].Number == ability.Number)
+			{
+				kept++;
+			}
+		}
+
+		return !Array.Exists(abilities[kept..], x => Array.Exists(before, y => y.Number == x.Number));
+	}
+
 	private static void Acknowledge(ClientState client, uint sequence)
 	{
-		SentPacket packet = client.Sent[sequence % SentPacketsKept];
+		SentPacket packet = client.Sent[sequence % client.Sent.Length];
 
 		// Evicted by a newer packet, or acknowledged already.
 		if (packet.Sequence != sequence)
@@ -591,6 +667,7 @@ public sealed class ReplicationServer
 				continue;
 			}
 
+			sent.View.UnansweredCopies = 0;
 			sent.View.Acked = Math.Max(sent.View.Acked, sent.Stamp);
 			sent.View.EventsAcked = Math.Max(sent.View.EventsAcked, sent.MaxEventSequence);
 		}
@@ -651,7 +728,7 @@ public sealed class ReplicationServer
 			}
 		}
 
-		if (view.IsOwner && entity.BlockedChanges.Count > 0 && entity.BlockedChanges[^1].Stamp > acked)
+		if (view.IsOwner && (entity.BlockedChanges.HasSince(acked) || entity.AbilityChanges.HasSince(acked)))
 		{
 			return true;
 		}
@@ -704,7 +781,28 @@ public sealed class ReplicationServer
 			}
 		}
 
-		return entity.BodyStamp > acked;
+		return RunsChanged(view) > 0 || entity.BodyStamp > acked;
+	}
+
+	// How many runs the view's client has too that it hasn't heard the start or the end of.
+	private static int RunsChanged(EntityView view)
+	{
+		int changed = 0;
+
+		foreach (ReplicatedRun run in view.Entity.Runs)
+		{
+			if (RunChanged(view, run))
+			{
+				changed++;
+			}
+		}
+
+		return changed;
+	}
+
+	private static bool RunChanged(EntityView view, ReplicatedRun run)
+	{
+		return view.IsOwner && (run.EndedStamp is long ended ? ended > view.Seen : run.StartedStamp > view.Acked);
 	}
 
 	// Whether the view is the owner's of an entity it predicts, which gets the prediction checksum every send.
@@ -716,8 +814,8 @@ public sealed class ReplicationServer
 	// A graph run goes to a client while the client lacks what it is, how it is or what it did lately, and once it has
 	// ended, to a client that has it. One the client never had goes only for its events, as a run too short to have
 	// been seen does. A despawning entity's graphs go only for their events. The owner of an entity runs the runs it
-	// predicts itself, so of them it gets only the actions executed outside its tick, and of a run it takes in, only
-	// that it started and that it ended.
+	// predicts itself, so of them it gets only the actions executed outside its tick, and of a run it takes in
+	// nothing: that goes as a run.
 	private static bool GraphChanged(EntityView view, ReplicatedGraph graph, bool despawning)
 	{
 		if (!graph.IsListed)
@@ -744,12 +842,6 @@ public sealed class ReplicationServer
 
 		if (view.IsOwner && graph.TakenInByOwner)
 		{
-			return !despawning && (graph.Removed ? graph.RemovedStamp > view.Seen : graph.CreatedStamp > view.Acked);
-		}
-
-		// Recorded only for an owner that takes it in.
-		if (!graph.Table.RunsOnClients)
-		{
 			return false;
 		}
 
@@ -769,6 +861,7 @@ public sealed class ReplicationServer
 
 		return graph.CreatedStamp > view.Acked
 			|| graph.StatesStamp > view.Acked
+			|| graph.LevelChanged(view.Acked)
 			|| graph.ValuesChanged(view.Acked)
 			|| events;
 	}
@@ -847,6 +940,8 @@ public sealed class ReplicationServer
 		{
 			if (!HasPending(view))
 			{
+				// What went unanswered can have expired.
+				view.UnansweredCopies = 0;
 				continue;
 			}
 
@@ -861,7 +956,7 @@ public sealed class ReplicationServer
 		});
 
 		uint sequence = ++client.NextSequence;
-		SentPacket packet = client.Sent[sequence % SentPacketsKept];
+		SentPacket packet = client.Sent[sequence % client.Sent.Length];
 		packet.Sequence = sequence;
 		packet.Entries.Clear();
 
@@ -915,12 +1010,29 @@ public sealed class ReplicationServer
 			view.Accumulated = 0;
 			view.LeftOut = false;
 			view.Sent = true;
+
+			// Before the send, so a client the transport keeps failing to reach times out too.
+			if (view.UnansweredCopies++ == 0)
+			{
+				view.UnansweredSince = tick;
+			}
+
 			packet.Entries.Add(new SentEntry(view, tick, maxEvent, view.Leaving));
 		}
 
 		client.MostEntries = Math.Max(client.MostEntries, packet.Entries.Count);
 		_packet.WriteVarUInt(0);
-		_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
+
+		try
+		{
+			_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+			return;
+		}
+
 		PacketsSent++;
 		BytesSent += _packet.ByteLength;
 	}
@@ -989,10 +1101,12 @@ public sealed class ReplicationServer
 		WriteAttributes(view);
 		WriteTags(entity, acked, seen);
 		WriteBlockedTags(view, tick);
+		WriteAbilities(view, tick);
 		WriteCues(view);
 		uint maxEvent = WriteEvents(view, tick);
 		WriteEffects(view, tick);
 		maxEvent = Math.Max(maxEvent, WriteGraphs(view, tick, despawning: false));
+		WriteRuns(view, tick);
 
 		bool bodyChanged = entity.BodyStamp > acked;
 		_entry.WriteBool(bodyChanged);
@@ -1008,16 +1122,64 @@ public sealed class ReplicationServer
 			}
 		}
 
-		ulong? checksum = ChecksPrediction(view) ? entity.PredictionChecksum : null;
-		_entry.WriteBool(checksum is not null);
+		bool checksPrediction = ChecksPrediction(view);
+		_entry.WriteBool(checksPrediction);
 
-		if (checksum is ulong value)
+		if (checksPrediction)
 		{
-			_entry.WriteBits(value, 64);
+			WriteRanInput(view, tick);
+
+			// None could be made if the entity couldn't be captured.
+			_entry.WriteBool(entity.PredictionChecksum is not null);
+
+			if (entity.PredictionChecksum is ulong checksum)
+			{
+				_entry.WriteBits(checksum, 64);
+			}
 		}
 
 		_entry.Align();
 		return maxEvent;
+	}
+
+	// The ticks since what the owner acknowledged that the entity ran with other input than the owner's command, for it
+	// to run them again the same way.
+	private void WriteRanInput(EntityView view, long tick)
+	{
+		_entry.WriteBool(_session.InputTakenAt == tick);
+		_ran.Clear();
+
+		foreach (RanInput ran in view.Entity.RanInput)
+		{
+			if (ran.Last > view.Acked && ran.First <= tick)
+			{
+				_ran.Add(ran.From(view.Acked + 1));
+			}
+		}
+
+		_entry.WriteBool(_ran.Count > 0);
+
+		if (_ran.Count == 0)
+		{
+			return;
+		}
+
+		_entry.WriteVarUInt((ulong)_ran.Count);
+
+		foreach (RanInput ran in _ran)
+		{
+			_entry.WriteVarUInt((ulong)(tick - ran.Last));
+			_entry.WriteVarUInt((ulong)(ran.Last - ran.First));
+
+			// The entity can have vectors the commands don't carry.
+			InputCodec.WriteFrame(_entry, ran.Frame.WithoutEvents(), default, InputActionSet.MaxVectors);
+			_entry.WriteVarUInt((ulong)ran.Frame.Events.Count);
+
+			foreach (Tag eventTag in ran.Frame.Events)
+			{
+				_entry.WriteVarUInt(InputCommand.EventIndex(_session.TagsManager, eventTag));
+			}
+		}
 	}
 
 	private void WriteSpawnKey(SpawnKey key, long tick)
@@ -1027,6 +1189,24 @@ public sealed class ReplicationServer
 		_entry.WriteUInt32(key.Ability);
 		_entry.WriteVarUInt((ulong)key.Node);
 		_entry.WriteVarUInt((ulong)key.Sequence);
+	}
+
+	private void WriteGrantKey(GrantKey? grantKey, long tick)
+	{
+		_entry.WriteBool(grantKey is not null);
+
+		if (grantKey is GrantKey key)
+		{
+			_entry.WriteBool(key.Tick < 0);
+
+			// An entity can come from an earlier session, whose ticks were further along.
+			if (key.Tick >= 0)
+			{
+				_entry.WriteVarInt(tick - key.Tick);
+			}
+
+			_entry.WriteVarUInt((ulong)key.Sequence);
+		}
 	}
 
 	private void WriteAttributes(EntityView view)
@@ -1136,38 +1316,129 @@ public sealed class ReplicationServer
 		}
 	}
 
-	// The owner gets every change since what it acknowledged, each the whole set, a few tags at most, with how many
-	// ticks before the packet's it came after.
+	// The owner gets every change since what it acknowledged, each the whole set, a few tags at most.
 	private void WriteBlockedTags(EntityView view, long tick)
 	{
-		List<ReplicatedEntity.BlockedChange> changes = view.Entity.BlockedChanges;
-		int first = changes.Count;
+		OwnerChanges<ushort> changes = view.Entity.BlockedChanges;
 
-		while (view.IsOwner && first > 0 && changes[first - 1].Stamp > view.Acked)
-		{
-			first--;
-		}
-
-		_entry.WriteBool(first < changes.Count);
-
-		if (first == changes.Count)
+		if (!WriteHasChanges(view, changes))
 		{
 			return;
 		}
 
-		_entry.WriteVarUInt((ulong)(changes.Count - first));
+		ReadOnlySpan<OwnerChanges<ushort>.Change> since = changes.Since(view.Acked);
+		_entry.WriteVarUInt((ulong)since.Length);
 
-		for (int i = first; i < changes.Count; i++)
+		foreach (OwnerChanges<ushort>.Change change in since)
 		{
-			// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
-			_entry.WriteVarInt(Math.Max(tick - changes[i].After, 0));
-			_entry.WriteVarUInt((ulong)changes[i].Tags.Length);
+			WriteAfterTick(change.After, tick);
+			_entry.WriteVarUInt((ulong)change.Values.Length);
 
-			foreach (ushort index in changes[i].Tags)
+			foreach (ushort index in change.Values)
 			{
 				WriteTag(index);
 			}
 		}
+	}
+
+	// The owner gets every change since what it acknowledged, each as what it did to the abilities before it. One that
+	// can't follow what came before, as after the server forgot what the owner has, goes as all of them.
+	private void WriteAbilities(EntityView view, long tick)
+	{
+		OwnerChanges<AbilityState> changes = view.Entity.AbilityChanges;
+
+		if (!WriteHasChanges(view, changes))
+		{
+			return;
+		}
+
+		ReadOnlySpan<OwnerChanges<AbilityState>.Change> since = changes.Since(view.Acked);
+		AbilityState[]? before = changes.Before(view.Acked);
+		_entry.WriteVarUInt((ulong)since.Length);
+		_entry.WriteVarUInt(since[0].Sequence);
+
+		foreach (OwnerChanges<AbilityState>.Change change in since)
+		{
+			WriteAfterTick(change.After, tick);
+			bool follows = before is not null && Follows(change.Values, before);
+			_entry.WriteBool(follows);
+			WriteAbilityChange(follows ? before! : [], change.Values, tick);
+			before = change.Values;
+		}
+	}
+
+	private void WriteAbilityChange(AbilityState[] before, AbilityState[] abilities, long tick)
+	{
+		AbilityState[] gone = Array.FindAll(before, x => !Array.Exists(abilities, y => y.Number == x.Number));
+		AbilityState[] changed = Array.FindAll(abilities, x => !Array.Exists(before, y => y == x));
+		_entry.WriteVarUInt((ulong)gone.Length);
+
+		foreach (AbilityState ability in gone)
+		{
+			_entry.WriteVarUInt(ability.Number);
+		}
+
+		_entry.WriteVarUInt((ulong)changed.Length);
+
+		foreach (AbilityState ability in changed)
+		{
+			bool described = Array.Exists(before, x => x.Describes(ability));
+			_entry.WriteVarUInt(ability.Number);
+			_entry.WriteBool(!described);
+
+			if (!described)
+			{
+				_entry.WriteBits((ulong)ability.Asset, _session.Registry.BitsFor(AssetKind.Ability));
+				_entry.WriteVarUInt(ability.SourceId);
+
+				_entry.WriteBool(ability.SourceId == 0 ? ability.HasUnnamedSource : ability.SourceKey is not null);
+
+				if (ability.SourceKey is SpawnKey key)
+				{
+					WriteSpawnKey(key, tick);
+				}
+				else if (ability.SourceId != 0 || ability.HasUnnamedSource)
+				{
+					WriteGrantKey(ability.GrantKey, tick);
+				}
+			}
+
+			_entry.WriteVarInt(ability.Level);
+			_entry.WriteBool(ability.IsInhibited);
+
+			if (ability.IsInhibited)
+			{
+				_entry.WriteBool(ability.RunsInhibited);
+			}
+
+			_entry.WriteBool(ability.Grants.IsPermanent);
+			WriteInhibited(ability.Grants.AreSharedInhibited);
+			WriteInhibited(ability.Grants.AreHiddenInhibited);
+			_entry.WriteBool(ability.Waits);
+		}
+	}
+
+	private void WriteInhibited(bool? areInhibited)
+	{
+		_entry.WriteBool(areInhibited is not null);
+
+		if (areInhibited is bool value)
+		{
+			_entry.WriteBool(value);
+		}
+	}
+
+	private bool WriteHasChanges<T>(EntityView view, OwnerChanges<T> changes)
+	{
+		bool has = view.IsOwner && changes.HasSince(view.Acked);
+		_entry.WriteBool(has);
+		return has;
+	}
+
+	private void WriteAfterTick(long after, long tick)
+	{
+		// A change after the clock's tick, from a host that sends the tick before, comes after this one's.
+		_entry.WriteVarInt(Math.Max(tick - after, 0));
 	}
 
 	// The owner of an entity it predicts shows the cues it predicts itself, so it gets only the others.
@@ -1366,7 +1637,14 @@ public sealed class ReplicationServer
 				_entry.WriteVarInt(tick - effect.Active.AfterTick);
 			}
 
-			_entry.WriteBool(effect.ContextCodec >= 0);
+			// Data that can't be sent isn't the same as none: the client keeps its own then.
+			bool known = effect.ContextCodec >= 0 || effect.Active.EffectEvaluatedData.ApplicationContext is null;
+			_entry.WriteBool(known);
+
+			if (known)
+			{
+				_entry.WriteBool(effect.ContextCodec >= 0);
+			}
 
 			if (effect.ContextCodec >= 0)
 			{
@@ -1405,12 +1683,59 @@ public sealed class ReplicationServer
 
 			_entry.WriteVarUInt(effect.OwnerId);
 			_entry.WriteVarUInt(effect.SourceId);
-			_entry.WriteVarUInt((ulong)effect.SetByCallers.Count);
+			WriteSetByCallers(effect.SetByCallers);
 
-			for (int i = 0; i < effect.SetByCallers.Count; i++)
+			// The effect itself can have gone on from what it was applied with.
+			bool levelDiffers = effect.EffectLevel != effect.Level;
+			_entry.WriteBool(levelDiffers);
+
+			if (levelDiffers)
 			{
-				WriteTag(effect.SetByCallers[i].Key);
-				_entry.WriteFloat(effect.SetByCallers[i].Value);
+				_entry.WriteVarInt(effect.EffectLevel);
+			}
+
+			// Only an owner's client evaluates it, with the values it was applied with.
+			bool keeps = forOwner && effect.KeptSetByCallers.Count > 0;
+			_entry.WriteBool(keeps);
+
+			if (keeps)
+			{
+				WriteSetByCallers(effect.KeptSetByCallers);
+			}
+		}
+
+		// The attributes it read can differ from what the client has, or be gone by now, and an owner can have no id.
+		bool kept = forOwner && effect.KeptStamp > acked;
+		_entry.WriteBool(kept);
+
+		if (kept)
+		{
+			_entry.WriteVarUInt((ulong)effect.Handovers);
+			_entry.WriteVarUInt((ulong)effect.KeptAttributes.Count);
+
+			for (int i = 0; i < effect.KeptAttributes.Count; i++)
+			{
+				KeptAttribute attribute = effect.KeptAttributes[i];
+				_entry.WriteVarUInt((ulong)attribute.Capture);
+				_entry.WriteVarUInt((ulong)attribute.CalculationType);
+				_entry.WriteVarUInt((ulong)attribute.FinalChannel);
+				_entry.WriteVarInt(attribute.Value);
+			}
+		}
+
+		// Its owner goes on with it from here, tick for tick.
+		bool clock = forOwner && effect.ClockStamp > acked;
+		_entry.WriteBool(clock);
+
+		if (clock)
+		{
+			_entry.WriteFloat(effect.EndEarly);
+			_entry.WriteBool(effect.NextTick is not null);
+
+			if (effect.NextTick is long next)
+			{
+				_entry.WriteVarInt(next - tick);
+				_entry.WriteFloat(effect.NextEarly);
 			}
 		}
 
@@ -1420,6 +1745,17 @@ public sealed class ReplicationServer
 		if (executions)
 		{
 			_entry.WriteVarUInt((ulong)effect.ExecutionCount);
+		}
+	}
+
+	private void WriteSetByCallers(IReadOnlyList<KeyValuePair<ushort, float>> setByCallers)
+	{
+		_entry.WriteVarUInt((ulong)setByCallers.Count);
+
+		for (int i = 0; i < setByCallers.Count; i++)
+		{
+			WriteTag(setByCallers[i].Key);
+			_entry.WriteFloat(setByCallers[i].Value);
 		}
 	}
 
@@ -1465,17 +1801,14 @@ public sealed class ReplicationServer
 		long acked = view.Acked;
 		_entry.WriteVarUInt(graph.Instance);
 
-		// The owner runs a run it takes in itself, from after the tick it started after, so it hears nothing of how the
-		// run goes.
-		bool takenIn = view.IsOwner && graph.TakenInByOwner;
-
-		// And of a run it predicts, only the actions executed outside its tick, in a copy that runs nothing else.
+		// The owner hears of a run it predicts only the actions executed outside its tick, in a copy that runs nothing
+		// else.
 		bool outside = view.IsOwner && graph.PredictedByOwner;
 
 		// An ended run with no actions left to bring goes as its end alone: a client that never had it has nothing to
 		// end.
 		bool live = !despawning && !graph.Removed;
-		bool brings = live || (!takenIn && HasEvents(graph, view.EventsAcked, outside));
+		bool brings = live || HasEvents(graph, view.EventsAcked, outside);
 		bool created = brings && (outside ? graph.OwnerHearsStamp : graph.CreatedStamp) > acked;
 		_entry.WriteBool(created);
 
@@ -1486,15 +1819,9 @@ public sealed class ReplicationServer
 			_entry.WriteVarUInt(graph.SourceId);
 			_entry.WriteVarInt(graph.Level);
 			_entry.WriteFloat(graph.Magnitude);
-			_entry.WriteBool(takenIn);
-
-			if (takenIn)
-			{
-				_entry.WriteVarInt(tick - graph.AfterTick);
-			}
 		}
 
-		bool states = !takenIn && !outside && live && graph.StatesStamp > acked;
+		bool states = !outside && live && graph.StatesStamp > acked;
 		_entry.WriteBool(states);
 
 		if (states)
@@ -1514,19 +1841,26 @@ public sealed class ReplicationServer
 
 		foreach (ReplicatedGraph.GraphEvent graphEvent in graph.Events)
 		{
-			if (!takenIn && graphEvent.Sequence > view.EventsAcked && (!outside || graphEvent.FromOutside))
+			if (graphEvent.Sequence > view.EventsAcked && (!outside || graphEvent.FromOutside))
 			{
 				events++;
 			}
 		}
 
-		// A run that ended still sends its values with the actions it brings: they read them. An owner's copy of a run
-		// it predicts gets them all with each action, since it hears nothing of the run between them.
+		// A run that ended still sends its level and values with the actions it brings: they read them. An owner's copy
+		// of a run it predicts gets them all with each action, since it hears nothing of the run between them.
 		long valuesAcked = outside ? -1 : acked;
-		bool values = !takenIn
-			&& brings
+		bool values = brings
 			&& (!outside || created || events > 0)
 			&& graph.ValuesChanged(valuesAcked);
+		bool level = !created && brings && (outside ? events > 0 : graph.LevelChanged(acked));
+		_entry.WriteBool(level);
+
+		if (level)
+		{
+			_entry.WriteVarInt(graph.Level);
+		}
+
 		_entry.WriteBool(values);
 
 		if (values)
@@ -1554,6 +1888,55 @@ public sealed class ReplicationServer
 
 		_entry.WriteBool(!despawning && graph.Removed);
 		return maxEvent;
+	}
+
+	// Writes, for the owner, the starts and the ends it hasn't heard of. A run that ended goes with its start until the
+	// owner has that too.
+	private void WriteRuns(EntityView view, long tick)
+	{
+		int changed = RunsChanged(view);
+		_entry.WriteBool(changed > 0);
+
+		if (changed == 0)
+		{
+			return;
+		}
+
+		_entry.WriteVarUInt((ulong)changed);
+
+		foreach (ReplicatedRun run in view.Entity.Runs)
+		{
+			if (!RunChanged(view, run))
+			{
+				continue;
+			}
+
+			_entry.WriteVarUInt(run.Id);
+			_entry.WriteBool(run.EndedStamp is not null);
+
+			if (run.EndedStamp is not null)
+			{
+				_entry.WriteVarInt(tick - run.EndedAfterTick);
+				_entry.WriteBool(run.StartedStamp > view.Acked);
+			}
+
+			if (run.StartedStamp > view.Acked)
+			{
+				_entry.WriteBool(run.IsFromOutside);
+				_entry.WriteVarUInt(run.AbilityNumber);
+				_entry.WriteBool(run.HasTarget);
+
+				if (run.HasTarget)
+				{
+					_entry.WriteVarUInt(run.TargetId);
+				}
+
+				_entry.WriteVarInt(run.Level);
+				_entry.WriteFloat(run.Magnitude);
+				WriteAfterTick(run.AfterTick, tick);
+				RunData.Write(_entry, run.Data, _session.Registry);
+			}
+		}
 	}
 
 	private void WriteGraphValues(ReplicatedGraph graph, long acked)
@@ -1596,7 +1979,8 @@ public sealed class ReplicationServer
 			if (entity.RemovedTags.Count > 0
 				|| entity.RemovedCues.Count > 0
 				|| entity.RemovedEffects.Count > 0
-				|| entity.HasRemovedGraphs)
+				|| entity.HasRemovedGraphs
+				|| entity.Runs.Exists(x => x.EndedStamp is not null))
 			{
 				PruneTombstones(entity);
 			}
@@ -1646,6 +2030,7 @@ public sealed class ReplicationServer
 		// A run's actions go only with its record, so it stays until they expire: a client that first heard of the
 		// entity as the run ended hasn't acknowledged them yet.
 		entity.Graphs.RemoveAll(x => x.Removed && x.RemovedStamp <= needed && x.Events.Count == 0);
+		entity.Runs.RemoveAll(x => x.EndedStamp <= neededByOwner);
 	}
 
 	// What one client knows of one entity.
@@ -1667,6 +2052,12 @@ public sealed class ReplicationServer
 		public long Seen => Math.Max(Acked, Base);
 
 		public uint EventsAcked { get; set; }
+
+		// How many copies of the entity went since the client last acknowledged one or had nothing left to hear.
+		public int UnansweredCopies { get; set; }
+
+		// The tick the first of them went.
+		public long UnansweredSince { get; set; }
 
 		public float Accumulated { get; set; }
 
@@ -1884,15 +2275,16 @@ public sealed class ReplicationServer
 		public Dictionary<NetworkEntityId, EntityView> Views { get; } = [];
 
 		// The packets sent and not yet acknowledged, by sequence modulo the ring's length.
-		public SentPacket[] Sent { get; } = new SentPacket[SentPacketsKept];
+		public SentPacket[] Sent { get; }
 
 		public uint NextSequence { get; set; }
 
 		public int MostEntries { get; set; }
 
-		public ClientState(NetworkPeer peer)
+		public ClientState(NetworkPeer peer, int packetsKept)
 		{
 			Peer = peer;
+			Sent = new SentPacket[packetsKept];
 
 			for (int i = 0; i < Sent.Length; i++)
 			{

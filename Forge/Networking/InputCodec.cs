@@ -39,64 +39,12 @@ public static class InputCodec
 	/// <param name="actions">The action set, for how many vectors a frame carries.</param>
 	public static void WriteFrame(BitWriter writer, in InputFrame frame, in InputFrame previous, InputActionSet actions)
 	{
-		if (frame == previous)
-		{
-			writer.WriteBool(true);
-			return;
-		}
-
-		writer.WriteBool(false);
-		writer.WriteVarUInt(frame.Held);
-
-		bool hasEdges = frame.Pressed != 0 || frame.Released != 0;
-		writer.WriteBool(hasEdges);
-
-		if (hasEdges)
-		{
-			writer.WriteVarUInt(frame.Pressed);
-			writer.WriteVarUInt(frame.Released);
-		}
-
-		for (int i = 0; i < actions.Vectors.Count; i++)
-		{
-			Vector2 vector = frame.GetVector(i);
-			bool changed = vector != previous.GetVector(i);
-			writer.WriteBool(changed);
-
-			if (changed)
-			{
-				writer.WriteBits((byte)VectorStep(vector.X), 8);
-				writer.WriteBits((byte)VectorStep(vector.Y), 8);
-			}
-		}
-
-		writer.WriteBool(frame.HasAim);
-
-		if (!frame.HasAim)
-		{
-			return;
-		}
-
-		bool sameAim = previous.HasAim
-			&& frame.AimPoint == previous.AimPoint
-			&& frame.AimDirection == previous.AimDirection;
-		writer.WriteBool(sameAim);
-
-		if (sameAim)
-		{
-			return;
-		}
-
-		// Against the previous aim when there was one, so a mouse that moved a little costs a little.
-		Vector3 basePoint = previous.HasAim ? previous.AimPoint : Vector3.Zero;
-		Vector3 baseDirection = previous.HasAim ? previous.AimDirection : Vector3.Zero;
-
-		WriteSteps(writer, frame.AimPoint, basePoint, AimPointSteps);
-		WriteSteps(writer, frame.AimDirection, baseDirection, AimDirectionSteps);
+		WriteFrame(writer, frame, previous, actions.Vectors.Count);
 	}
 
 	/// <summary>
-	/// Reads a frame <see cref="WriteFrame"/> wrote against the same previous frame.
+	/// Reads a frame <see cref="WriteFrame(BitWriter, in InputFrame, in InputFrame, InputActionSet)"/> wrote against
+	/// the same previous frame.
 	/// </summary>
 	/// <param name="reader">Where to read.</param>
 	/// <param name="previous">The frame read before it, or <see langword="default"/> for the first.</param>
@@ -106,45 +54,7 @@ public static class InputCodec
 	/// aim can.</exception>
 	public static InputFrame ReadFrame(BitReader reader, in InputFrame previous, InputActionSet actions)
 	{
-		if (reader.ReadBool())
-		{
-			return previous;
-		}
-
-		var frame = new InputFrame { Held = reader.ReadVarUInt() };
-
-		if (reader.ReadBool())
-		{
-			frame = frame with { Pressed = reader.ReadVarUInt(), Released = reader.ReadVarUInt() };
-		}
-
-		for (int i = 0; i < actions.Vectors.Count; i++)
-		{
-			Vector2 vector = reader.ReadBool()
-				? new Vector2(
-					(sbyte)reader.ReadBits(8) / (float)VectorSteps,
-					(sbyte)reader.ReadBits(8) / (float)VectorSteps)
-				: previous.GetVector(i);
-
-			frame = frame.WithVector(i, vector);
-		}
-
-		if (!reader.ReadBool())
-		{
-			return frame;
-		}
-
-		if (reader.ReadBool())
-		{
-			return frame.WithAim(previous.AimPoint, previous.AimDirection);
-		}
-
-		Vector3 basePoint = previous.HasAim ? previous.AimPoint : Vector3.Zero;
-		Vector3 baseDirection = previous.HasAim ? previous.AimDirection : Vector3.Zero;
-		Vector3 point = ReadSteps(reader, basePoint, AimPointSteps);
-		Vector3 direction = ReadSteps(reader, baseDirection, AimDirectionSteps);
-
-		return frame.WithAim(point, direction);
+		return ReadFrame(reader, previous, actions.Vectors.Count);
 	}
 
 	/// <summary>
@@ -205,6 +115,107 @@ public static class InputCodec
 		}
 
 		return events;
+	}
+
+	internal static void WriteFrame(BitWriter writer, in InputFrame frame, in InputFrame previous, int vectorCount)
+	{
+		if (frame == previous)
+		{
+			writer.WriteBool(true);
+			return;
+		}
+
+		writer.WriteBool(false);
+		writer.WriteVarUInt(frame.Held);
+
+		bool hasEdges = frame.Pressed != 0 || frame.Released != 0;
+		writer.WriteBool(hasEdges);
+
+		if (hasEdges)
+		{
+			writer.WriteVarUInt(frame.Pressed);
+			writer.WriteVarUInt(frame.Released);
+		}
+
+		for (int i = 0; i < vectorCount; i++)
+		{
+			Vector2 vector = frame.GetVector(i);
+			bool changed = vector != previous.GetVector(i);
+			writer.WriteBool(changed);
+
+			if (changed)
+			{
+				writer.WriteBits((byte)VectorStep(vector.X), 8);
+				writer.WriteBits((byte)VectorStep(vector.Y), 8);
+			}
+		}
+
+		writer.WriteBool(frame.HasAim);
+
+		if (!frame.HasAim)
+		{
+			return;
+		}
+
+		bool sameAim = previous.HasAim
+			&& frame.AimPoint == previous.AimPoint
+			&& frame.AimDirection == previous.AimDirection;
+		writer.WriteBool(sameAim);
+
+		if (sameAim)
+		{
+			return;
+		}
+
+		// Against the previous aim when there was one, so a mouse that moved a little costs a little.
+		Vector3 basePoint = previous.HasAim ? previous.AimPoint : Vector3.Zero;
+		Vector3 baseDirection = previous.HasAim ? previous.AimDirection : Vector3.Zero;
+
+		WriteSteps(writer, frame.AimPoint, basePoint, AimPointSteps);
+		WriteSteps(writer, frame.AimDirection, baseDirection, AimDirectionSteps);
+	}
+
+	internal static InputFrame ReadFrame(BitReader reader, in InputFrame previous, int vectorCount)
+	{
+		if (reader.ReadBool())
+		{
+			return previous;
+		}
+
+		var frame = new InputFrame { Held = reader.ReadVarUInt() };
+
+		if (reader.ReadBool())
+		{
+			frame = frame with { Pressed = reader.ReadVarUInt(), Released = reader.ReadVarUInt() };
+		}
+
+		for (int i = 0; i < vectorCount; i++)
+		{
+			Vector2 vector = reader.ReadBool()
+				? new Vector2(
+					(sbyte)reader.ReadBits(8) / (float)VectorSteps,
+					(sbyte)reader.ReadBits(8) / (float)VectorSteps)
+				: previous.GetVector(i);
+
+			frame = frame.WithVector(i, vector);
+		}
+
+		if (!reader.ReadBool())
+		{
+			return frame;
+		}
+
+		if (reader.ReadBool())
+		{
+			return frame.WithAim(previous.AimPoint, previous.AimDirection);
+		}
+
+		Vector3 basePoint = previous.HasAim ? previous.AimPoint : Vector3.Zero;
+		Vector3 baseDirection = previous.HasAim ? previous.AimDirection : Vector3.Zero;
+		Vector3 point = ReadSteps(reader, basePoint, AimPointSteps);
+		Vector3 direction = ReadSteps(reader, baseDirection, AimDirectionSteps);
+
+		return frame.WithAim(point, direction);
 	}
 
 	private static sbyte VectorStep(float component)

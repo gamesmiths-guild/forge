@@ -42,7 +42,8 @@ public interface INetworkTransport
 	/// </param>
 	/// <param name="reliable">Whether to make sure it arrives, in order with other reliable packets on the channel.
 	/// </param>
-	/// <param name="payload">The bytes. The transport copies what it needs before returning.</param>
+	/// <param name="payload">The bytes, as many as there are: a packet over what the transport carries at once is its
+	/// own to split. The transport copies what it needs before returning.</param>
 	void Send(PeerId peer, byte channel, bool reliable, ReadOnlySpan<byte> payload);
 
 	/// <summary>
@@ -55,6 +56,10 @@ public interface INetworkTransport
 	/// <summary>
 	/// Disconnects a peer. On a client, the only peer is the server, so this leaves the session.
 	/// </summary>
+	/// <remarks>
+	/// The server's session asks once for a client that times out, and lets go of it whether or not this throws. A
+	/// connection that can't be closed at once is the transport's to close later.
+	/// </remarks>
 	/// <param name="peer">The peer to disconnect.</param>
 	void Disconnect(PeerId peer);
 }

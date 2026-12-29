@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
 
@@ -60,7 +61,7 @@ public class ApplyEffectNode : ActionNode
 		var handles = new List<ActiveEffectHandle>();
 		ulong run = graphContext.RunStamp;
 
-		EffectApplicationUtilities.ApplyEffects(
+		ExceptionDispatchInfo? failure = EffectApplicationUtilities.ApplyEffects(
 			graphContext,
 			InputProperties[EffectInput].BoundName,
 			InputProperties[TargetInput].BoundName,
@@ -72,5 +73,7 @@ public class ApplyEffectNode : ActionNode
 		{
 			EffectApplicationUtilities.WriteHandleOutput(graphContext, OutputVariables[ActiveEffectOutput], handles);
 		}
+
+		failure?.Throw();
 	}
 }

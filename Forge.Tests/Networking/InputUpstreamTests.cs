@@ -172,7 +172,7 @@ public class InputUpstreamTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 		window.NewestTick.Should().Be(5);
 
 		window.Add(new InputCommand(5, new InputFrame { Held = 55 }));
-		window.Commands[^1].Frame.Held.Should().Be(55, "the same tick is replaced");
+		window.Commands[^1].Frame.Held.Should().Be(5, "the first command of a tick stands, as on the server");
 		window.Invoking(x => x.Add(new InputCommand(4, default))).Should().Throw<ArgumentException>();
 
 		window.Acknowledge(4);

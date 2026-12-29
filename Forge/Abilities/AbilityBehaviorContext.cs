@@ -10,9 +10,8 @@ namespace Gamesmiths.Forge.Abilities;
 /// </summary>
 public class AbilityBehaviorContext
 {
-	// What the server said of its activation, for a graph a client runs for the server's entity. The source and target
-	// are found as they're read: the client may get them after the run starts.
-	private readonly Func<IForgeEntity?>? _remoteSource;
+	// Both are read as they are now: a client may get the source or the target after the run starts, or lose it.
+	private readonly Func<EffectOwnership> _ownership;
 	private readonly Func<IForgeEntity?>? _remoteTarget;
 
 	/// <summary>
@@ -23,7 +22,7 @@ public class AbilityBehaviorContext
 	/// <summary>
 	/// Gets the source entity that granted this ability.
 	/// </summary>
-	public IForgeEntity? Source => _remoteSource is null ? field : _remoteSource();
+	public IForgeEntity? Source => Ownership.Source;
 
 	/// <summary>
 	/// Gets the target entity of this ability instance.
@@ -33,12 +32,16 @@ public class AbilityBehaviorContext
 	/// <summary>
 	/// Gets the level of the ability at the time of execution.
 	/// </summary>
-	public int Level => AbilityHandle.IsValid ? AbilityHandle.Level : field;
+	public int Level
+	{
+		get => AbilityHandle.IsValid ? AbilityHandle.Level : field;
+		internal set;
+	}
 
 	/// <summary>
 	/// Gets the ownership configuration derived from the current ability activation.
 	/// </summary>
-	public EffectOwnership Ownership => new(Owner, Source);
+	public EffectOwnership Ownership => _ownership();
 
 	/// <summary>
 	/// Gets the handle to the ability being executed (ability-level operations).
@@ -67,8 +70,9 @@ public class AbilityBehaviorContext
 	/// when there is neither.
 	/// </summary>
 	/// <remarks>
-	/// Only the machine that activated the run has it: a run a client takes in from the server, or follows on an entity
-	/// it mirrors, has none.
+	/// A run a client takes in from the server has it when the registry has an
+	/// <see cref="Networking.Replication.ActivationDataCodec"/> for its type. One a client follows on an entity it
+	/// mirrors has none.
 	/// </remarks>
 	public virtual object? UntypedData { get; }
 
@@ -78,7 +82,7 @@ public class AbilityBehaviorContext
 		AbilityHandle = ability.Handle;
 		InstanceHandle = instance.Handle;
 		Owner = ability.Owner;
-		Source = ability.SourceEntity;
+		_ownership = () => ability.Ownership;
 		Magnitude = magnitude;
 	}
 
@@ -86,7 +90,7 @@ public class AbilityBehaviorContext
 	// has no ability of its own.
 	internal AbilityBehaviorContext(
 		IForgeEntity owner,
-		Func<IForgeEntity?> source,
+		Func<EffectOwnership> ownership,
 		Func<IForgeEntity?> target,
 		int level,
 		float magnitude)
@@ -95,7 +99,7 @@ public class AbilityBehaviorContext
 		InstanceHandle = new AbilityInstanceHandle();
 		Owner = owner;
 		Magnitude = magnitude;
-		_remoteSource = source;
+		_ownership = ownership;
 		_remoteTarget = target;
 		Level = level;
 	}

@@ -31,7 +31,10 @@ internal sealed class ReplicatedGraph
 
 	public uint SourceId { get; }
 
-	public int Level { get; }
+	// The ability's, which can change while the run goes on.
+	public int Level { get; private set; }
+
+	public long LevelStamp { get; private set; } = Never;
 
 	public float Magnitude { get; }
 
@@ -68,12 +71,8 @@ internal sealed class ReplicatedGraph
 	// The send the owner was first owed a run it predicts at, for such an action.
 	public long OwnerHearsStamp { get; private set; } = Never;
 
-	// A run of an ability the entity's owner predicts that started from outside the owner's tick: the owner takes it in
-	// after the tick it started after and runs it itself from there.
+	// The owner takes the run in, as a ReplicatedRun, and hears nothing of the graph.
 	public bool TakenInByOwner { get; }
-
-	// The tick the entity had last advanced through when the run started.
-	public long AfterTick { get; }
 
 	public ReplicatedGraph(uint instance, GraphProcessor processor, AbilityBehaviorContext context, int assetIndex)
 	{
@@ -84,14 +83,11 @@ internal sealed class ReplicatedGraph
 		AssetIndex = assetIndex;
 		TargetId = context.Target?.NetworkId.Value ?? 0;
 		SourceId = context.Source?.NetworkId.Value ?? 0;
-		Level = context.Level;
 		Magnitude = context.Magnitude;
 		AbilityInstance? run = context.InstanceHandle.AbilityInstance;
-		TakenInByOwner = IsTakenInByOwner(context);
-		PredictedByOwner = run?.IsFromOutside == false
-			&& context.Owner.Abilities.TracksPrediction
-			&& context.AbilityHandle.Ability?.IsPredictable() == true;
-		AfterTick = run?.AfterTick ?? -1;
+		TakenInByOwner = run is { RunsOnOwner: true, IsFromOutside: true };
+		PredictedByOwner = run is { RunsOnOwner: true, IsFromOutside: false };
+		Level = context.Level;
 
 		GraphVariableDefinitions definitions = processor.Graph.VariableDefinitions;
 		Values = [.. definitions.VariableDefinitions.Select(x => x.InitialValue)];
@@ -100,14 +96,6 @@ internal sealed class ReplicatedGraph
 		ArrayStamps = new long[Arrays.Length];
 		Array.Fill(ValueStamps, Never);
 		Array.Fill(ArrayStamps, Never);
-	}
-
-	// Whether a run is of an ability the entity's owner predicts and started from outside the owner's tick.
-	public static bool IsTakenInByOwner(AbilityBehaviorContext context)
-	{
-		return context.Owner.Abilities.TracksPrediction
-			&& context.InstanceHandle.AbilityInstance?.IsFromOutside == true
-			&& context.AbilityHandle.Ability?.IsPredictable() == true;
 	}
 
 	// Stamps what changed since the last look with this send's tick.
@@ -134,7 +122,7 @@ internal sealed class ReplicatedGraph
 		CaptureVariables(tick);
 	}
 
-	// Stamps the variables that changed since the last look, as an action executes.
+	// Stamps the level and the variables that changed since the last look, as an action executes.
 	public void CaptureValues(long tick)
 	{
 		if (IsListed)
@@ -159,6 +147,12 @@ internal sealed class ReplicatedGraph
 	{
 		Removed = true;
 		RemovedStamp = tick;
+	}
+
+	// Whether a client that has the run lacks the level.
+	public bool LevelChanged(long acked)
+	{
+		return LevelStamp > acked;
 	}
 
 	public bool ValuesChanged(long acked)
@@ -234,6 +228,12 @@ internal sealed class ReplicatedGraph
 
 	private void CaptureVariables(long tick)
 	{
+		if (Level != Context.Level)
+		{
+			Level = Context.Level;
+			LevelStamp = tick;
+		}
+
 		Variables variables = Processor.GraphContext.GraphVariables;
 
 		for (int i = 0; i < Values.Length; i++)

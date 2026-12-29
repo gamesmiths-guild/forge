@@ -104,6 +104,23 @@ public class FixedUpdateTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAn
 		processor.GraphContext.IsActive.Should().BeFalse();
 	}
 
+	[Theory]
+	[Trait("Graph", "FixedUpdate")]
+	[InlineData("timer")]
+	[InlineData("loop")]
+	[InlineData("repeat")]
+	public void A_timed_node_takes_as_many_steps_whatever_a_step_is(string kind)
+	{
+		for (int steps = 1; steps <= 120; steps++)
+		{
+			// Whole seconds add up without rounding errors.
+			int expected = StepsTaken(kind, steps, 1);
+
+			StepsTaken(kind, steps, 1.0 / 30).Should().Be(expected);
+			StepsTaken(kind, steps, 1.0 / 60).Should().Be(expected);
+		}
+	}
+
 	[Fact]
 	[Trait("Graph", "FixedUpdate")]
 	public void Fixed_update_skips_a_node_that_has_been_aborted()
@@ -354,6 +371,49 @@ public class FixedUpdateTests(TagsAndCuesFixture fixture) : IClassFixture<TagsAn
 		entity.Abilities.Invoking(x => x.UpdateAbilities(0.016)).Should().NotThrow();
 
 		handle.IsActive.Should().BeFalse();
+	}
+
+	private static int StepsTaken(string kind, int steps, double step)
+	{
+		var graph = new Graph();
+		graph.VariableDefinitions.DefineVariable("duration", steps * step);
+		graph.VariableDefinitions.DefineVariable("count", 3);
+
+		Node node;
+
+		switch (kind)
+		{
+			case "timer":
+				node = CreateTimerNode("duration");
+				break;
+			case "loop":
+				node = new LoopTimerNode();
+				node.BindInput(LoopTimerNode.IntervalInput, "duration");
+				node.BindInput(LoopTimerNode.LoopCountInput, "count");
+				break;
+			default:
+				node = new RepeatNode();
+				node.BindInput(RepeatNode.CountInput, "count");
+				node.BindInput(RepeatNode.IntervalInput, "duration");
+				break;
+		}
+
+		graph.AddNode(node);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			node.InputPorts[ActionNode.InputPort]));
+
+		var processor = new GraphProcessor(graph);
+		processor.StartGraph();
+		int taken = 0;
+
+		while (processor.GraphContext.IsActive)
+		{
+			processor.FixedUpdateGraph(step);
+			taken++;
+		}
+
+		return taken;
 	}
 
 	private static GraphProcessor StartGraphWith(TrackingStateNode node)

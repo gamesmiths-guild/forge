@@ -1,5 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
+using Gamesmiths.Forge.Effects;
+
 namespace Gamesmiths.Forge.Core;
 
 /// <summary>
@@ -17,15 +19,19 @@ public sealed class DeterministicRandom : IRandom
 {
 	private const ulong GoldenGamma = 0x9E3779B97F4A7C15UL;
 
-	private ulong _s0;
-	private ulong _s1;
-	private ulong _s2;
-	private ulong _s3;
+	private State _state;
+
+	// What draws from outside the ticks of an entity a client predicts has a sequence of its own: the client doesn't
+	// make those rolls, so they mustn't change the ones it does.
+	private State _outside;
 
 	/// <summary>
 	/// Gets the seed every tick's sequence is derived from.
 	/// </summary>
 	public ulong Seed { get; }
+
+	// The effects of the entity it belongs to, once the entity has begun a tick.
+	internal EffectsManager? Effects { get; set; }
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DeterministicRandom"/> class.
@@ -34,7 +40,7 @@ public sealed class DeterministicRandom : IRandom
 	public DeterministicRandom(ulong seed)
 	{
 		Seed = seed;
-		SetState(seed);
+		SetStates(seed);
 	}
 
 	/// <summary>
@@ -44,7 +50,7 @@ public sealed class DeterministicRandom : IRandom
 	/// <param name="tick">The tick about to be simulated.</param>
 	public void BeginTick(long tick)
 	{
-		SetState(unchecked(Seed + ((ulong)tick * GoldenGamma)));
+		SetStates(unchecked(Seed + ((ulong)tick * GoldenGamma)));
 	}
 
 	/// <inheritdoc/>
@@ -165,17 +171,15 @@ public sealed class DeterministicRandom : IRandom
 		}
 	}
 
-	internal State CaptureSnapshot()
+	internal Snapshot CaptureSnapshot()
 	{
-		return new State(_s0, _s1, _s2, _s3);
+		return new Snapshot(_state, _outside);
 	}
 
-	internal void RestoreSnapshot(State state)
+	internal void RestoreSnapshot(Snapshot snapshot)
 	{
-		_s0 = state.S0;
-		_s1 = state.S1;
-		_s2 = state.S2;
-		_s3 = state.S3;
+		_state = snapshot.State;
+		_outside = snapshot.Outside;
 	}
 
 	private static ulong SplitMix64(ref ulong state)
@@ -191,28 +195,42 @@ public sealed class DeterministicRandom : IRandom
 		return (value << offset) | (value >> (64 - offset));
 	}
 
-	private void SetState(ulong seed)
+	private static State StateFrom(ref ulong seed)
 	{
-		ulong state = seed;
-		_s0 = SplitMix64(ref state);
-		_s1 = SplitMix64(ref state);
-		_s2 = SplitMix64(ref state);
-		_s3 = SplitMix64(ref state);
+		return new State(SplitMix64(ref seed), SplitMix64(ref seed), SplitMix64(ref seed), SplitMix64(ref seed));
+	}
+
+	private static ulong Next(ref State state)
+	{
+		ulong s0 = state.S0;
+		ulong s1 = state.S1;
+		ulong s2 = state.S2;
+		ulong s3 = state.S3;
+		ulong result = unchecked(RotateLeft(s1 * 5, 7) * 9);
+		ulong shifted = s1 << 17;
+
+		s2 ^= s0;
+		s3 ^= s1;
+		s1 ^= s2;
+		s0 ^= s3;
+		s2 ^= shifted;
+		s3 = RotateLeft(s3, 45);
+
+		state = new State(s0, s1, s2, s3);
+		return result;
+	}
+
+	private void SetStates(ulong seed)
+	{
+		_state = StateFrom(ref seed);
+		_outside = StateFrom(ref seed);
 	}
 
 	private ulong NextUInt64()
 	{
-		ulong result = unchecked(RotateLeft(_s1 * 5, 7) * 9);
-		ulong shifted = _s1 << 17;
-
-		_s2 ^= _s0;
-		_s3 ^= _s1;
-		_s1 ^= _s2;
-		_s0 ^= _s3;
-		_s2 ^= shifted;
-		_s3 = RotateLeft(_s3, 45);
-
-		return result;
+		return Effects is { FromOutside: true, Owner.Abilities.TracksPrediction: true }
+			? Next(ref _outside)
+			: Next(ref _state);
 	}
 
 	// Uniform in [0, range) without modulo bias: values below the threshold would make the low results more likely, so
@@ -232,6 +250,9 @@ public sealed class DeterministicRandom : IRandom
 		}
 	}
 
-	// The generator's four words of state, for an entity snapshot.
+	// The generator's four words of state.
 	internal readonly record struct State(ulong S0, ulong S1, ulong S2, ulong S3);
+
+	// Both sequences' states, for an entity snapshot.
+	internal readonly record struct Snapshot(State State, State Outside);
 }

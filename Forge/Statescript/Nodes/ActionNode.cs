@@ -54,6 +54,7 @@ public abstract class ActionNode : Node
 		// Counted as running, so a graph the action ends and starts over waits for it to return rather than have what
 		// it does next land on the new run.
 		graphContext.RunningFrames++;
+		bool outer = graphContext.EnterAction(this);
 
 		try
 		{
@@ -69,6 +70,7 @@ public abstract class ActionNode : Node
 			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
+		graphContext.ExitAction(outer);
 		ExceptionDispatchInfo? leave = graphContext.LeaveFrame();
 		(failure ?? leave)?.Throw();
 

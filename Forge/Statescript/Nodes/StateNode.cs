@@ -92,7 +92,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 
 		if (nodeContext is not null)
 		{
-			EnterFrame(graphContext, nodeContext);
+			UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 			ExceptionDispatchInfo? failure = null;
 
 			try
@@ -104,7 +104,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 				failure = ExceptionDispatchInfo.Capture(exception);
 			}
 
-			ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext);
+			ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext, unpredicted);
 			(failure ?? exit)?.Throw();
 		}
 	}
@@ -516,7 +516,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			}
 
 			nodeContext.WasAborted = true;
-			EnterFrame(graphContext, nodeContext);
+			UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 			ExceptionDispatchInfo? failure = null;
 
 			try
@@ -531,7 +531,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			// OnAbort can end this node or the graph first. A handler that throws still lets the abort end the node
 			// rather than leave it running as aborted, and a start sent to it from OnAbort waits for that.
 			ExceptionDispatchInfo? deactivation = nodeContext.Active ? Deactivate(graphContext) : null;
-			ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext);
+			ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext, unpredicted);
 			(failure ?? deactivation ?? exit)?.Throw();
 		}
 	}
@@ -548,7 +548,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			return;
 		}
 
-		EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -565,7 +565,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
-		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext);
+		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext, unpredicted);
 		(failure ?? exit)?.Throw();
 	}
 
@@ -706,7 +706,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 
 		// A cleanup that throws has still ended the node: it can be started again rather than ignore every start for
 		// the rest of the run, and a graph it was the last one running in completes.
-		EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -719,22 +719,27 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 		}
 
 		nodeContext.Deactivating = false;
-		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext);
+		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext, unpredicted);
 		(failure ?? exit)?.Throw();
 	}
 
 	// Counts the code running for an activation on its node and on the graph, so that a start of either waits for that
 	// code to return instead of having what it has left to do land on the new activation or run.
-	private protected static void EnterFrame(GraphContext graphContext, StateNodeContext nodeContext)
+	private protected UnpredictedWork EnterFrame(GraphContext graphContext, StateNodeContext nodeContext)
 	{
 		nodeContext.RunningFrames++;
 		graphContext.RunningFrames++;
+		return EnterRegion(graphContext);
 	}
 
 	// Everything that waited for the code to return runs, even when some of it throws, and the first failure is handed
 	// back for the caller to rethrow unless its own code failed first, so what threw first is what propagates.
-	private protected ExceptionDispatchInfo? ExitFrame(GraphContext graphContext, StateNodeContext nodeContext)
+	private protected ExceptionDispatchInfo? ExitFrame(
+		GraphContext graphContext,
+		StateNodeContext nodeContext,
+		UnpredictedWork unpredicted)
 	{
+		unpredicted.Exit();
 		nodeContext.RunningFrames--;
 		ExceptionDispatchInfo? restart = null;
 
@@ -784,7 +789,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 
 	private void RunFixedUpdate(double deltaTime, GraphContext graphContext, StateNodeContext nodeContext)
 	{
-		EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -796,7 +801,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
-		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext);
+		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext, unpredicted);
 		(failure ?? exit)?.Throw();
 	}
 
@@ -806,7 +811,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 		bool restarting,
 		NodeActivationReason reason)
 	{
-		EnterFrame(graphContext, nodeContext);
+		UnpredictedWork unpredicted = EnterFrame(graphContext, nodeContext);
 		ExceptionDispatchInfo? failure = null;
 
 		try
@@ -859,7 +864,7 @@ public abstract class StateNode<T>(bool restartOnRetrigger = false) : Node
 			failure = ExceptionDispatchInfo.Capture(exception);
 		}
 
-		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext);
+		ExceptionDispatchInfo? exit = ExitFrame(graphContext, nodeContext, unpredicted);
 		(failure ?? exit)?.Throw();
 	}
 

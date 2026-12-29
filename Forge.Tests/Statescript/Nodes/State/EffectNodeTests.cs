@@ -674,6 +674,31 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 
 	[Fact]
 	[Trait("Graph", "EffectNode")]
+	public void The_first_exception_of_a_restart_comes_out()
+	{
+		TestEntity target = CreateTestEntity();
+		var graph = new Graph();
+		graph.VariableDefinitions.DefineObjectProperty("effect", new OnceOnlyResolver(CreateFlatEffectData(
+			"Tracked Effect",
+			"TestAttributeSet.Attribute1",
+			10,
+			DurationType.Infinite)));
+		graph.VariableDefinitions.DefineObjectVariable<IForgeEntity>("target", target);
+		var node = new EffectNode(restartOnRetrigger: true);
+		node.BindInput(EffectNode.EffectInput, "effect");
+		node.BindInput(EffectNode.TargetInput, "target");
+		AddFromEntry(graph, node);
+		ConnectRetrigger(graph, node, 1.0);
+		target.EffectsManager.OnActiveEffectRemoved += (_, _) => throw new InvalidOperationException("removed");
+		var processor = new GraphProcessor(graph);
+		processor.StartGraph();
+
+		processor.Invoking(x => x.FixedUpdateGraph(1.0))
+			.Should().Throw<InvalidOperationException>().WithMessage("removed");
+	}
+
+	[Fact]
+	[Trait("Graph", "EffectNode")]
 	public void A_restart_whose_removal_starts_the_graph_over_leaves_the_new_run_its_own_effect()
 	{
 		TestEntity target = CreateTestEntity();
@@ -845,6 +870,35 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 
 		TestUtils.TestAttribute(target, "TestAttributeSet.Attribute1", [11, 1, 10, 0]);
 		processor.GraphContext.IsActive.Should().BeTrue("the new run still holds its effect");
+	}
+
+	[Fact]
+	[Trait("Graph", "EffectNode")]
+	public void Effect_node_takes_back_every_effect_though_a_handler_threw_as_one_landed()
+	{
+		TestEntity target = CreateTestEntity();
+		var graph = new Graph();
+		ConfigureEffectInput(
+			graph,
+			true,
+			CreateFlatEffectData("First Effect", "TestAttributeSet.Attribute1", 10, DurationType.Infinite),
+			CreateFlatEffectData("Second Effect", "TestAttributeSet.Attribute2", 5, DurationType.Infinite));
+		ConfigureTargetInput(graph, false, target, target);
+		EffectNode node = CreateEffectNode("effect", "target");
+		graph.AddNode(node);
+		graph.AddConnection(new Connection(
+			graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+			node.InputPorts[ActionNode.InputPort]));
+		target.EffectsManager.OnEffectApplied += x => throw new InvalidOperationException(x.Effect.EffectData.Name);
+		var processor = new GraphProcessor(graph);
+
+		processor.Invoking(x => x.StartGraph())
+			.Should().Throw<InvalidOperationException>().WithMessage("First Effect");
+		target.EffectsManager.GetActiveEffects().Should().HaveCount(2);
+
+		processor.StopGraph();
+
+		target.EffectsManager.GetActiveEffects().Should().BeEmpty();
 	}
 
 	// Adds 10 to Attribute1, and calls back as it applies.
@@ -1080,6 +1134,22 @@ public class EffectNodeTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixt
 				RemovedCount++;
 				Removed?.Invoke();
 			}
+		}
+	}
+
+	private sealed class OnceOnlyResolver(EffectData effectData) : ObjectResolver<Effect>
+	{
+		private bool _isUsed;
+
+		public override Effect Resolve(GraphContext graphContext)
+		{
+			if (_isUsed)
+			{
+				throw new InvalidOperationException("resolved");
+			}
+
+			_isUsed = true;
+			return new Effect(effectData, new EffectOwnership(null, null));
 		}
 	}
 

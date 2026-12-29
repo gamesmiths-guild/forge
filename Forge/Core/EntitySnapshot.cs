@@ -2,6 +2,7 @@
 
 using System.Numerics;
 using System.Runtime.ExceptionServices;
+using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Effects;
 using Gamesmiths.Forge.Shots;
@@ -41,7 +42,7 @@ public sealed class EntitySnapshot
 
 	internal EntityInputSnapshot? Input { get; }
 
-	internal DeterministicRandom.State? Random { get; }
+	internal DeterministicRandom.Snapshot? Random { get; }
 
 	internal BodyState? Body { get; }
 
@@ -86,8 +87,14 @@ public sealed class EntitySnapshot
 			writer.Write("Current", value.CurrentValue);
 			writer.Write("Min", value.Min);
 			writer.Write("Max", value.Max);
-			writer.Write("Modifier", value.Modifier);
-			writer.Write("Overflow", value.Overflow);
+
+			// How a predicting client's value came to be the server's can differ.
+			if (scope is null)
+			{
+				writer.Write("Modifier", value.Modifier);
+				writer.Write("Overflow", value.Overflow);
+			}
+
 			writer.Close();
 		}
 
@@ -110,7 +117,8 @@ public sealed class EntitySnapshot
 			EffectOwnership ownership = effect.EffectEvaluatedData.Effect.Ownership;
 			writer.Open("Effects", i);
 			writer.Write("Effect", Effects[i].Key.EffectData.Name);
-			writer.Write("Level", effect.EffectLevel);
+			writer.Write("Level", effect.EffectEvaluatedData.Level);
+			writer.Write("Effect level", effect.EffectLevel);
 			writer.Write("Stacks", effect.StackCount);
 			writer.Write("Remaining duration", effect.RemainingDuration);
 			writer.Write("Next periodic tick", effect.NextPeriodicTick);
@@ -119,6 +127,7 @@ public sealed class EntitySnapshot
 			writer.Write("Inhibited", effect.IsInhibited ? 1 : 0);
 			writer.WriteEntity("Owner", ownership.Owner);
 			writer.WriteEntity("Source", ownership.Source);
+			writer.Write("Handovers", effect.Handovers);
 			writer.OpenSet("Set by caller");
 
 			foreach (KeyValuePair<Tag, float> value in effect.EffectDataTags)
@@ -127,6 +136,15 @@ public sealed class EntitySnapshot
 			}
 
 			writer.Close();
+			writer.OpenSet("Kept set by caller");
+
+			foreach (KeyValuePair<Tag, float> value in effect.EffectEvaluatedData.SnapshotSetByCallers)
+			{
+				writer.Write(value.Key.ToString(), value.Value);
+			}
+
+			writer.Close();
+			WriteKeptAttributes(writer, Effects[i].Key, effect);
 			writer.Close();
 		}
 
@@ -137,7 +155,17 @@ public sealed class EntitySnapshot
 			writer.Write("Ability", ability.Ability.AbilityData.Name);
 			writer.Write("Level", ability.State.Level);
 			writer.Write("Inhibited", ability.State.IsInhibited ? 1 : 0);
+			writer.Write("Grants", ability.GrantSources.Length);
+			writer.Write("Trigger tag", (int)TriggerTag(ability.State));
 			writer.Write("Instances", ability.State.ActiveInstances.Length);
+
+			for (int j = 0; j < ability.State.ActiveInstances.Length; j++)
+			{
+				writer.Open("Runs", j);
+				writer.Write("Trigger tag", (int)ability.State.ActiveInstances[j].TagLink);
+				writer.Close();
+			}
+
 			WriteGraphs(writer, ability, predicted: false);
 			writer.Close();
 		}
@@ -152,14 +180,10 @@ public sealed class EntitySnapshot
 			writer.Close();
 		}
 
-		if (Random is DeterministicRandom.State random)
+		if (Random is DeterministicRandom.Snapshot random)
 		{
-			writer.Open("Random");
-			writer.Write("S0", unchecked((long)random.S0));
-			writer.Write("S1", unchecked((long)random.S1));
-			writer.Write("S2", unchecked((long)random.S2));
-			writer.Write("S3", unchecked((long)random.S3));
-			writer.Close();
+			WriteRandom(writer, "Random", random.State);
+			WriteRandom(writer, "Outside random", random.Outside);
 		}
 
 		if (Body is BodyState body)
@@ -256,16 +280,28 @@ public sealed class EntitySnapshot
 		return failure;
 	}
 
+	// A run a snapshot can't reach isn't covered, and neither is that it's missing.
+	private static Ability.TriggerTagState TriggerTag(Ability.Snapshot ability)
+	{
+		return ability.TriggerTagState == Ability.TriggerTagState.AnswerLost
+			? Ability.TriggerTagState.Answered
+			: ability.TriggerTagState;
+	}
+
 	private static void WriteGraphs(IStateWriter writer, GrantedAbilitySnapshot ability, bool predicted)
 	{
-		for (int j = 0; j < ability.State.Behaviors.Length; j++)
+		int index = 0;
+
+		foreach (Ability.BehaviorSnapshot behavior in ability.State.Behaviors)
 		{
-			if (ability.State.Behaviors[j].State is GraphSnapshot graph)
+			if (behavior.State is GraphSnapshot graph)
 			{
-				writer.Open("Graphs", j);
+				writer.Open("Graphs", index);
 				graph.Write(writer, predicted);
 				writer.Close();
 			}
+
+			index++;
 		}
 	}
 
@@ -341,6 +377,32 @@ public sealed class EntitySnapshot
 		writer.Close();
 	}
 
+	private static void WriteRandom(IStateWriter writer, string name, DeterministicRandom.State state)
+	{
+		writer.Open(name);
+		writer.Write("S0", unchecked((long)state.S0));
+		writer.Write("S1", unchecked((long)state.S1));
+		writer.Write("S2", unchecked((long)state.S2));
+		writer.Write("S3", unchecked((long)state.S3));
+		writer.Close();
+	}
+
+	// Without one a custom calculator read and didn't declare, which the server can't name to a client.
+	private static void WriteKeptAttributes(IStateWriter writer, ActiveEffect active, ActiveEffectSnapshot effect)
+	{
+		writer.OpenSet("Kept attributes");
+
+		foreach (KeyValuePair<AttributeSnapshotKey, int> kept in effect.EffectEvaluatedData.SnapshotAttributes)
+		{
+			if (active.SnapshotCaptures.Contains(kept.Key.Capture))
+			{
+				writer.Write(kept.Key.ToString(), kept.Value);
+			}
+		}
+
+		writer.Close();
+	}
+
 	private void WritePredicted(IStateWriter writer, PredictionScope scope)
 	{
 		writer.OpenSet("Effects");
@@ -355,18 +417,19 @@ public sealed class EntitySnapshot
 			ActiveEffectSnapshot effect = entry.Value;
 			EffectOwnership ownership = effect.EffectEvaluatedData.Effect.Ownership;
 			writer.Open(entry.Key.EffectData.Name);
-			writer.Write("Level", effect.EffectLevel);
+			writer.Write("Level", effect.EffectEvaluatedData.Level);
+			writer.Write("Effect level", effect.EffectLevel);
 			writer.Write("Stacks", effect.StackCount);
 			writer.Write("Remaining ticks", scope.Ticks(effect.RemainingDuration));
 			writer.Write("Executions", effect.ExecutionCount);
 			writer.Write("Inhibited", effect.IsInhibited ? 1 : 0);
-			writer.WriteEntity("Owner", ownership.Owner);
-			writer.WriteEntity("Source", ownership.Source);
+			writer.Write("Owner", ownership.OwnerId.Value);
+			writer.Write("Source", ownership.SourceId.Value);
+			writer.Write("Handovers", effect.Handovers);
 
-			// One the client made from the server's word starts its periods where it was made.
-			if (!entry.Key.IsFromOutside)
+			if (entry.Key.EffectData.PeriodicData.HasValue)
 			{
-				writer.Write("Next periodic tick", scope.Ticks(effect.NextPeriodicTick));
+				writer.Write("Next execution", scope.Ticks(effect.NextPeriodicTick - effect.InternalTime));
 			}
 
 			writer.OpenSet("Set by caller");
@@ -377,6 +440,15 @@ public sealed class EntitySnapshot
 			}
 
 			writer.Close();
+			writer.OpenSet("Kept set by caller");
+
+			foreach (KeyValuePair<Tag, float> value in effect.EffectEvaluatedData.SnapshotSetByCallers)
+			{
+				writer.Write(value.Key.ToString(), value.Value);
+			}
+
+			writer.Close();
+			WriteKeptAttributes(writer, entry.Key, effect);
 			writer.Close();
 		}
 
@@ -385,13 +457,22 @@ public sealed class EntitySnapshot
 
 		foreach (GrantedAbilitySnapshot ability in Abilities.Abilities)
 		{
+			if (!scope.Lists(ability.Ability))
+			{
+				continue;
+			}
+
 			writer.Open(ability.Ability.AbilityData.Name);
 			writer.Write("Level", ability.State.Level);
 			writer.Write("Inhibited", ability.State.IsInhibited ? 1 : 0);
+			writer.Write("Permanent", Array.Exists(ability.GrantSources, x => x is PermanentGrantSource) ? 1 : 0);
 
 			if (ability.Ability.IsPredictable())
 			{
+				bool waits = ability.Ability.FollowsTag
+					&& ability.State.TriggerTagState == Ability.TriggerTagState.Appeared;
 				writer.Write("Instances", ability.State.ActiveInstances.Length);
+				writer.Write("Waits for its tag", waits ? 1 : 0);
 				WriteGraphs(writer, ability, predicted: true);
 			}
 
@@ -400,14 +481,10 @@ public sealed class EntitySnapshot
 
 		writer.Close();
 
-		if (Random is DeterministicRandom.State random)
+		// Only the server draws from the other sequence.
+		if (Random is DeterministicRandom.Snapshot random)
 		{
-			writer.Open("Random");
-			writer.Write("S0", unchecked((long)random.S0));
-			writer.Write("S1", unchecked((long)random.S1));
-			writer.Write("S2", unchecked((long)random.S2));
-			writer.Write("S3", unchecked((long)random.S3));
-			writer.Close();
+			WriteRandom(writer, "Random", random.State);
 		}
 	}
 }

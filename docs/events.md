@@ -79,6 +79,7 @@ public sealed class EventManager
 ```
 
 - Subscriptions are sorted by `priority` (higher first).
+- A handler that throws keeps no other from running. The first exception comes out of `Raise` after them all.
 - A handler is invoked when `data.EventTags.HasTag(eventTag)` is true.
 - Generic subscriptions are stored per `TPayload` type and are only invoked for matching generic raises.
 - Non-generic subscriptions also receive generic raises, with the typed payload boxed into `EventData.Payload` (only boxed when at least one non-generic subscriber exists).

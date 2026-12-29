@@ -1,7 +1,9 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Effects;
 
 namespace Gamesmiths.Forge.Statescript.Nodes.State;
 
@@ -93,24 +95,30 @@ public class GrantAbilityNode(
 		}
 
 		int level = AbilityNodeUtilities.ResolveLevelOrContext(graphContext, InputProperties[LevelInput].BoundName);
-		IForgeEntity? source = AbilityNodeUtilities.ResolveOptionalEntity(
+		EffectOwnership grantedBy = AbilityNodeUtilities.ResolveGrantSource(
 			graphContext,
 			InputProperties[SourceInput].BoundName);
 
-		var grantSource = new StatescriptGrantSource(_removalPolicy, AbilityDeactivationPolicy.Ignore);
+		bool ownerHas = graphContext.ActivationContext is AbilityBehaviorContext context
+			? entity.Abilities.HappensOnOwnerFrom(context.Owner.Abilities)
+			: !entity.EffectsManager.FromOutside;
+		var grantSource = new StatescriptGrantSource(_removalPolicy, AbilityDeactivationPolicy.Ignore, ownerHas);
 
+		ExceptionDispatchInfo? failure = null;
 		AbilityHandle handle = entity.Abilities.GrantAbility(
 			abilityData,
 			level,
 			_levelOverridePolicy,
 			grantSource,
-			source);
+			grantedBy,
+			ref failure);
 
 		// What hears of the grant can end this node or the graph, and the deactivation that takes the grant back has
 		// then already run, before the node held it.
 		if (!nodeContext.Active)
 		{
-			entity.Abilities.RemoveGrantedAbility(handle, grantSource);
+			entity.Abilities.RemoveGrantedAbility(handle, grantSource, ref failure);
+			failure?.Throw();
 			return;
 		}
 
@@ -119,22 +127,28 @@ public class GrantAbilityNode(
 		nodeContext.GrantSource = grantSource;
 
 		AbilityNodeUtilities.WriteHandleOutput(graphContext, OutputVariables[AbilityOutput], handle);
+		failure?.Throw();
 	}
 
 	/// <inheritdoc/>
 	protected override void OnDeactivate(GraphContext graphContext)
 	{
 		GrantAbilityNodeContext nodeContext = graphContext.GetNodeContext<GrantAbilityNodeContext>(NodeID);
+		ExceptionDispatchInfo? failure = null;
 
 		if (nodeContext.GrantedHandle is not null
 			&& nodeContext.GrantedOn is not null
 			&& nodeContext.GrantSource is not null)
 		{
-			nodeContext.GrantedOn.Abilities.RemoveGrantedAbility(nodeContext.GrantedHandle, nodeContext.GrantSource);
+			nodeContext.GrantedOn.Abilities.RemoveGrantedAbility(
+				nodeContext.GrantedHandle,
+				nodeContext.GrantSource,
+				ref failure);
 		}
 
 		nodeContext.GrantedHandle = null;
 		nodeContext.GrantedOn = null;
 		nodeContext.GrantSource = null;
+		failure?.Throw();
 	}
 }

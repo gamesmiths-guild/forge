@@ -108,8 +108,7 @@ public readonly record struct ModifierMagnitude
 				Validation.Assert(
 					AttributeBasedFloat.HasValue,
 					$"{nameof(AttributeBasedFloat)} should always have a value at this point.");
-				return AttributeBasedFloat.Value.CalculateMagnitude(
-					effect, target, level, effectEvaluatedData?.SnapshotAttributes);
+				return AttributeBasedFloat.Value.CalculateMagnitude(effect, target, level, effectEvaluatedData);
 
 			case MagnitudeCalculationType.CustomCalculatorClass:
 				Validation.Assert(

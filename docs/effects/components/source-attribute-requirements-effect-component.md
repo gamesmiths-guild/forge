@@ -38,6 +38,7 @@ All the buckets are optional and reuse the same [`AttributeRequirement`](attribu
 |------|--------------------------|
 | `CanApplyEffect` | Rejects the application if the source's application requirements are unmet, or its removal requirements are already met. |
 | `OnActiveEffectAdded` | Subscribes to the *source's* watched attributes and reports the initial inhibition state. |
+| `OnOwnershipChanged` | Watches the new source's attributes instead of the former one's and evaluates the requirements again. On a [client](../../networking/effects.md#who-did-it) without the source, they stay as they were until it's back. |
 | `OnActiveEffectUnapplied` | Unsubscribes when the effect is fully removed. |
 | `CaptureSnapshot`, `RestoreSnapshot` | Captures which of the source's attributes it subscribed to for an [entity snapshot](../../rollback.md), and puts them back on a restore. |
 | `OnRestoreDetach`, `OnRestoreAttach` | Unsubscribes before a restore and subscribes again after it. |
@@ -48,7 +49,7 @@ The component is **reactive**, but it watches the source entity's attributes rat
 
 As on the target side, only the attributes named in the **removal** and **ongoing** buckets are watched, and an attribute appearing in several buckets is subscribed to once.
 
-A **null source** satisfies nothing, so any non-empty bucket evaluated against it is unmet: application is denied, ongoing requirements inhibit, and removal requirements never fire. An empty bucket is still not evaluated at all, so a component that only constrains the target side is unaffected by a missing source. There is also nothing to subscribe to, so the requirements stay frozen at their initial evaluation.
+A **null source** satisfies nothing, so any non-empty bucket evaluated against it is unmet: application is denied, ongoing requirements inhibit, and removal requirements never fire. An empty bucket is still not evaluated at all, so a component that only constrains the target side is unaffected by a missing source. There is also nothing to subscribe to, so the requirements stay as they were evaluated until the effect has a source.
 
 ## Validation
 

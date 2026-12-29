@@ -34,6 +34,136 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		entity.Attributes.AttributeSets.Should().ContainSingle();
 	}
 
+	[Theory]
+	[Trait("Removal", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void The_first_exception_of_a_change_of_sets_comes_out(bool isRemoval)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var vitalSet = new VitalAttributeSet();
+
+		if (isRemoval)
+		{
+			entity.Attributes.AddAttributeSet(vitalSet);
+		}
+
+		entity.EffectsManager.ApplyEffect(new Effect(
+			new EffectData(
+				"Vigor",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						DepartingAttribute,
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(-5))),
+				]),
+			new EffectOwnership(entity, entity)));
+		entity.EffectsManager.OnActiveEffectChanged += _ => throw new InvalidOperationException("first");
+		entity.Attributes.OnAttributeSetAdded += _ => throw new InvalidOperationException("later");
+		entity.Attributes.OnAttributeSetRemoved += _ => throw new InvalidOperationException("later");
+
+		Action change = isRemoval
+			? () => entity.Attributes.RemoveAttributeSet(vitalSet)
+			: () => entity.Attributes.AddAttributeSet(vitalSet);
+
+		change.Should().Throw<InvalidOperationException>().WithMessage("first");
+	}
+
+	[Theory]
+	[Trait("Removal", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Sets_can_change_as_a_value_change_is_announced(bool isRemoval)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var vitalSet = new VitalAttributeSet();
+		var announced = new List<string>();
+
+		if (isRemoval)
+		{
+			entity.Attributes.AddAttributeSet(vitalSet);
+		}
+
+		entity.PlayerAttributeSet.Attribute1.OnValueChanged += (_, _) =>
+		{
+			announced.Add("first");
+
+			if (isRemoval)
+			{
+				entity.Attributes.RemoveAttributeSet(vitalSet);
+			}
+			else
+			{
+				entity.Attributes.AddAttributeSet(vitalSet);
+			}
+		};
+		entity.PlayerAttributeSet.Attribute2.OnValueChanged += (_, _) => announced.Add("second");
+
+		entity.EffectsManager.ApplyEffect(new Effect(ChangeTwo(), new(entity, entity)));
+
+		announced.Should().Equal("first", "second");
+		entity.Attributes.AttributeSets.Contains(vitalSet).Should().Be(!isRemoval);
+	}
+
+	[Fact]
+	[Trait("Removal", null)]
+	public void A_listener_that_throws_keeps_no_other_change_from_being_announced()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		int second = 0;
+		entity.PlayerAttributeSet.Attribute1.OnValueChanged +=
+			(_, _) => throw new InvalidOperationException("listener");
+		entity.PlayerAttributeSet.Attribute2.OnValueChanged += (_, change) => second = change;
+
+		Action apply = () => entity.EffectsManager.ApplyEffect(new Effect(ChangeTwo(), new(entity, entity)));
+
+		apply.Should().Throw<InvalidOperationException>().WithMessage("listener");
+		second.Should().Be(4);
+	}
+
+	[Theory]
+	[Trait("Removal", null)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_listener_that_throws_keeps_no_set_change_from_being_announced(bool isRemoval)
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var vitalSet = new VitalAttributeSet();
+		bool announced = false;
+
+		if (isRemoval)
+		{
+			entity.Attributes.AddAttributeSet(vitalSet);
+		}
+
+		entity.EffectsManager.ApplyEffect(new Effect(
+			new EffectData(
+				"Vigor",
+				new DurationData(DurationType.Infinite),
+				[new Modifier(DepartingAttribute, ModifierOperation.FlatBonus, Flat(-5))]),
+			new(entity, entity)));
+		vitalSet.CurrentHealth.OnValueChanged += (_, _) => throw new InvalidOperationException("listener");
+		entity.Attributes.OnAttributeSetAdded += _ => announced = true;
+		entity.Attributes.OnAttributeSetRemoved += _ => announced = true;
+
+		Action change = () =>
+		{
+			if (isRemoval)
+			{
+				entity.Attributes.RemoveAttributeSet(vitalSet);
+			}
+			else
+			{
+				entity.Attributes.AddAttributeSet(vitalSet);
+			}
+		};
+
+		change.Should().Throw<InvalidOperationException>().WithMessage("listener");
+		announced.Should().BeTrue();
+		entity.Attributes.AttributeSets.Contains(vitalSet).Should().Be(!isRemoval);
+	}
+
 	[Fact]
 	[Trait("Removal", null)]
 	public void Removing_a_set_detaches_its_attributes_and_keeps_the_others()
@@ -733,6 +863,22 @@ public class AttributeSetRemovalTests(TagsAndCuesFixture tagsAndCuesFixture) : I
 		// set without a deliberate cast, matching how EntityAbilities exposes its granted abilities.
 		typeof(EntityAttributes).GetProperty(nameof(EntityAttributes.AttributeSets))!
 			.PropertyType.Should().Be<IReadOnlyList<AttributeSet>>();
+	}
+
+	private static EffectData ChangeTwo()
+	{
+		return new EffectData(
+			"Two",
+			new DurationData(DurationType.Instant),
+			[
+				new Modifier("TestAttributeSet.Attribute1", ModifierOperation.FlatBonus, Flat(3)),
+				new Modifier("TestAttributeSet.Attribute2", ModifierOperation.FlatBonus, Flat(4)),
+			]);
+	}
+
+	private static ModifierMagnitude Flat(float value)
+	{
+		return new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(value));
 	}
 
 	// An infinite effect straddling two sets: one modifier on an attribute the entity keeps, one on an attribute that

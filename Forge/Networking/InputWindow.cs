@@ -133,8 +133,8 @@ public sealed class InputWindow
 	}
 
 	/// <summary>
-	/// Adds the command for a tick. A tick already in the window is replaced; one older than the newest is refused,
-	/// since the server reads ticks in order.
+	/// Adds the command for a tick. A tick already in the window keeps its command, since the server keeps the first
+	/// copy it sees; one older than the newest is refused, since the server reads ticks in order.
 	/// </summary>
 	/// <param name="command">The command.</param>
 	/// <exception cref="ArgumentException">Thrown when the tick is older than the newest in the window, or when the
@@ -158,12 +158,10 @@ public sealed class InputWindow
 
 		if (_commands.Count > 0 && command.Tick == _commands[^1].Tick)
 		{
-			_commands[^1] = command;
+			return;
 		}
-		else
-		{
-			_commands.Add(command);
-		}
+
+		_commands.Add(command);
 
 		while (_commands.Count > Capacity)
 		{

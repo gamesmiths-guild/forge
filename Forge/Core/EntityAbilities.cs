@@ -3,6 +3,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
+using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Networking;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Statescript;
 using Gamesmiths.Forge.Tags;
 
@@ -20,13 +23,14 @@ public class EntityAbilities(IForgeEntity owner)
 	private readonly Dictionary<Ability, List<IAbilityGrantSource>> _grantSources = [];
 	private readonly HashSet<AbilityHandle> _grantedAbilities = [];
 
-	// The same handles, in the order they were granted. Walks and lookups follow this order rather than the set's,
-	// whose order also depends on which slots earlier removals freed.
-	private readonly List<AbilityHandle> _grantOrder = [];
-
 	// Reused by both update rails and the presentation pass so the per-frame walk allocates nothing. Sharing one list
 	// is what makes the walk non-re-entrant, which BufferGrantedAbilities enforces rather than leaves to trust.
 	private readonly List<AbilityHandle> _updateBuffer = [];
+
+	// How often the setup and the current tick granted each ability, even if the entity had it already or it's gone
+	// since. The entity is being set up until a session holds it, and again once one lets go of it.
+	private readonly Dictionary<AbilityData, int> _grantedInSetup = [];
+	private readonly Dictionary<AbilityData, int> _grantedInTick = [];
 
 	// Behaviors whose instance ended while still showing something, waiting for the presentation pass to end it.
 	private readonly List<IAbilityBehavior> _retiredBehaviors = [];
@@ -42,6 +46,8 @@ public class EntityAbilities(IForgeEntity owner)
 
 	// Activations, ends and removals in progress, which raise their notifications part way through.
 	private int _changeDepth;
+
+	private uint _lastNumber;
 
 	private Action<Ability>? _removeAbility;
 	private Action<Ability>? _inhibitAbility;
@@ -71,6 +77,7 @@ public class EntityAbilities(IForgeEntity owner)
 	/// <remarks>
 	/// Raised once the last grant source is gone, before the handle is invalidated, so the handle can still be read
 	/// inside the handler and reports <see cref="AbilityHandle.IsValid"/> as <see langword="false"/> afterwards.
+	/// The ability is off the entity by then, so granting it again there adds a new one with its own handle.
 	/// Losing one of several grant sources keeps the ability and raises <see cref="OnAbilityChanged"/> instead.
 	/// </remarks>
 	public event Action<AbilityHandle>? OnAbilityRemoved;
@@ -116,7 +123,7 @@ public class EntityAbilities(IForgeEntity owner)
 	/// collection. It is live, so copy it first when the loop body can grant or clear abilities: either invalidates any
 	/// open enumerator.
 	/// </remarks>
-	public IReadOnlyCollection<AbilityHandle> GrantedAbilities => _grantOrder;
+	public IReadOnlyCollection<AbilityHandle> GrantedAbilities => GrantOrder;
 
 	/// <summary>
 	/// Gets the tags that block abilities from being used.
@@ -126,17 +133,45 @@ public class EntityAbilities(IForgeEntity owner)
 	// Hears of the actions the entity's graphs execute, for a server to tell clients.
 	internal IGraphObserver? GraphObserver { get; set; }
 
+	// The granted abilities, in the order they were granted. Walks and lookups follow this order rather than the set's,
+	// whose order also depends on which slots earlier removals freed.
+	internal List<AbilityHandle> GrantOrder { get; } = [];
+
+	// Hears, on the server, of any change to what the entity's owner is told of its abilities.
+	internal Action? OnStateChanged { get; set; }
+
 	// On the client that predicts the entity: only the abilities that client can predict activate.
 	internal bool IsPredicted { get; set; }
 
-	// Set on the server for an entity a client owns, and on that client: abilities that client doesn't predict count
-	// UnpredictedDepth while they run, so what they raise is told from what the client raises itself.
-	internal bool TracksPrediction { get; set; }
+	// The client that predicts the entity, set on the server and on that client. What that client doesn't run counts
+	// UnpredictedDepth while it runs, so what it raises is told from what the client raises itself.
+	internal PeerId Predictor { get; set; }
+
+	internal bool TracksPrediction => Predictor.IsValid;
+
+	// Set with it: what writes the activation data of the runs that client has too.
+	internal RunDataWriter? DataWriter { get; set; }
 
 	internal int UnpredictedDepth { get; set; }
 
+	// The UnpredictedDepth a run starts or ends at that the client predicting the entity starts or ends too, while it
+	// does. What that sets off, it sets off there as well.
+	internal int? SharedRunDepth { get; set; }
+
+	// Whether what happens to the entity now happens on the client predicting it too.
+	internal bool HappensOnOwner => !Owner.EffectsManager.FromOutside || SharedRunDepth == UnpredictedDepth;
+
 	// Set while the client predicting the entity starts a run the server started from outside the entity's tick.
 	internal bool ActivatingForServer { get; set; }
+
+	// Set with it for a run the server started in the entity's own tick.
+	internal bool IsStartingOwnRun { get; set; }
+
+	// On the client that predicts the entity: what its ticks showed once.
+	internal ShownLog? Shown { get; set; }
+
+	// Whether what happens to the entity now is its own tick's doing, which only the client predicting it shows it.
+	internal bool ShowsOwnTick => IsStartingOwnRun || Owner.EffectsManager.RaisesOwnTick;
 
 	// Set while a predicting client runs the entity's ticks again: the copies of the server's runs it shows aren't
 	// advanced again for ticks they already ran.
@@ -151,7 +186,7 @@ public class EntityAbilities(IForgeEntity owner)
 				return true;
 			}
 
-			foreach (AbilityHandle handle in _grantOrder)
+			foreach (AbilityHandle handle in GrantOrder)
 			{
 				if (handle.Ability?.IsChanging == true)
 				{
@@ -187,19 +222,8 @@ public class EntityAbilities(IForgeEntity owner)
 		IForgeEntity? source = null,
 		bool exactSourceMatch = false)
 	{
-		Ability? ability = GrantedAbilities.FirstOrDefault(
-			x => x?.Ability?.AbilityData == abilityData
-				&& (exactSourceMatch
-					? x.Ability?.SourceEntity == source
-					: source is null || x.Ability?.SourceEntity == source))?.Ability;
-		if (ability is not null)
-		{
-			abilityHandle = ability.Handle;
-			return true;
-		}
-
-		abilityHandle = null;
-		return false;
+		abilityHandle = FindGrant(abilityData, new EffectOwnership(null, source), exactSourceMatch)?.Handle;
+		return abilityHandle is not null;
 	}
 
 	/// <summary>
@@ -223,6 +247,7 @@ public class EntityAbilities(IForgeEntity owner)
 	{
 		TagContainer? requiredTags = withTags?.IsEmpty == false ? withTags : null;
 		TagContainer? blockingTags = withoutTags?.IsEmpty == false ? withoutTags : null;
+		ExceptionDispatchInfo? failure = null;
 
 		foreach (AbilityHandle? handle in GrantedAbilities.ToArray())
 		{
@@ -244,8 +269,17 @@ public class EntityAbilities(IForgeEntity owner)
 				continue;
 			}
 
-			ability.CancelAllInstances();
+			try
+			{
+				ability.CancelAllInstances();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -267,6 +301,7 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 
 		bool anyActivated = false;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < handles.Length; i++)
 		{
@@ -276,9 +311,17 @@ public class EntityAbilities(IForgeEntity owner)
 				continue;
 			}
 
-			anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], 0f);
+			try
+			{
+				anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], 0f);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
+		failure?.Throw();
 		return anyActivated;
 	}
 
@@ -310,6 +353,7 @@ public class EntityAbilities(IForgeEntity owner)
 		}
 
 		bool anyActivated = false;
+		ExceptionDispatchInfo? failure = null;
 
 		for (int i = 0; i < handles.Length; i++)
 		{
@@ -319,9 +363,17 @@ public class EntityAbilities(IForgeEntity owner)
 				continue;
 			}
 
-			anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], data, 0f);
+			try
+			{
+				anyActivated |= ability.TryActivateAbility(target, out failureFlags[i], data, 0f);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
+		failure?.Throw();
 		return anyActivated;
 	}
 
@@ -352,21 +404,34 @@ public class EntityAbilities(IForgeEntity owner)
 		IForgeEntity? targetEntity = null,
 		IForgeEntity? sourceEntity = null)
 	{
+		ExceptionDispatchInfo? failure = null;
 		AbilityHandle abilityHandle = GrantTransiently(
 			abilityData,
 			abilityLevel,
 			levelOverridePolicy,
 			sourceEntity,
-			out TransientGrantSource grantSource);
+			out TransientGrantSource grantSource,
+			ref failure);
 
-		bool activated = abilityHandle.TryActivate(out failureFlags, targetEntity);
+		bool activated = false;
+		failureFlags = AbilityActivationFailures.None;
 
-		RemoveGrantedAbility(abilityHandle, grantSource);
+		try
+		{
+			activated = abilityHandle.TryActivate(out failureFlags, targetEntity);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		RemoveGrantedAbility(abilityHandle, grantSource, ref failure);
 
 		// A still-valid handle is not proof this proc is alive: the same ability granted from another source shares
 		// one handle, which outlives the transient grant. Only this activation still running earns the output.
 		grantedAbility = activated && abilityHandle.IsActive ? abilityHandle : null;
 
+		failure?.Throw();
 		return activated;
 	}
 
@@ -405,21 +470,34 @@ public class EntityAbilities(IForgeEntity owner)
 		IForgeEntity? targetEntity = null,
 		IForgeEntity? sourceEntity = null)
 	{
+		ExceptionDispatchInfo? failure = null;
 		AbilityHandle abilityHandle = GrantTransiently(
 			abilityData,
 			abilityLevel,
 			levelOverridePolicy,
 			sourceEntity,
-			out TransientGrantSource grantSource);
+			out TransientGrantSource grantSource,
+			ref failure);
 
-		bool activated = abilityHandle.TryActivate(data, out failureFlags, targetEntity);
+		bool activated = false;
+		failureFlags = AbilityActivationFailures.None;
 
-		RemoveGrantedAbility(abilityHandle, grantSource);
+		try
+		{
+			activated = abilityHandle.TryActivate(data, out failureFlags, targetEntity);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		RemoveGrantedAbility(abilityHandle, grantSource, ref failure);
 
 		// A still-valid handle is not proof this proc is alive: the same ability granted from another source shares
 		// one handle, which outlives the transient grant. Only this activation still running earns the output.
 		grantedAbility = activated && abilityHandle.IsActive ? abilityHandle : null;
 
+		failure?.Throw();
 		return activated;
 	}
 
@@ -442,47 +520,15 @@ public class EntityAbilities(IForgeEntity owner)
 		LevelComparison levelOverridePolicy,
 		IForgeEntity? sourceEntity)
 	{
-		if (_tornDown)
-		{
-			return new AbilityHandle(null);
-		}
-
-		Ability? existingAbility =
-			GrantedAbilities.FirstOrDefault(x => x?.Ability?.AbilityData == abilityData)?.Ability;
-
-		if (existingAbility is not null && existingAbility.SourceEntity == sourceEntity)
-		{
-			bool wasInhibited = existingAbility.IsInhibited;
-			int previousLevel = existingAbility.Level;
-
-			_grantSources[existingAbility].Add(new PermanentGrantSource());
-
-			// If the ability was fully inhibited, this permanent grant should re-enable it.
-			existingAbility.IsInhibited = false;
-
-			bool shouldOverride =
-				(levelOverridePolicy.HasFlag(LevelComparison.Higher) && abilityLevel > existingAbility.Level) ||
-				(levelOverridePolicy.HasFlag(LevelComparison.Lower) && abilityLevel < existingAbility.Level) ||
-				(levelOverridePolicy.HasFlag(LevelComparison.Equal) && abilityLevel == existingAbility.Level);
-
-			if (shouldOverride)
-			{
-				existingAbility.Level = abilityLevel;
-			}
-
-			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel);
-
-			return existingAbility.Handle;
-		}
-
-		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
-		_grantedAbilities.Add(newAbility.Handle);
-		_grantOrder.Add(newAbility.Handle);
-		_grantSources[newAbility] = [new PermanentGrantSource()];
-
-		OnAbilityGranted?.Invoke(newAbility.Handle);
-
-		return newAbility.Handle;
+		ExceptionDispatchInfo? failure = null;
+		AbilityHandle abilityHandle = GrantPermanently(
+			abilityData,
+			abilityLevel,
+			levelOverridePolicy,
+			new EffectOwnership(null, sourceEntity),
+			ref failure);
+		failure?.Throw();
+		return abilityHandle;
 	}
 
 	/// <summary>
@@ -541,20 +587,33 @@ public class EntityAbilities(IForgeEntity owner)
 	/// <remarks>
 	/// Intended for entity teardown — respawn, pooling, or disposal — where the whole ability set goes away at once.
 	/// Active instances are cancelled immediately. Every caveat on <see cref="ClearAbility"/> applies to each ability.
+	/// A listener that throws does not keep the other abilities from being cleared, and the first exception is rethrown
+	/// after.
 	/// </remarks>
 	public void ClearAllAbilities()
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		// Copied because clearing an ability removes its handle from the backing list.
-		foreach (AbilityHandle abilityHandle in _grantOrder.ToArray())
+		foreach (AbilityHandle abilityHandle in GrantOrder.ToArray())
 		{
-			ClearAbility(abilityHandle);
+			try
+			{
+				ClearAbility(abilityHandle);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
 	/// Updates all active ability behaviors on the frame rail. Call this once per frame. A host with a fixed step
 	/// advances effects together with the fixed rail through <see cref="EntitySimulation"/>; one without calls
-	/// <see cref="Effects.EffectsManager.UpdateEffects(double)"/> alongside this.
+	/// <see cref="EffectsManager.UpdateEffects(double)"/> alongside this.
 	/// </summary>
 	/// <param name="deltaTime">The time elapsed since the last update, in seconds.</param>
 	public void UpdateAbilities(double deltaTime)
@@ -564,27 +623,41 @@ public class EntityAbilities(IForgeEntity owner)
 			return;
 		}
 
-		try
-		{
-			for (int i = 0; i < _updateBuffer.Count; i++)
-			{
-				AbilityHandle handle = _updateBuffer[i];
+		ExceptionDispatchInfo? failure = null;
 
-				if (_grantedAbilities.Contains(handle))
-				{
-					handle.Ability?.UpdateBehaviors(deltaTime);
-				}
+		for (int i = 0; i < _updateBuffer.Count; i++)
+		{
+			AbilityHandle handle = _updateBuffer[i];
+
+			if (!_grantedAbilities.Contains(handle))
+			{
+				continue;
 			}
 
-			for (int i = 0; i < _remoteBehaviors.Count; i++)
+			try
+			{
+				handle.Ability?.UpdateBehaviors(deltaTime);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		for (int i = 0; i < _remoteBehaviors.Count; i++)
+		{
+			try
 			{
 				_remoteBehaviors[i].OnUpdate(deltaTime);
 			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
-		finally
-		{
-			_updating = false;
-		}
+
+		_updating = false;
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -605,6 +678,8 @@ public class EntityAbilities(IForgeEntity owner)
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			for (int i = 0; i < _updateBuffer.Count; i++)
@@ -615,19 +690,35 @@ public class EntityAbilities(IForgeEntity owner)
 				// ability that is no longer granted should not be advanced.
 				if (_grantedAbilities.Contains(handle))
 				{
-					handle.Ability?.FixedUpdateBehaviors(deltaTime);
+					try
+					{
+						handle.Ability?.FixedUpdateBehaviors(deltaTime);
+					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 				}
 			}
 
 			for (int i = 0; !IsReplaying && i < _remoteBehaviors.Count; i++)
 			{
-				_remoteBehaviors[i].OnFixedUpdate(deltaTime);
+				try
+				{
+					_remoteBehaviors[i].OnFixedUpdate(deltaTime);
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 		}
 		finally
 		{
 			_updating = false;
 		}
+
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -701,6 +792,78 @@ public class EntityAbilities(IForgeEntity owner)
 		failure?.Throw();
 	}
 
+	// Whether nothing but a single activation grants an ability, which goes once its run ends.
+	internal static bool IsLeaving(IReadOnlyList<IAbilityGrantSource> grantSources)
+	{
+		for (int i = 0; i < grantSources.Count; i++)
+		{
+			if (grantSources[i] is not TransientGrantSource)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// Whether these grants, on the client predicting the entity, stand for the server's.
+	internal static bool AreGrantsAs(IReadOnlyList<IAbilityGrantSource> grantSources, in ServerGrants server)
+	{
+		if (IsLeaving(grantSources))
+		{
+			return server.IsLeaving;
+		}
+
+		bool isPermanent = false;
+		bool hasShared = false;
+		bool? areHiddenInhibited = null;
+
+		for (int i = 0; i < grantSources.Count; i++)
+		{
+			switch (grantSources[i])
+			{
+				case PermanentGrantSource:
+					isPermanent = true;
+					break;
+
+				case ServerGrantSource { StandsIn: false } hidden:
+					areHiddenInhibited = hidden.IsInhibited;
+					break;
+
+				case ServerGrantSource standIn when standIn.IsInhibited != server.AreSharedInhibited:
+					return false;
+
+				case not TransientGrantSource:
+					hasShared = true;
+					break;
+			}
+		}
+
+		return isPermanent == server.IsPermanent
+			&& areHiddenInhibited == server.AreHiddenInhibited
+			&& (hasShared || server.AreSharedInhibited is null);
+	}
+
+	internal void ForgetGrantsInTick()
+	{
+		_grantedInTick.Clear();
+	}
+
+	// Begins another setup, which goes on from the abilities the entity keeps from the last one.
+	internal void BeginSetup()
+	{
+		_grantedInSetup.Clear();
+
+		foreach (AbilityHandle handle in GrantOrder)
+		{
+			if (handle.Ability is { GrantKey: { Tick: < 0 } key } ability)
+			{
+				_grantedInSetup[ability.AbilityData] =
+					Math.Max(_grantedInSetup.GetValueOrDefault(ability.AbilityData), key.Sequence + 1);
+			}
+		}
+	}
+
 	internal void RetireBehavior(IAbilityBehavior behavior)
 	{
 		_retiredBehaviors.Add(behavior);
@@ -709,7 +872,7 @@ public class EntityAbilities(IForgeEntity owner)
 	// The behaviors the abilities' running instances run, in grant order and then start order, with their contexts.
 	internal void AddRunningBehaviors(List<Ability.BehaviorBinding> behaviors)
 	{
-		foreach (AbilityHandle handle in _grantOrder)
+		foreach (AbilityHandle handle in GrantOrder)
 		{
 			handle.Ability?.AddRunningBehaviors(behaviors);
 		}
@@ -743,6 +906,8 @@ public class EntityAbilities(IForgeEntity owner)
 			return;
 		}
 
+		ExceptionDispatchInfo? failure = null;
+
 		try
 		{
 			for (int i = 0; i < _updateBuffer.Count; i++)
@@ -752,6 +917,7 @@ public class EntityAbilities(IForgeEntity owner)
 				// Re-checked because an ability activated earlier in this walk may have removed this one.
 				if (!_grantedAbilities.Contains(handle)
 					|| handle.Ability is not Ability ability
+					|| ability.GrantTick >= Owner.EffectsManager.Tick
 					|| ability.AbilityData.InputBinding is not AbilityInputBinding binding)
 				{
 					continue;
@@ -770,7 +936,14 @@ public class EntityAbilities(IForgeEntity owner)
 
 				if (changed)
 				{
-					binding.Activate(ability, input);
+					try
+					{
+						binding.Activate(ability, input);
+					}
+					catch (Exception exception)
+					{
+						failure ??= ExceptionDispatchInfo.Capture(exception);
+					}
 				}
 			}
 		}
@@ -778,6 +951,70 @@ public class EntityAbilities(IForgeEntity owner)
 		{
 			_updating = false;
 		}
+
+		failure?.Throw();
+	}
+
+	// The ability the ownership's source granted, whether or not this machine has that source. Without an exact match,
+	// an ownership with no source finds one from any.
+	internal Ability? FindGrant(AbilityData abilityData, EffectOwnership grantedBy, bool exactSourceMatch = true)
+	{
+		bool isFromAny = !exactSourceMatch
+			&& grantedBy.Source is null
+			&& !grantedBy.SourceId.IsValid
+			&& !grantedBy.HasUnnamedSource;
+
+		return GrantOrder.Find(x => x.Ability!.AbilityData == abilityData
+			&& (isFromAny || x.Ability.IsGrantedBy(grantedBy)))?.Ability;
+	}
+
+	// A listener that throws doesn't keep an ability from being granted, so whoever has to take the grant back or start
+	// the ability needs its handle all the same: the first exception is handed back next to it.
+	internal AbilityHandle GrantPermanently(
+		AbilityData abilityData,
+		int abilityLevel,
+		LevelComparison levelOverridePolicy,
+		EffectOwnership grantedBy,
+		ref ExceptionDispatchInfo? failure)
+	{
+		if (_tornDown)
+		{
+			return new AbilityHandle(null);
+		}
+
+		GrantKey? grantKey = NextGrantKey(abilityData);
+
+		if (FindGrant(abilityData, grantedBy) is Ability existingAbility)
+		{
+			bool wasInhibited = existingAbility.IsInhibited;
+			int previousLevel = existingAbility.Level;
+
+			_grantSources[existingAbility].Add(new PermanentGrantSource());
+
+			// If the ability was fully inhibited, this permanent grant should re-enable it.
+			existingAbility.IsInhibited = false;
+
+			bool shouldOverride =
+				(levelOverridePolicy.HasFlag(LevelComparison.Higher) && abilityLevel > existingAbility.Level) ||
+				(levelOverridePolicy.HasFlag(LevelComparison.Lower) && abilityLevel < existingAbility.Level) ||
+				(levelOverridePolicy.HasFlag(LevelComparison.Equal) && abilityLevel == existingAbility.Level);
+
+			ExceptionDispatchInfo? leveling = shouldOverride ? existingAbility.SetLevel(abilityLevel) : null;
+			failure ??= leveling;
+			NotifyStateChanged();
+			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel, ref failure);
+
+			return existingAbility.Handle;
+		}
+
+		return Add(
+			abilityData,
+			abilityLevel,
+			[new PermanentGrantSource()],
+			false,
+			grantedBy,
+			grantKey,
+			ref failure).Handle;
 	}
 
 	internal AbilityHandle GrantAbility(
@@ -785,22 +1022,28 @@ public class EntityAbilities(IForgeEntity owner)
 		int abilityLevel,
 		LevelComparison levelOverridePolicy,
 		IAbilityGrantSource grantSource,
-		IForgeEntity? sourceEntity)
+		EffectOwnership grantedBy,
+		ref ExceptionDispatchInfo? failure)
 	{
 		if (_tornDown)
 		{
 			return new AbilityHandle(null);
 		}
 
-		Ability? existingAbility =
-			GrantedAbilities.FirstOrDefault(x => x?.Ability?.AbilityData == abilityData)?.Ability;
+		GrantKey? grantKey = NextGrantKey(abilityData);
 
-		if (existingAbility is not null && existingAbility.SourceEntity == sourceEntity)
+		if (FindGrant(abilityData, grantedBy) is Ability existingAbility)
 		{
 			bool wasInhibited = existingAbility.IsInhibited;
 			int previousLevel = existingAbility.Level;
 
-			// Ability already granted, just add the new source to the mapping.
+			// Ability already granted, just add the new source to the mapping, in the place of what stood for it. What
+			// grants it for one activation stands for nothing.
+			if (grantSource is not TransientGrantSource)
+			{
+				_grantSources[existingAbility].RemoveAll(x => x is ServerGrantSource { StandsIn: true });
+			}
+
 			_grantSources[existingAbility].Add(grantSource);
 
 			// If the ability was fully inhibited, this new grant may need to re-enable it.
@@ -811,28 +1054,148 @@ public class EntityAbilities(IForgeEntity owner)
 				(levelOverridePolicy.HasFlag(LevelComparison.Lower) && abilityLevel < existingAbility.Level) ||
 				(levelOverridePolicy.HasFlag(LevelComparison.Equal) && abilityLevel == existingAbility.Level);
 
-			if (shouldOverride)
-			{
-				existingAbility.Level = abilityLevel;
-			}
-
-			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel);
+			ExceptionDispatchInfo? leveling = shouldOverride ? existingAbility.SetLevel(abilityLevel) : null;
+			failure ??= leveling;
+			NotifyStateChanged();
+			NotifyAbilityChanged(existingAbility, wasInhibited, previousLevel, ref failure);
 
 			return existingAbility.Handle;
 		}
 
-		var newAbility = new Ability(Owner, abilityData, abilityLevel, sourceEntity);
-		_grantedAbilities.Add(newAbility.Handle);
-		_grantOrder.Add(newAbility.Handle);
-		_grantSources[newAbility] = [grantSource];
+		return Add(
+			abilityData,
+			abilityLevel,
+			[grantSource],
+			grantSource.IsInhibited,
+			grantedBy,
+			grantKey,
+			ref failure).Handle;
+	}
 
-		// Set before announcing the grant, so the handle already reports its settled inhibition state and an inhibited
-		// grant never reads as a change to an ability nobody has been told about yet.
-		newAbility.IsInhibited = grantSource.IsInhibited;
+	// Grants an ability the server says the entity has, on the client predicting the entity, by all that grants it
+	// there, so what hears of the grant finds it whole.
+	internal void GrantForServer(
+		AbilityData abilityData,
+		uint serverNumber,
+		int level,
+		bool isInhibited,
+		in ServerGrants server,
+		EffectOwnership grantedBy,
+		long? grantTick = null)
+	{
+		List<IAbilityGrantSource> grantSources = [];
 
-		OnAbilityGranted?.Invoke(newAbility.Handle);
+		if (server.IsLeaving)
+		{
+			grantSources.Add(new ServerGrantSource(isInhibited, standsIn: true));
+		}
+		else
+		{
+			TakeServerGrants(grantSources, server);
+		}
 
-		return newAbility.Handle;
+		ExceptionDispatchInfo? failure = null;
+		Add(
+			abilityData,
+			level,
+			grantSources,
+			isInhibited,
+			grantedBy,
+			grantKey: null,
+			ref failure,
+			serverNumber,
+			grantTick);
+		failure?.Throw();
+	}
+
+	// Makes an ability stand as it does on the server, on the client predicting the entity. A listener that throws as
+	// its runs end doesn't keep it from the rest.
+	internal void TakeServerState(
+		Ability ability,
+		int level,
+		bool isInhibited,
+		bool runsInhibited,
+		in ServerGrants server)
+	{
+		ExceptionDispatchInfo? failure = null;
+
+		if (isInhibited && !runsInhibited)
+		{
+			try
+			{
+				ability.CancelAllInstances();
+			}
+			catch (Exception exception)
+			{
+				failure = ExceptionDispatchInfo.Capture(exception);
+			}
+
+			if (!ability.Handle.IsValid)
+			{
+				failure?.Throw();
+				return;
+			}
+		}
+
+		List<IAbilityGrantSource> grantSources = _grantSources[ability];
+		bool wasInhibited = ability.IsInhibited;
+		int previousLevel = ability.Level;
+
+		if (level != previousLevel)
+		{
+			ExceptionDispatchInfo? raising = ability.SetLevel(level);
+			failure ??= raising;
+		}
+
+		ability.IsInhibited = isInhibited;
+
+		// One that goes once its run ends keeps its grants until its run is in.
+		if (!server.IsLeaving)
+		{
+			TakeServerGrants(grantSources, server);
+		}
+
+		NotifyAbilityChanged(ability, wasInhibited, previousLevel, ref failure);
+		failure?.Throw();
+	}
+
+	// Leaves an ability to finish its run and go, as the server did, on the client predicting the entity.
+	internal void LeaveForServer(Ability ability)
+	{
+		if (ability.IsActive && !IsLeaving(_grantSources[ability]))
+		{
+			RemoveGrantSources(ability.Handle, AbilityDeactivationPolicy.RemoveOnEnd, permanentOnly: false);
+		}
+	}
+
+	// Puts these abilities in this order, in the places they have among the entity's, and has their triggers answer in
+	// it too: the entity takes hold of everything again, as a restore has it. The first exception is handed back.
+	internal ExceptionDispatchInfo? OrderGrants(IReadOnlyCollection<Ability> abilities)
+	{
+		var order = new Queue<Ability>(abilities);
+
+		for (int i = 0; i < GrantOrder.Count; i++)
+		{
+			if (abilities.Contains(GrantOrder[i].Ability))
+			{
+				GrantOrder[i] = order.Dequeue().Handle;
+			}
+		}
+
+		Ability[] triggered = [.. abilities.Where(x => x.AbilityData.AbilityTriggerData is not null)];
+		long[] holds = [.. triggered.Select(x => x.HoldOrder).Order()];
+
+		if (triggered.Select(x => x.HoldOrder).SequenceEqual(holds))
+		{
+			return null;
+		}
+
+		for (int i = 0; i < triggered.Length; i++)
+		{
+			triggered[i].HoldOrder = holds[i];
+		}
+
+		return EntitySimulation.RestoreSnapshots([Owner], [EntitySimulation.CaptureSnapshot(Owner)]);
 	}
 
 	// Clears every ability and refuses every grant from then on, so nothing an ending ability or effect grants outlives
@@ -843,34 +1206,93 @@ public class EntityAbilities(IForgeEntity owner)
 		ClearAllAbilities();
 	}
 
-	internal void RemoveGrantedAbility(AbilityHandle abilityHandle, IAbilityGrantSource grantSource)
+	internal void RemoveGrantedAbility(
+		AbilityHandle abilityHandle,
+		IAbilityGrantSource grantSource,
+		ref ExceptionDispatchInfo? failure)
 	{
-		RemoveGrantedAbility(GrantedAbilities.FirstOrDefault(x => x == abilityHandle)?.Ability, grantSource);
-	}
-
-	internal void RemoveGrantedAbility(Ability? abilityToRemove, IAbilityGrantSource grantSource)
-	{
-		if (abilityToRemove is null)
+		if (GrantedAbilities.FirstOrDefault(x => x == abilityHandle)?.Ability is not Ability abilityToRemove)
 		{
 			return;
 		}
 
-		RemoveGrantSource(abilityToRemove, grantSource, grantSource.RemovalPolicy, grantSource.InhibitionPolicy);
+		RemoveGrantSource(
+			abilityToRemove,
+			grantSource,
+			grantSource.RemovalPolicy,
+			grantSource.InhibitionPolicy,
+			ref failure);
 	}
 
-	internal void InhibitGrantedAbility(AbilityHandle abilityHandle, IAbilityGrantSource grantSource)
+	internal void InhibitGrantedAbility(
+		AbilityHandle abilityHandle,
+		IAbilityGrantSource grantSource,
+		ref ExceptionDispatchInfo? failure)
 	{
-		InhibitGrantedAbility(GrantedAbilities.FirstOrDefault(x => x == abilityHandle)?.Ability, grantSource);
-	}
-
-	internal void InhibitGrantedAbility(Ability? abilityToInhibit, IAbilityGrantSource grantSource)
-	{
-		if (abilityToInhibit is null || grantSource.InhibitionPolicy == AbilityDeactivationPolicy.Ignore)
+		if (GrantedAbilities.FirstOrDefault(x => x == abilityHandle)?.Ability is not Ability abilityToInhibit)
 		{
 			return;
 		}
 
-		InhibitAbilityBasedOnPolicy(abilityToInhibit, grantSource.InhibitionPolicy);
+		InhibitAbilityBasedOnPolicy(abilityToInhibit, grantSource.InhibitionPolicy, ref failure);
+	}
+
+	// An ability whose last grant is gone may still finish what it runs, under RemoveOnEnd.
+	internal bool IsGranted(Ability ability)
+	{
+		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? sources) && sources.Count > 0;
+	}
+
+	internal bool IsGrantedAs(Ability ability, in ServerGrants server)
+	{
+		return AreGrantsAs(_grantSources[ability], server);
+	}
+
+	// What grants the ability, but for a single activation, as the client predicting the entity hears it. The owner
+	// has the effects this says.
+	internal ServerGrants GrantsForOwner(Ability ability, Func<ActiveEffect, bool> ownerHas)
+	{
+		List<IAbilityGrantSource> grantSources = _grantSources[ability];
+		bool isPermanent = grantSources.Exists(x => x is PermanentGrantSource);
+		List<IAbilityGrantSource> rest =
+			grantSources.FindAll(x => x is not (PermanentGrantSource or TransientGrantSource));
+		List<IAbilityGrantSource> hidden = rest.FindAll(x => !OwnerHas(x));
+		rest.RemoveAll(hidden.Contains);
+
+		return new ServerGrants(
+			isPermanent,
+			rest.Count > 0 ? AreInhibited(rest) : null,
+			hidden.Count > 0 ? AreInhibited(hidden) : null);
+
+		bool OwnerHas(IAbilityGrantSource grantSource)
+		{
+			return grantSource switch
+			{
+				EffectGrantSource { EffectHandle.ActiveEffect: ActiveEffect effect } => ownerHas(effect),
+				StatescriptGrantSource granted => granted.OwnerHas,
+				_ => false,
+			};
+		}
+	}
+
+	// Whether what a run of an entity does to this one now happens on the client predicting this one too. That client
+	// runs what another entity does in this one's ticks and shared runs, unless the server alone runs it or the other
+	// is a networked one it doesn't predict.
+	internal bool HappensOnOwnerFrom(EntityAbilities actor)
+	{
+		return actor == this
+			? HappensOnOwner
+			: (Owner.EffectsManager.RaisesOwnTick || SharedRunDepth == UnpredictedDepth)
+				&& actor.UnpredictedDepth == 0
+				&& (actor.Predictor == Predictor || !actor.Owner.NetworkId.IsValid);
+	}
+
+	// Returns what the exit puts back.
+	internal int? EnterRunChange(bool runsOnOwner)
+	{
+		int? outer = SharedRunDepth;
+		SharedRunDepth = runsOnOwner ? UnpredictedDepth : null;
+		return outer;
 	}
 
 	internal void BeginChange()
@@ -883,14 +1305,19 @@ public class EntityAbilities(IForgeEntity owner)
 		_changeDepth--;
 	}
 
-	internal void NotifyAbilityEnded(AbilityEndedData abilityEndedData)
+	internal void NotifyAbilityEnded(AbilityEndedData abilityEndedData, ref ExceptionDispatchInfo? failure)
 	{
-		OnAbilityEnded?.Invoke(abilityEndedData);
+		Listeners.Raise(OnAbilityEnded, abilityEndedData, ref failure);
+	}
+
+	internal void NotifyStateChanged()
+	{
+		OnStateChanged?.Invoke();
 	}
 
 	internal void NotifyAbilityActivated(AbilityHandle abilityHandle)
 	{
-		OnAbilityActivated?.Invoke(abilityHandle);
+		Listeners.Raise(OnAbilityActivated, abilityHandle);
 	}
 
 	// A refusal changes nothing, so the ticks a correction runs again only repeat the ones already raised.
@@ -898,17 +1325,17 @@ public class EntityAbilities(IForgeEntity owner)
 	{
 		if (!IsReplaying)
 		{
-			OnAbilityActivationFailed?.Invoke(abilityHandle, failureFlags);
+			Listeners.Raise(OnAbilityActivationFailed, abilityHandle, failureFlags);
 		}
 	}
 
 	internal EntityAbilitiesSnapshot CaptureSnapshot()
 	{
-		var abilities = new GrantedAbilitySnapshot[_grantOrder.Count];
+		var abilities = new GrantedAbilitySnapshot[GrantOrder.Count];
 
 		for (int i = 0; i < abilities.Length; i++)
 		{
-			Ability ability = _grantOrder[i].Ability!;
+			Ability ability = GrantOrder[i].Ability!;
 			abilities[i] = new GrantedAbilitySnapshot(ability, [.. _grantSources[ability]], ability.CaptureSnapshot());
 		}
 
@@ -919,7 +1346,7 @@ public class EntityAbilities(IForgeEntity owner)
 	// since the snapshot is dropped with its handle freed.
 	internal void RestoreSnapshot(EntityAbilitiesSnapshot snapshot)
 	{
-		foreach (AbilityHandle handle in _grantOrder)
+		foreach (AbilityHandle handle in GrantOrder)
 		{
 			Ability ability = handle.Ability!;
 
@@ -929,28 +1356,69 @@ public class EntityAbilities(IForgeEntity owner)
 			}
 		}
 
-		_grantOrder.Clear();
+		GrantOrder.Clear();
 		_grantedAbilities.Clear();
 		_grantSources.Clear();
 
 		foreach (GrantedAbilitySnapshot granted in snapshot.Abilities)
 		{
 			granted.Ability.RestoreSnapshot(granted.State);
-			_grantOrder.Add(granted.Ability.Handle);
+
+			// Only a run that ended since, which the snapshot left out, kept it from being removed.
+			if (granted.GrantSources.Length == 0 && !granted.Ability.IsActive)
+			{
+				granted.Ability.Drop();
+				continue;
+			}
+
+			GrantOrder.Add(granted.Ability.Handle);
 			_grantedAbilities.Add(granted.Ability.Handle);
 			_grantSources[granted.Ability] = [.. granted.GrantSources];
 		}
 
 		_removeAbility = snapshot.RemoveAbility;
 		_inhibitAbility = snapshot.InhibitAbility;
+		NotifyStateChanged();
 	}
 
 	internal void AddHolds(List<EntityHold> holds)
 	{
-		foreach (AbilityHandle handle in _grantOrder)
+		foreach (AbilityHandle handle in GrantOrder)
 		{
 			handle.Ability!.AddHolds(holds);
 		}
+	}
+
+	// Has the sources be the ones the server says. What grants an ability there may not be here.
+	private static void TakeServerGrants(List<IAbilityGrantSource> grantSources, in ServerGrants server)
+	{
+		grantSources.RemoveAll(x => x is ServerGrantSource);
+
+		if (!server.IsPermanent)
+		{
+			grantSources.RemoveAll(x => x is PermanentGrantSource);
+		}
+		else if (!grantSources.Exists(x => x is PermanentGrantSource))
+		{
+			grantSources.Add(new PermanentGrantSource());
+		}
+
+		if (server.AreSharedInhibited is bool areSharedInhibited
+			&& !grantSources.Exists(x => x is not (PermanentGrantSource or TransientGrantSource)))
+		{
+			grantSources.Add(new ServerGrantSource(areSharedInhibited, standsIn: true));
+		}
+
+		if (server.AreHiddenInhibited is bool areHiddenInhibited)
+		{
+			grantSources.Add(new ServerGrantSource(areHiddenInhibited, standsIn: false));
+		}
+	}
+
+	private static bool AreInhibited(List<IAbilityGrantSource> grantSources)
+	{
+		return grantSources.TrueForAll(
+			x => x.IsInhibited && x.InhibitionPolicy != AbilityDeactivationPolicy.Ignore);
 	}
 
 	private static bool MatchesTags(Ability ability, TagContainer tagsToActivate)
@@ -981,7 +1449,7 @@ public class EntityAbilities(IForgeEntity owner)
 		_updating = true;
 
 		_updateBuffer.Clear();
-		_updateBuffer.AddRange(_grantOrder);
+		_updateBuffer.AddRange(GrantOrder);
 
 		return true;
 	}
@@ -1011,7 +1479,8 @@ public class EntityAbilities(IForgeEntity owner)
 		int abilityLevel,
 		LevelComparison levelOverridePolicy,
 		IForgeEntity? sourceEntity,
-		out TransientGrantSource grantSource)
+		out TransientGrantSource grantSource,
+		ref ExceptionDispatchInfo? failure)
 	{
 		grantSource = new TransientGrantSource();
 
@@ -1020,7 +1489,56 @@ public class EntityAbilities(IForgeEntity owner)
 			abilityLevel,
 			levelOverridePolicy,
 			grantSource,
-			sourceEntity);
+			new EffectOwnership(null, sourceEntity),
+			ref failure);
+	}
+
+	private GrantKey? NextGrantKey(AbilityData abilityData)
+	{
+		bool isFromOutside = Owner.EffectsManager.FromOutside;
+
+		if (isFromOutside && (IsPredicted || OnStateChanged is not null))
+		{
+			return null;
+		}
+
+		long tick = isFromOutside ? -1 : Owner.EffectsManager.Tick;
+		Dictionary<AbilityData, int> granted = tick < 0 ? _grantedInSetup : _grantedInTick;
+		int sequence = granted.GetValueOrDefault(abilityData);
+		granted[abilityData] = sequence + 1;
+		return new GrantKey(tick, sequence);
+	}
+
+	private Ability Add(
+		AbilityData abilityData,
+		int level,
+		List<IAbilityGrantSource> grantSources,
+		bool isInhibited,
+		EffectOwnership grantedBy,
+		GrantKey? grantKey,
+		ref ExceptionDispatchInfo? failure,
+		uint serverNumber = 0,
+		long? grantTick = null)
+	{
+		var ability = new Ability(Owner, abilityData, level, grantedBy)
+		{
+			Number = ++_lastNumber,
+			ServerNumber = serverNumber,
+			GrantTick = grantTick,
+			GrantKey = grantKey,
+
+			// Set before announcing the grant, so the handle already reports its settled inhibition state and an
+			// inhibited grant never reads as a change to an ability nobody has been told about yet.
+			IsInhibited = isInhibited,
+		};
+
+		_grantedAbilities.Add(ability.Handle);
+		GrantOrder.Add(ability.Handle);
+		_grantSources[ability] = grantSources;
+		NotifyStateChanged();
+		Listeners.Raise(OnAbilityGranted, ability.Handle, static x => x.IsValid, ref failure);
+
+		return ability;
 	}
 
 	private bool RemoveGrantSources(
@@ -1060,17 +1578,23 @@ public class EntityAbilities(IForgeEntity owner)
 				return false;
 			}
 
-			ApplyRemovalPolicy(ability, removalPolicy);
+			ExceptionDispatchInfo? removing = null;
+			ApplyRemovalPolicy(ability, removalPolicy, ref removing);
+			removing?.Throw();
 			return true;
 		}
+
+		ExceptionDispatchInfo? failure = null;
 
 		foreach (IAbilityGrantSource grantSource in sourcesToRemove)
 		{
 			// The revocation's own policy drives inhibition too. Reading it off the departing source would be wrong
 			// here: a PermanentGrantSource carries Ignore, so an ability left with nothing but inhibited effect
 			// grants would silently stay enabled.
-			RemoveGrantSource(ability, grantSource, removalPolicy, removalPolicy);
+			RemoveGrantSource(ability, grantSource, removalPolicy, removalPolicy, ref failure);
 		}
+
+		failure?.Throw();
 
 		return true;
 	}
@@ -1079,7 +1603,8 @@ public class EntityAbilities(IForgeEntity owner)
 		Ability abilityToRemove,
 		IAbilityGrantSource grantSource,
 		AbilityDeactivationPolicy removalPolicy,
-		AbilityDeactivationPolicy inhibitionPolicy)
+		AbilityDeactivationPolicy inhibitionPolicy,
+		ref ExceptionDispatchInfo? failure)
 	{
 		if (removalPolicy == AbilityDeactivationPolicy.Ignore)
 		{
@@ -1095,48 +1620,75 @@ public class EntityAbilities(IForgeEntity owner)
 
 		if (grantSources.Count > 0)
 		{
+			NotifyStateChanged();
+
 			if (CheckIsInhibited(abilityToRemove))
 			{
-				InhibitAbilityBasedOnPolicy(abilityToRemove, inhibitionPolicy);
+				InhibitAbilityBasedOnPolicy(abilityToRemove, inhibitionPolicy, ref failure);
 			}
 
 			return;
 		}
 
-		ApplyRemovalPolicy(abilityToRemove, removalPolicy);
+		NotifyStateChanged();
+		ApplyRemovalPolicy(abilityToRemove, removalPolicy, ref failure);
 	}
 
 	// Settles an ability that has no grant sources left, per the policy that took the last one away.
-	private void ApplyRemovalPolicy(Ability abilityToRemove, AbilityDeactivationPolicy removalPolicy)
+	private void ApplyRemovalPolicy(
+		Ability abilityToRemove,
+		AbilityDeactivationPolicy removalPolicy,
+		ref ExceptionDispatchInfo? failure)
 	{
 		switch (removalPolicy)
 		{
 			case AbilityDeactivationPolicy.CancelImmediately:
-				if (abilityToRemove.IsActive)
+				try
 				{
 					// Every instance goes, not just the most recent one. The ability is about to leave the manager, so
 					// a surviving instance would keep its activation owned and blocked tags on the entity with nothing
 					// left to end it, and would stop being updated since UpdateAbilities iterates GrantedAbilities.
 					abilityToRemove.CancelAllInstances();
 				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 
-				RemoveAbility(abilityToRemove);
+				// One that was already ending or starting goes once that's done, and so does one a listener granted and
+				// started again, then left to finish.
+				RemoveOnceEnded(abilityToRemove, ref failure);
 				return;
 
 			case AbilityDeactivationPolicy.RemoveOnEnd:
-				if (abilityToRemove.IsActive)
-				{
-					_removeAbility = RemoveAbility;
-					abilityToRemove.OnAbilityDeactivated += _removeAbility;
-					return;
-				}
-
-				RemoveAbility(abilityToRemove);
+				RemoveOnceEnded(abilityToRemove, ref failure);
 				return;
 		}
 	}
 
-	private void InhibitAbilityBasedOnPolicy(Ability abilityToInhibit, AbilityDeactivationPolicy inhibitionPolicy)
+	private void RemoveOnceEnded(Ability abilityToRemove, ref ExceptionDispatchInfo? failure)
+	{
+		if (abilityToRemove.IsActive)
+		{
+			_removeAbility = RemoveAbility;
+			abilityToRemove.OnAbilityDeactivated += _removeAbility;
+			return;
+		}
+
+		try
+		{
+			RemoveAbility(abilityToRemove);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+	}
+
+	private void InhibitAbilityBasedOnPolicy(
+		Ability abilityToInhibit,
+		AbilityDeactivationPolicy inhibitionPolicy,
+		ref ExceptionDispatchInfo? failure)
 	{
 		switch (inhibitionPolicy)
 		{
@@ -1144,12 +1696,16 @@ public class EntityAbilities(IForgeEntity owner)
 				return;
 
 			case AbilityDeactivationPolicy.CancelImmediately:
-				if (abilityToInhibit.IsActive)
+				try
 				{
 					abilityToInhibit.CancelAllInstances();
 				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 
-				InhibitAbility(abilityToInhibit);
+				InhibitAbility(abilityToInhibit, ref failure);
 				return;
 
 			case AbilityDeactivationPolicy.RemoveOnEnd:
@@ -1190,26 +1746,34 @@ public class EntityAbilities(IForgeEntity owner)
 		try
 		{
 			abilityToRemove.Cleanup();
-
-			// Raised before the handle is freed, so handlers can still read what went away.
-			OnAbilityRemoved?.Invoke(abilityToRemove.Handle);
-
-			abilityToRemove.Handle.Free();
 			_grantedAbilities.Remove(abilityToRemove.Handle);
-			_grantOrder.Remove(abilityToRemove.Handle);
+			GrantOrder.Remove(abilityToRemove.Handle);
+			NotifyStateChanged();
 
 			// The ability is gone for good, so its now-empty entry goes too. Leaving it behind roots the dead Ability
 			// as a dictionary key for the lifetime of the entity, and a revoke/re-grant cycle repeats that without
 			// bound.
 			_grantSources.Remove(abilityToRemove);
+
+			// Raised once the ability is off the entity, so a handler that grants it again adds a new one, and before
+			// the handle is freed, so handlers can still read what went away.
+			Listeners.Raise(OnAbilityRemoved, abilityToRemove.Handle);
 		}
 		finally
 		{
+			abilityToRemove.Handle.Free();
 			_changeDepth--;
 		}
 	}
 
 	private void InhibitAbility(Ability abilityToInhibit)
+	{
+		ExceptionDispatchInfo? failure = null;
+		InhibitAbility(abilityToInhibit, ref failure);
+		failure?.Throw();
+	}
+
+	private void InhibitAbility(Ability abilityToInhibit, ref ExceptionDispatchInfo? failure)
 	{
 		if (_inhibitAbility is not null)
 		{
@@ -1221,19 +1785,23 @@ public class EntityAbilities(IForgeEntity owner)
 
 		abilityToInhibit.IsInhibited = CheckIsInhibited(abilityToInhibit);
 
-		NotifyAbilityChanged(abilityToInhibit, wasInhibited, abilityToInhibit.Level);
+		NotifyStateChanged();
+		NotifyAbilityChanged(abilityToInhibit, wasInhibited, abilityToInhibit.Level, ref failure);
 	}
 
-	private void NotifyAbilityChanged(Ability ability, bool wasInhibited, int previousLevel)
+	private void NotifyAbilityChanged(
+		Ability ability,
+		bool wasInhibited,
+		int previousLevel,
+		ref ExceptionDispatchInfo? failure)
 	{
 		// Announces a change only when one of the two observable pieces of ability state actually moved: the grant
-		// paths run unconditionally, and a repeat grant that overrides nothing must stay silent.
-		if (ability.IsInhibited == wasInhibited && ability.Level == previousLevel)
+		// paths run unconditionally, and a repeat grant that overrides nothing must stay silent. A handler of the new
+		// level can have taken the ability away.
+		if (ability.Handle.IsValid && (ability.IsInhibited != wasInhibited || ability.Level != previousLevel))
 		{
-			return;
+			Listeners.Raise(OnAbilityChanged, ability.Handle, static x => x.IsValid, ref failure);
 		}
-
-		OnAbilityChanged?.Invoke(ability.Handle);
 	}
 
 	private bool CheckIsInhibited(Ability ability)
@@ -1243,7 +1811,6 @@ public class EntityAbilities(IForgeEntity owner)
 		// Ignore, since that policy means the grant does not react to its effect being inhibited at all.
 		return _grantSources.TryGetValue(ability, out List<IAbilityGrantSource>? grantSources)
 			&& grantSources.Count > 0
-			&& grantSources.TrueForAll(
-				source => source.IsInhibited && source.InhibitionPolicy != AbilityDeactivationPolicy.Ignore);
+			&& AreInhibited(grantSources);
 	}
 }

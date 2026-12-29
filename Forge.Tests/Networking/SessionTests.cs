@@ -92,6 +92,51 @@ public class SessionTests
 
 	[Fact]
 	[Trait("Networking", "Session")]
+	public void A_refused_client_leaves_after_the_linger_though_a_listener_throws()
+	{
+		var network = new LoopbackNetwork();
+		NetworkSession server = Server(network);
+		server.PeerRefused += (_, _) => throw new InvalidOperationException("listener");
+		INetworkTransport raw = network.Connect();
+		var writer = new BitWriter();
+		new HelloMessage(Protocol.Version + 1, 0, 0, 0, BodyPrecision.Default).Write(writer);
+		raw.Send(PeerId.Server, Protocol.ControlChannel, reliable: true, writer.WrittenBytes);
+
+		server.Invoking(x => x.Update(0)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+		server.Update(NetworkSession.RefusalLinger);
+
+		network.Server.Peers.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void Every_client_s_input_is_taken_though_a_listener_throws()
+	{
+		var network = new LoopbackNetwork();
+		NetworkSession server = Server(network);
+		NetworkSession[] clients = [Client(network.Connect()), Client(network.Connect())];
+
+		foreach (NetworkSession client in clients)
+		{
+			client.Update(0);
+		}
+
+		server.Update(0);
+		var taken = new List<PeerId>();
+		server.InputTaken += (peer, _, _) =>
+		{
+			taken.Add(peer.Id);
+			throw new InvalidOperationException("listener");
+		};
+
+		server.Invoking(x => x.TakeInput(x.Clock.Tick)).Should().Throw<InvalidOperationException>()
+			.WithMessage("listener");
+
+		taken.Should().Equal(clients.Select(x => x.Transport.LocalPeer));
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
 	public void A_hello_of_an_older_protocol_is_refused_for_its_version()
 	{
 		var network = new LoopbackNetwork();
@@ -144,6 +189,68 @@ public class SessionTests
 
 		server.Update(NetworkSession.HandshakeTimeout);
 		network.Server.Peers.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void A_transport_that_fails_to_disconnect_a_client_keeps_it_out_of_the_session()
+	{
+		var network = new LoopbackNetwork();
+		var transport = new FailingTransport(network.Server);
+		NetworkSession server = Client(transport);
+		PeerId stuck = network.Connect().LocalPeer;
+		network.Connect();
+		server.Update(0);
+
+		transport.FailsToDisconnect = stuck;
+		FluentActions.Invoking(() => server.Update(NetworkSession.HandshakeTimeout))
+			.Should().Throw<InvalidOperationException>();
+		network.Server.Peers.Should().Equal(stuck);
+
+		FluentActions.Invoking(() => server.Update(NetworkSession.HandshakeTimeout + 1))
+			.Should().NotThrow("the session let go of it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void A_transport_that_fails_to_disconnect_a_refused_client_stops_no_later_update()
+	{
+		var network = new LoopbackNetwork();
+		var transport = new FailingTransport(network.Server);
+		NetworkSession server = Client(transport);
+		INetworkTransport raw = network.Connect();
+		var writer = new BitWriter();
+		new HelloMessage(Protocol.Version + 1, 0, 0, 0, BodyPrecision.Default).Write(writer);
+		raw.Send(PeerId.Server, Protocol.ControlChannel, reliable: true, writer.WrittenBytes);
+		server.Update(0);
+
+		transport.FailsToDisconnect = raw.LocalPeer;
+		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger))
+			.Should().Throw<InvalidOperationException>();
+
+		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger + 1))
+			.Should().NotThrow("the session let go of it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void A_client_whose_held_welcome_fails_to_go_out_is_disconnected()
+	{
+		var network = new LoopbackNetwork();
+		var failing = new FailingTransport(network.Server);
+		var link = new ConditionedTransport(failing, new NetworkConditions(0.1), new DeterministicRandom(1));
+		NetworkSession server = Client(link);
+		NetworkSession client = Client(network.Connect());
+		client.Update(0);
+		server.Update(0);
+
+		failing.FailsToSendTo = client.Transport.LocalPeer;
+		FluentActions.Invoking(() => link.Update(0.1)).Should().Throw<InvalidOperationException>();
+
+		client.Update(0.1);
+		server.Update(0.1);
+		client.State.Should().Be(SessionState.Disconnected);
+		server.Peers.Should().BeEmpty();
 	}
 
 	[Fact]

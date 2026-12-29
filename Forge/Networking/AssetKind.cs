@@ -37,4 +37,9 @@ public enum AssetKind : byte
 	/// A kind of lightweight projectile: a <see cref="Shots.ProjectileData"/>.
 	/// </summary>
 	Projectile = 5,
+
+	/// <summary>
+	/// How the activation data of a type travels: a <see cref="Replication.ActivationDataCodec"/>.
+	/// </summary>
+	ActivationData = 6,
 }

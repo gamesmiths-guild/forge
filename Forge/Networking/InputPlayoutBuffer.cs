@@ -57,6 +57,7 @@ public sealed class InputPlayoutBuffer(
 	// By tick, oldest first. A handful of ticks at a time, so a sorted list is quick and allocates nothing once grown.
 	private readonly List<InputCommand> _commands = [];
 	private readonly List<InputCommand> _read = [];
+
 	private InputFrame _lastFrame;
 
 	// A command must be for a tick after this one, and at most MaxTicksAhead after it.
@@ -102,6 +103,9 @@ public sealed class InputPlayoutBuffer(
 	/// Gets how many ticks were filled because the client was late.
 	/// </summary>
 	public long LateTicks { get; private set; }
+
+	// The client's command for the tick last taken, if it arrived in time.
+	internal InputCommand? CommandTaken { get; private set; }
 
 	/// <summary>
 	/// Takes a packet an <see cref="InputWindow"/> wrote, keeping the first copy of each tick not yet taken.
@@ -179,12 +183,14 @@ public sealed class InputPlayoutBuffer(
 			command = _commands[0];
 			_commands.RemoveAt(0);
 			_lastFrame = command.Frame;
+			CommandTaken = command;
 			ReceivedTicks++;
 			return InputDelivery.Received;
 		}
 
 		command = new InputCommand(tick, _lastFrame.WithoutEdges());
 		_lastFrame = command.Frame;
+		CommandTaken = null;
 
 		if (_commands.Count > 0)
 		{
@@ -202,6 +208,7 @@ public sealed class InputPlayoutBuffer(
 	public void Clear()
 	{
 		_commands.Clear();
+		CommandTaken = null;
 		_lastFrame = default;
 		LastTakenTick = null;
 		NewestTick = null;

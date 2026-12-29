@@ -45,6 +45,21 @@ public class EntityShotsTests
 
 	[Fact]
 	[Trait("Shots", "Flight")]
+	public void A_projectile_flies_though_the_host_throws_for_another()
+	{
+		var entity = new Shooter();
+		entity.Tick(0);
+		entity.Shots.Launch(_ball, Vector3.Zero, new Vector3(64, 0, 0));
+		entity.Shots.Launch(_ball, Vector3.UnitY, new Vector3(64, 0, 0));
+		entity.Host.ThrowsOnce = true;
+
+		entity.Invoking(x => x.Tick(1)).Should().Throw<InvalidOperationException>().WithMessage("host");
+
+		entity.Host.Stretches.Should().Equal((new Vector3(0, 1, 0), new Vector3(1, 1, 0)));
+	}
+
+	[Fact]
+	[Trait("Shots", "Flight")]
 	public void A_falling_projectile_follows_its_launch_and_gravity()
 	{
 		var flight = new ProjectileFlight(
@@ -395,8 +410,16 @@ public class EntityShotsTests
 
 		public float? ImpactAtX { get; set; }
 
+		public bool ThrowsOnce { get; set; }
+
 		public ShotStep Fly(in ProjectileFlight flight, Vector3 start, Vector3 finish)
 		{
+			if (ThrowsOnce)
+			{
+				ThrowsOnce = false;
+				throw new InvalidOperationException("host");
+			}
+
 			Stretches.Add((start, finish));
 
 			if (ImpactAtX is float x && flight.Origin.Y < 1 && start.X < x && finish.X >= x)

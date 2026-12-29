@@ -1,6 +1,5 @@
 // Copyright © Gamesmiths Guild.
 
-using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Core;
 
 namespace Gamesmiths.Forge.Effects.Magnitudes;
@@ -40,11 +39,14 @@ public readonly record struct AttributeBasedFloat(
 		Effect effect,
 		IForgeEntity target,
 		int level,
-		Dictionary<AttributeSnapshotKey, float>? snapshotAttributes)
+		EffectEvaluatedData? effectEvaluatedData)
 	{
-		float magnitude = CaptureAttributeSnapshotAware(
-			BackingAttribute.Source.Resolve(target, effect.Ownership),
-			snapshotAttributes);
+		float magnitude = effect.ReadAttribute(
+			BackingAttribute,
+			AttributeCalculationType,
+			FinalChannel,
+			target,
+			effectEvaluatedData);
 
 		float finalMagnitude = (Coefficient.GetValue(level) * (PreMultiplyAdditiveValue.GetValue(level) + magnitude))
 			+ PostMultiplyAdditiveValue.GetValue(level);
@@ -55,42 +57,5 @@ public readonly record struct AttributeBasedFloat(
 		}
 
 		return finalMagnitude;
-	}
-
-	private float CaptureAttributeSnapshotAware(
-		IForgeEntity? sourceEntity,
-		Dictionary<AttributeSnapshotKey, float>? snapshotAttributes)
-	{
-		if (sourceEntity?.Attributes.ContainsAttribute(BackingAttribute.Attribute) != true)
-		{
-			return 0f;
-		}
-
-		EntityAttribute attribute = sourceEntity.Attributes[BackingAttribute.Attribute];
-
-		if (!BackingAttribute.Snapshot || snapshotAttributes is null)
-		{
-			return CaptureNow(attribute);
-		}
-
-		var key = new AttributeSnapshotKey(
-			BackingAttribute.Attribute,
-			BackingAttribute.Source,
-			AttributeCalculationType,
-			FinalChannel);
-
-		if (snapshotAttributes.TryGetValue(key, out float cachedValue))
-		{
-			return cachedValue;
-		}
-
-		int currentValue = CaptureNow(attribute);
-		snapshotAttributes[key] = currentValue;
-		return currentValue;
-	}
-
-	private int CaptureNow(EntityAttribute attribute)
-	{
-		return AttributeCalculationType.ResolveValue(attribute, FinalChannel);
 	}
 }

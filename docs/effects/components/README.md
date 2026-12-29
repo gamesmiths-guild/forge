@@ -98,6 +98,7 @@ public interface IEffectComponent
     void OnPostActiveEffectAdded(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData);
     void OnActiveEffectUnapplied(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData, bool removed, EffectRemovalReason reason);
     void OnActiveEffectChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData);
+    void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData);
     void OnEffectApplied(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData);
     void OnEffectExecuted(IForgeEntity target, in EffectEvaluatedData effectEvaluatedData);
     object? CaptureSnapshot();
@@ -171,6 +172,8 @@ Use cases:
 - Adding temporary tags or flags.
 - Setting up event subscriptions.
 - Initializing effect-specific game state.
+
+Anything that reacts here, such as a listener of a tag the effect gives, can end the effect while it's still being added. The components after this one aren't told of it then, `OnPostActiveEffectAdded` isn't called, and the effect applies nothing.
 
 #### OnPostActiveEffectAdded
 
@@ -260,6 +263,23 @@ Use cases:
 
 - Updating related game systems.
 - Adjusting dependent mechanics.
+
+#### OnOwnershipChanged
+
+Called when an active effect's owner or source changes: a stack handed the effect to another owner, or, on a [client](../../networking/effects.md#who-did-it), the owner or source left or came back.
+
+```csharp
+public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
+{
+    // Watch the new owner or source instead of the former one
+}
+```
+
+Use cases:
+
+- Moving a subscription from the former source to the new one.
+
+A client without the entity sees `null`, though the server still has it. Let go of the former one and keep what the effect has until the next call.
 
 #### OnEffectApplied
 
@@ -506,7 +526,7 @@ var complexEffectData = new EffectData(
 5. **Leverage Existing Components**: Combine with built-in components when possible.
 6. **Component Composition**: Use multiple simple components instead of one complex component.
 7. **Avoid Circular Dependencies**: Be careful not to create recursive loops with components that apply effects. See [Application cycles](#application-cycles) below.
-8. **Error Handling**: Components should be robust against unexpected states and not throw exceptions.
+8. **Error Handling**: Components should be robust against unexpected states and not throw exceptions. One that throws doesn't keep the effect from landing, changing, or ending whole: everything else follows, and the first exception comes out of the call that set it off.
 9. **Documentation**: Document any requirements or assumptions your custom components make.
 10. **Testing**: Test components in isolation and in combination with other components.
 

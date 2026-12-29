@@ -156,6 +156,12 @@ public readonly record struct InputFrame
 		return this with { EventTags = [.. Events, eventTag] };
 	}
 
+	// Whether the frames are the same, their events by value.
+	internal bool IsSameAs(in InputFrame other)
+	{
+		return WithoutEvents() == other.WithoutEvents() && EventTags.AsSpan().SequenceEqual(other.EventTags);
+	}
+
 	internal InputFrame WithoutEvents()
 	{
 		return this with { EventTags = null };

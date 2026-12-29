@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
+using Gamesmiths.Forge.Networking.Replication;
 
 namespace Gamesmiths.Forge.Statescript;
 
@@ -17,6 +18,9 @@ public sealed class GraphContext
 	private readonly Dictionary<Guid, INodeContext> _nodeContexts = [];
 
 	private readonly List<ElementFrame> _elementFrames = [];
+
+	// Whether the presentation action executing now shows, in a run the client predicts.
+	private bool _showsAction;
 
 	/// <summary>
 	/// Gets a value indicating whether the graph is currently active. A graph is considered active if it has at least
@@ -95,9 +99,12 @@ public sealed class GraphContext
 	/// <summary>
 	/// Gets a value indicating whether the client predicting the graph's entity is correcting it: it rolled the entity
 	/// back to the server's word for a tick and runs the ticks since again. They ran once and showed what they did, so
-	/// a presentation action that shows something as it executes, such as a sound played once, shows nothing now.
+	/// a presentation action that shows something as it executes, such as a sound played once, shows nothing while this
+	/// is <see langword="true"/>. It's <see langword="false"/> for one that those ticks execute only now, as in a run
+	/// the client hears of later.
 	/// </summary>
-	public bool IsCorrecting => ActivationContext is AbilityBehaviorContext context
+	public bool IsCorrecting => !_showsAction
+		&& ActivationContext is AbilityBehaviorContext context
 		&& context.Owner.Abilities.IsReplaying;
 
 	// A client's copy of a graph the server runs: nothing travels along links but into client-only regions, the nodes
@@ -475,6 +482,31 @@ public sealed class GraphContext
 		var newContext = new T();
 		_nodeContexts[nodeID] = newContext;
 		return newContext;
+	}
+
+	// Notes that an action that shows something executes in a run the client predicts, unless the server sends it: it
+	// sends the presentation actions a run the client started itself executes outside the entity's ticks. Returns what
+	// to put back after it.
+	internal bool EnterAction(Node node)
+	{
+		bool outer = _showsAction;
+		_showsAction = !IsRemote
+			&& ActivationContext is AbilityBehaviorContext context
+			&& context.Owner.Abilities is { Shown: ShownLog shown } abilities
+			&& (node.Region == NodeRegion.ClientOnly
+				|| (Processor?.Graph.NetworkTable.KindOf(node) == NodeNetworkKind.Presentation
+					&& (context.InstanceHandle.AbilityInstance?.IsFromOutside == true || abilities.ShowsOwnTick)))
+			&& shown.Shows(
+				context.AbilityHandle.Ability!.AbilityData.Name,
+				node.Index,
+				context.Owner,
+				abilities.IsReplaying);
+		return outer;
+	}
+
+	internal void ExitAction(bool outer)
+	{
+		_showsAction = outer;
 	}
 
 	internal void NotifyActionExecuted(Node node)

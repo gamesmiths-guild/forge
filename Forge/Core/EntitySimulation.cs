@@ -30,6 +30,9 @@ namespace Gamesmiths.Forge.Core;
 /// <para>Call it once per tick from the host's fixed callback, with the same tick number and step on every machine
 /// that simulates the entity. The frame rail stays separate: call <see cref="EntityAbilities.UpdateAbilities"/> from
 /// the frame callback.</para>
+/// <para>Something that throws in a stage, such as an event listener, an ability or the mover, keeps neither the
+/// stages after it nor the other entities from running, so the tick is over for all of them, and the first exception is
+/// rethrown after.</para>
 /// <para>Entities that affect each other must all begin the tick before any of them advances, or a roll one entity
 /// makes on another, such as a <see cref="Effects.Components.ChanceToApplyEffectComponent"/>, would draw from the
 /// other's previous tick, and a graph reading another entity's input would see its previous frame.
@@ -41,6 +44,10 @@ public static class EntitySimulation
 {
 	[ThreadStatic]
 	private static StateChecksum? _predictionChecksum;
+
+	// The abilities of the entity whose tick runs now.
+	[field: ThreadStatic]
+	internal static EntityAbilities? Advancing { get; private set; }
 
 	/// <summary>
 	/// Advances the entity by one fixed tick.
@@ -62,47 +69,9 @@ public static class EntitySimulation
 	/// <param name="fixedDeltaTime">The length of the fixed step, in seconds.</param>
 	public static void Tick(IReadOnlyList<IForgeEntity> entities, long tick, double fixedDeltaTime)
 	{
-		// An array or a list is walked without boxing an enumerator, as it is every tick; a list still throws if it
-		// changes while it's walked, as through the interface.
-		if (entities is IForgeEntity[] array)
-		{
-			foreach (IForgeEntity entity in array)
-			{
-				BeginTick(entity, tick);
-			}
-
-			foreach (IForgeEntity entity in array)
-			{
-				Advance(entity, fixedDeltaTime);
-			}
-
-			return;
-		}
-
-		if (entities is List<IForgeEntity> list)
-		{
-			foreach (IForgeEntity entity in list)
-			{
-				BeginTick(entity, tick);
-			}
-
-			foreach (IForgeEntity entity in list)
-			{
-				Advance(entity, fixedDeltaTime);
-			}
-
-			return;
-		}
-
-		foreach (IForgeEntity entity in entities)
-		{
-			BeginTick(entity, tick);
-		}
-
-		foreach (IForgeEntity entity in entities)
-		{
-			Advance(entity, fixedDeltaTime);
-		}
+		ExceptionDispatchInfo? failure = null;
+		Tick(entities, tick, fixedDeltaTime, ref failure);
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -118,7 +87,12 @@ public static class EntitySimulation
 	/// <param name="tick">The number of the tick being simulated.</param>
 	public static void BeginTick(IForgeEntity entity, long tick)
 	{
-		entity.Random?.BeginTick(tick);
+		if (entity.Random is DeterministicRandom random)
+		{
+			random.Effects = entity.EffectsManager;
+			random.BeginTick(tick);
+		}
+
 		entity.Input?.BeginTick(tick);
 		entity.EffectsManager.BeginTick(tick);
 	}
@@ -145,29 +119,9 @@ public static class EntitySimulation
 	/// <param name="fixedDeltaTime">The length of the fixed step, in seconds.</param>
 	public static void Advance(IForgeEntity entity, double fixedDeltaTime)
 	{
-		EffectsManager effects = entity.EffectsManager;
-		bool advancing = effects.IsAdvancing;
-		effects.IsAdvancing = true;
-
-		try
-		{
-			if (entity.Input is EntityInput input)
-			{
-				input.BeginInputStage();
-				input.RaiseEvents(entity);
-				entity.Abilities.ActivateBoundAbilities(input);
-			}
-
-			entity.Mover?.Move(fixedDeltaTime);
-			effects.UpdateEffects(fixedDeltaTime);
-			entity.Abilities.FixedUpdateAbilities(fixedDeltaTime);
-			entity.Shots?.Advance(fixedDeltaTime);
-			effects.EndAdvance();
-		}
-		finally
-		{
-			effects.IsAdvancing = advancing;
-		}
+		ExceptionDispatchInfo? failure = null;
+		RunStages(entity, fixedDeltaTime, ref failure);
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -275,7 +229,8 @@ public static class EntitySimulation
 	/// <para>A shared <see cref="Effect"/> holds every application of it that is still active, so an entity dropped
 	/// with effects still on it stays reachable through them unless it's torn down. Don't tear down an entity a
 	/// <see cref="WorldHistory"/> keeps in limbo: it has let go of everything already, and its cues ended then.</para>
-	/// <para>Tear it down from the host, between ticks, like <see cref="CaptureSnapshot"/>.</para>
+	/// <para>Tear it down from the host, between ticks, like <see cref="CaptureSnapshot"/>. A listener that throws does
+	/// not keep the rest from ending, and the first exception is rethrown after.</para>
 	/// </remarks>
 	/// <param name="entity">The entity to tear down.</param>
 	/// <exception cref="InvalidOperationException">Thrown while the entity's abilities, effects or attributes are
@@ -289,9 +244,28 @@ public static class EntitySimulation
 				"from the host, between ticks.");
 		}
 
-		entity.Abilities.Teardown();
-		entity.EffectsManager.Teardown();
+		ExceptionDispatchInfo? failure = null;
+
+		try
+		{
+			entity.Abilities.Teardown();
+		}
+		catch (Exception exception)
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+		}
+
+		try
+		{
+			entity.EffectsManager.Teardown();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
 		entity.Input?.Clear();
+		failure?.Throw();
 	}
 
 	// Puts several entities back as one. Every hold of the detaching entities lets go, newest first across all of them,
@@ -381,6 +355,56 @@ public static class EntitySimulation
 		return failure;
 	}
 
+	// Advances the entities by one fixed tick. The first exception of it is kept, after one kept already.
+	internal static void Tick(
+		IReadOnlyList<IForgeEntity> entities,
+		long tick,
+		double fixedDeltaTime,
+		ref ExceptionDispatchInfo? failure)
+	{
+		// An array or a list is walked without boxing an enumerator, as it is every tick; a list still throws if it
+		// changes while it's walked, as through the interface.
+		if (entities is IForgeEntity[] array)
+		{
+			foreach (IForgeEntity entity in array)
+			{
+				BeginTick(entity, tick);
+			}
+
+			foreach (IForgeEntity entity in array)
+			{
+				RunStages(entity, fixedDeltaTime, ref failure);
+			}
+
+			return;
+		}
+
+		if (entities is List<IForgeEntity> list)
+		{
+			foreach (IForgeEntity entity in list)
+			{
+				BeginTick(entity, tick);
+			}
+
+			foreach (IForgeEntity entity in list)
+			{
+				RunStages(entity, fixedDeltaTime, ref failure);
+			}
+
+			return;
+		}
+
+		foreach (IForgeEntity entity in entities)
+		{
+			BeginTick(entity, tick);
+		}
+
+		foreach (IForgeEntity entity in entities)
+		{
+			RunStages(entity, fixedDeltaTime, ref failure);
+		}
+	}
+
 	// Throws if one of the entities can't let go, or one of the snapshots can't be put back, so a caller can act
 	// between the check and the restore.
 	internal static void ThrowIfCannotRestore(
@@ -420,6 +444,46 @@ public static class EntitySimulation
 		List<EntityHold> holds = [];
 		AddHolds(entity, holds);
 		return PersistentCues(holds);
+	}
+
+	private static void RunStages(IForgeEntity entity, double fixedDeltaTime, ref ExceptionDispatchInfo? failure)
+	{
+		EffectsManager effects = entity.EffectsManager;
+		bool advancing = effects.IsAdvancing;
+		EntityAbilities? outer = Advancing;
+		effects.IsAdvancing = true;
+		Advancing = entity.Abilities;
+
+		if (entity.Input is EntityInput input)
+		{
+			input.BeginInputStage();
+			RunStage(static (x, raised) => raised.RaiseEvents(x), entity, input, ref failure);
+			RunStage(static (x, bound) => x.Abilities.ActivateBoundAbilities(bound), entity, input, ref failure);
+		}
+
+		RunStage(static (x, step) => x.Mover?.Move(step), entity, fixedDeltaTime, ref failure);
+		RunStage(static (x, step) => x.EffectsManager.UpdateEffects(step), entity, fixedDeltaTime, ref failure);
+		RunStage(static (x, step) => x.Abilities.FixedUpdateAbilities(step), entity, fixedDeltaTime, ref failure);
+		RunStage(static (x, step) => x.Shots?.Advance(step), entity, fixedDeltaTime, ref failure);
+		effects.EndAdvance();
+		effects.IsAdvancing = advancing;
+		Advancing = outer;
+	}
+
+	private static void RunStage<TArgument>(
+		Action<IForgeEntity, TArgument> stage,
+		IForgeEntity entity,
+		TArgument argument,
+		ref ExceptionDispatchInfo? failure)
+	{
+		try
+		{
+			stage(entity, argument);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
 	}
 
 	private static void ThrowIfChanging(IForgeEntity entity, string action)

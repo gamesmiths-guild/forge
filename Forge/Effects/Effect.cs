@@ -1,11 +1,13 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Attributes;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects.Calculator;
 using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Effects;
@@ -18,6 +20,9 @@ public class Effect
 {
 	private TagContainer? _owningTags;
 	private bool _owningTagsResolved;
+
+	// What its magnitudes last read of its networked owner and source, for when a client no longer has the entity.
+	private Dictionary<LastReadKey, int[]>? _lastReads;
 
 	// The live applications of this effect, as an intrusive list threaded through the ActiveEffects themselves, in
 	// application order. They used to subscribe to the events below, but a multicast delegate copies its whole
@@ -52,7 +57,7 @@ public class Effect
 	/// <summary>
 	/// Gets information about the ownership and source of this effect.
 	/// </summary>
-	public EffectOwnership Ownership { get; internal set; }
+	public EffectOwnership Ownership { get; private set; }
 
 	/// <summary>
 	/// Gets the current level o this effect.
@@ -63,6 +68,9 @@ public class Effect
 	/// Gets the mapping for custom <see cref="SetByCallerFloat"/> magnitudes.
 	/// </summary>
 	public Dictionary<Tag, float> DataTag { get; } = [];
+
+	// What the server's application keeps, while a client that predicts the target takes it in from there.
+	internal ServerEffect? TakenIn { get; set; }
 
 	internal TagContainer? CachedGrantedTags { get; }
 
@@ -130,8 +138,7 @@ public class Effect
 	public void LevelUp()
 	{
 		Level++;
-		NotifyApplications(changedSetByCaller: null);
-		OnLevelChanged?.Invoke(Level);
+		NotifyChange(changedSetByCaller: null);
 	}
 
 	/// <summary>
@@ -141,8 +148,7 @@ public class Effect
 	public void SetLevel(int level)
 	{
 		Level = level;
-		NotifyApplications(changedSetByCaller: null);
-		OnLevelChanged?.Invoke(Level);
+		NotifyChange(changedSetByCaller: null);
 	}
 
 	/// <summary>
@@ -153,14 +159,17 @@ public class Effect
 	public void SetSetByCallerMagnitude(Tag identifierTag, float magnitude)
 	{
 		DataTag[identifierTag] = magnitude;
-		NotifyApplications(identifierTag);
-		OnSetByCallerFloatChanged?.Invoke(identifierTag, magnitude);
+		NotifyChange(identifierTag, magnitude);
 	}
 
+	// Executes the effect, for the given application of it unless it's an instant one. A handler that throws doesn't
+	// keep the rest of the execution from following, and the first exception comes out.
 	internal static void Execute(
 		in EffectEvaluatedData effectEvaluatedData,
-		IEffectComponent[]? componentInstances)
+		IEffectComponent[] componentInstances,
+		ActiveEffect? application = null)
 	{
+		ExceptionDispatchInfo? failure = null;
 		CustomExecution[] customExecutions = effectEvaluatedData.Effect.EffectData.CustomExecutions;
 		EntityAttributes targetAttributes = effectEvaluatedData.Target.Attributes;
 
@@ -169,17 +178,19 @@ public class Effect
 		AttributeSet[] attributeSets = [.. targetAttributes.AttributeSets];
 		AttributeChangeSet hookChanges = targetAttributes.BeginChanges();
 
-		try
+		foreach (AttributeSet attributeSet in attributeSets)
 		{
-			for (int i = 0; i < attributeSets.Length; i++)
+			try
 			{
-				attributeSets[i].NotifyPreEffectExecute(effectEvaluatedData);
+				attributeSet.NotifyPreEffectExecute(effectEvaluatedData);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-		finally
-		{
-			targetAttributes.EndChanges(hookChanges);
-		}
+
+		targetAttributes.EndChanges(hookChanges);
 
 		// Tallied per execution, and closed before any hook runs, so the cues report what this execution did to the
 		// attributes and nothing an executed hook goes on to apply.
@@ -199,18 +210,33 @@ public class Effect
 				if (CustomExecution.ExecutionHasInvalidAttributeCaptures(
 					execution,
 					effectEvaluatedData.Effect,
-					effectEvaluatedData.Target))
+					effectEvaluatedData.Target,
+					effectEvaluatedData))
 				{
 					continue;
 				}
 
-				allModifiers.AddRange(execution.EvaluateExecution(
-					effectEvaluatedData.Effect,
-					effectEvaluatedData.Target,
-					effectEvaluatedData));
+				try
+				{
+					allModifiers.AddRange(execution.EvaluateExecution(
+						effectEvaluatedData.Effect,
+						effectEvaluatedData.Target,
+						effectEvaluatedData));
+				}
+				catch (Exception exception)
+				{
+					failure ??= ExceptionDispatchInfo.Capture(exception);
+				}
 			}
 
-			effectEvaluatedData.RefreshCustomCueParameters();
+			try
+			{
+				effectEvaluatedData.RefreshCustomCueParameters();
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 
 			foreach (ModifierEvaluatedData modifier in allModifiers)
 			{
@@ -255,26 +281,68 @@ public class Effect
 
 		targetAttributes.BeginChanges(hookChanges);
 
-		try
+		foreach (AttributeSet attributeSet in attributeSets)
 		{
-			for (int i = 0; i < attributeSets.Length; i++)
+			try
 			{
-				attributeSets[i].NotifyPostEffectExecute(effectEvaluatedData);
+				attributeSet.NotifyPostEffectExecute(effectEvaluatedData);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-		finally
-		{
-			targetAttributes.EndChanges(hookChanges);
-			targetAttributes.ReleaseChanges(hookChanges);
-		}
 
-		effectEvaluatedData.Target.EffectsManager.OnEffectExecuted_InternalCall(
-			effectEvaluatedData,
-			componentInstances,
-			changes);
+		targetAttributes.EndChanges(hookChanges);
+		targetAttributes.ReleaseChanges(hookChanges);
+
+		ExceptionDispatchInfo? telling =
+			effectEvaluatedData.Target.EffectsManager.OnEffectExecuted_InternalCall(
+				effectEvaluatedData,
+				componentInstances,
+				application,
+				changes);
+		failure ??= telling;
 
 		targetAttributes.ReleaseChanges(changes);
-		targetAttributes.ApplyPendingValueChanges();
+
+		try
+		{
+			targetAttributes.ApplyPendingValueChanges();
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+		}
+
+		failure?.Throw();
+	}
+
+	// Another effect with the same data, ownership, level, values and last reads, applied to nothing.
+	internal Effect Copy()
+	{
+		Effect copy = CreateLinkedEffect(EffectData, this, Level);
+		copy._lastReads = _lastReads?.ToDictionary(x => x.Key, x => (int[])x.Value.Clone());
+		return copy;
+	}
+
+	// Whether the server says that one of this effect's other applications has another effect than this one does. One
+	// it says nothing of yet has the effect as it is here, whose owner and source never change there.
+	internal bool IsAnotherOnServer(ActiveEffect application, ServerEffect server)
+	{
+		bool isHandedOver = Ownership.OwnerId.Value != server.OwnerId
+			|| Ownership.SourceId.Value != server.SourceId
+			|| application.Handovers != server.Handovers;
+
+		for (ActiveEffect? other = _firstApplication; other is not null; other = other.NextApplication)
+		{
+			if (other != application && !(other.Server?.CanShareEffectWith(server) ?? !isHandedOver))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	// Adds a live application at the end of the list. Each ActiveEffect attaches once per application and detaches
@@ -424,10 +492,130 @@ public class Effect
 		return tagsManager is null ? null : new TagContainer(tagsManager);
 	}
 
+	// Reads an attribute for a magnitude. A snapshot stays as it was first read, and an entity this client doesn't have
+	// as it was last read.
+	internal int ReadAttribute(
+		AttributeCaptureDefinition capture,
+		AttributeCalculationType calculationType,
+		int finalChannel,
+		IForgeEntity? target,
+		EffectEvaluatedData? effectEvaluatedData)
+	{
+		Dictionary<AttributeSnapshotKey, int>? snapshots =
+			capture.Snapshot ? effectEvaluatedData?.SnapshotAttributes : null;
+		var snapshotKey = new AttributeSnapshotKey(capture.Attribute, capture.Source, calculationType, finalChannel);
+
+		if (snapshots?.TryGetValue(snapshotKey, out int snapshot) == true)
+		{
+			return snapshot;
+		}
+
+		IForgeEntity? entity = capture.Source.Resolve(target, Ownership);
+
+		if (!capture.TryGetAttribute(entity, out EntityAttribute? attribute))
+		{
+			return LastRead(capture)?[calculationType.IndexInAll(finalChannel)] ?? 0;
+		}
+
+		int value = calculationType.ResolveValue(attribute, finalChannel);
+		snapshots?[snapshotKey] = value;
+
+		if (capture.Source != AttributeCaptureSource.Target && entity!.NetworkId.IsValid)
+		{
+			// All of the attribute, since what reads it next can want another calculation of it.
+			_lastReads ??= [];
+			var key = new LastReadKey(entity.NetworkId, capture.Attribute);
+			_lastReads[key] = AttributeCalculationTypeExtensions.ReadAll(attribute, _lastReads.GetValueOrDefault(key));
+		}
+
+		return value;
+	}
+
+	// Whether the attribute is one of an entity this client doesn't have, and was read while it did.
+	internal bool HasLastRead(AttributeCaptureDefinition capture)
+	{
+		return LastRead(capture) is not null;
+	}
+
+	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with. Each one
+	// follows even if one before it throws, and the first exception is handed back. Handed over by the server, they
+	// all have its values before the first component hears of it.
+	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership, bool fromServer = false)
+	{
+		if (IsFrom(ownership))
+		{
+			Ownership = ownership;
+			return null;
+		}
+
+		EffectOwnership previous = Ownership;
+		Ownership = ownership;
+
+		// What a magnitude last read from an entity this client no longer has is closer than reading nothing.
+		bool reevaluates = (ownership.Owner != previous.Owner && !ownership.IsOwnerMissing)
+			|| (ownership.Source != previous.Source && !ownership.IsSourceMissing);
+		ExceptionDispatchInfo? failure = null;
+		int count = CopyApplications(out ActiveEffect[] applications);
+
+		if (fromServer)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				if (applications[i].Server is ServerEffect server)
+				{
+					applications[i].TakeServerValues(server);
+				}
+			}
+		}
+
+		for (int i = 0; i < count; i++)
+		{
+			if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
+			{
+				ExceptionDispatchInfo? following =
+					applications[i].FollowOwnership(reevaluates, fromServer ? applications[i].Server?.Level : null);
+				failure ??= following;
+			}
+		}
+
+		ReleaseApplications(applications, count);
+		return failure;
+	}
+
+	// The values it holds changed, and each live application evaluates them once it's settled.
+	internal void PutApplicationsOutOfDate()
+	{
+		for (ActiveEffect? application = _firstApplication;
+			application is not null;
+			application = application.NextApplication)
+		{
+			application.PutOutOfDate();
+		}
+	}
+
+	internal bool IsFrom(EffectOwnership ownership)
+	{
+		return ownership.Owner == Ownership.Owner && ownership.Source == Ownership.Source
+			&& ownership.MissingOwner == Ownership.MissingOwner
+			&& ownership.MissingSource == Ownership.MissingSource;
+	}
+
+	// Puts back whose effect it was, before its applications take hold of that owner and source again.
+	internal void RestoreOwnership(EffectOwnership ownership)
+	{
+		Ownership = ownership;
+	}
+
+	// Puts the level back without raising OnLevelChanged.
+	internal void RestoreLevel(int level)
+	{
+		Level = level;
+	}
+
 	// Puts the level and set by caller values back without raising OnLevelChanged or OnSetByCallerFloatChanged.
 	internal void RestoreSnapshot(int level, KeyValuePair<Tag, float>[] dataTags)
 	{
-		Level = level;
+		RestoreLevel(level);
 		DataTag.Clear();
 
 		foreach (KeyValuePair<Tag, float> dataTag in dataTags)
@@ -450,22 +638,24 @@ public class Effect
 		return true;
 	}
 
-	// Tells each live application the level changed, or the given set-by-caller value did.
-	private void NotifyApplications(Tag? changedSetByCaller)
+	// Tells each live application the level changed, or the given set-by-caller value did, and then the listeners. One
+	// that throws doesn't keep the rest from hearing of it, and the first exception comes out.
+	private void NotifyChange(Tag? changedSetByCaller, float magnitude = 0)
 	{
+		ExceptionDispatchInfo? failure = null;
 		int count = CopyApplications(out ActiveEffect[] applications);
 
-		try
+		for (int i = 0; i < count; i++)
 		{
-			for (int i = 0; i < count; i++)
+			ActiveEffect application = applications[i];
+
+			if (application.Effect != this || !application.IsAttachedToEffect)
 			{
-				ActiveEffect application = applications[i];
+				continue;
+			}
 
-				if (application.Effect != this || !application.IsAttachedToEffect)
-				{
-					continue;
-				}
-
+			try
+			{
 				if (changedSetByCaller is Tag tag)
 				{
 					application.OnEffectSetByCallerFloatChanged(tag);
@@ -475,11 +665,31 @@ public class Effect
 					application.OnEffectLevelChanged();
 				}
 			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
-		finally
+
+		ReleaseApplications(applications, count);
+
+		try
 		{
-			ReleaseApplications(applications, count);
+			if (changedSetByCaller is Tag changed)
+			{
+				Listeners.Raise(OnSetByCallerFloatChanged, changed, magnitude);
+			}
+			else
+			{
+				Listeners.Raise(OnLevelChanged, Level);
+			}
 		}
+		catch (Exception) when (failure is not null)
+		{
+			failure.Throw();
+		}
+
+		failure?.Throw();
 	}
 
 	private int CopyApplications(out ActiveEffect[] applications)
@@ -512,10 +722,18 @@ public class Effect
 		return count;
 	}
 
+	private int[]? LastRead(AttributeCaptureDefinition capture)
+	{
+		return _lastReads?.GetValueOrDefault(
+			new LastReadKey(Ownership.MissingId(capture.Source), capture.Attribute));
+	}
+
 	private void ReleaseApplications(ActiveEffect[] applications, int count)
 	{
 		// Cleared so the buffer doesn't keep ended applications, and their targets, reachable.
 		Array.Clear(applications, 0, count);
 		_notifyDepth--;
 	}
+
+	private readonly record struct LastReadKey(NetworkEntityId Entity, StringKey Attribute);
 }

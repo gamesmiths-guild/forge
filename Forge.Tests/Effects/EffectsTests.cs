@@ -3741,6 +3741,86 @@ public class EffectsTests(TagsAndCuesFixture tagsAndCuesFixture) : IClassFixture
 		TestUtils.TestAttribute(target, "TestAttributeSet.Attribute1", [4, 4, 0, 0]);
 	}
 
+	[Theory]
+	[Trait("Stackable", null)]
+	[InlineData(StackOwnerOverridePolicy.Override, false, 9, 20)]
+	[InlineData(StackOwnerOverridePolicy.Override, true, 2, 5)]
+	[InlineData(StackOwnerOverridePolicy.KeepCurrent, false, 2, 5)]
+	public void A_stack_takes_its_snapshots_anew_only_from_a_new_owner(
+		StackOwnerOverridePolicy overridePolicy,
+		bool isSameOwner,
+		int attributeBonus,
+		int callerBonus)
+	{
+		var owner = new TestEntity(_tagsManager, _cuesManager);
+		TestEntity stacker = isSameOwner ? owner : new TestEntity(_tagsManager, _cuesManager);
+		var target = new TestEntity(_tagsManager, _cuesManager);
+		var tag = Tag.RequestTag(_tagsManager, "simple.tag");
+		StackOwnerOverrideStackCountPolicy? stackCountPolicy = overridePolicy == StackOwnerOverridePolicy.Override
+			? StackOwnerOverrideStackCountPolicy.IncreaseStacks
+			: null;
+		var effectData = new EffectData(
+			"Buff",
+			new DurationData(DurationType.Infinite),
+			[
+				new Modifier(
+					"TestAttributeSet.Attribute1",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(
+						MagnitudeCalculationType.AttributeBased,
+						attributeBasedFloat: new AttributeBasedFloat(
+							new AttributeCaptureDefinition(
+								"TestAttributeSet.Attribute2",
+								AttributeCaptureSource.Owner),
+							AttributeCalculationType.BaseValue,
+							new ScalableFloat(1),
+							new ScalableFloat(0),
+							new ScalableFloat(0)))),
+				new Modifier(
+					"TestAttributeSet.Attribute3",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(
+						MagnitudeCalculationType.SetByCaller,
+						setByCallerFloat: new SetByCallerFloat(tag))),
+			],
+			new StackingData(
+				new ScalableInt(3),
+				new ScalableInt(1),
+				StackPolicy.AggregateByTarget,
+				StackLevelPolicy.SegregateLevels,
+				StackMagnitudePolicy.DontStack,
+				StackOverflowPolicy.DenyApplication,
+				StackExpirationPolicy.ClearEntireStack,
+				StackOwnerDenialPolicy.AlwaysAllow,
+				overridePolicy,
+				stackCountPolicy));
+		var first = new Effect(effectData, new EffectOwnership(owner, owner));
+		first.SetSetByCallerMagnitude(tag, 5);
+		target.EffectsManager.ApplyEffect(first);
+		TestUtils.TestAttribute(target, "TestAttributeSet.Attribute1", [3, 1, 2, 0]);
+		TestUtils.TestAttribute(target, "TestAttributeSet.Attribute3", [8, 3, 5, 0]);
+
+		var growth = new EffectData(
+			"Growth",
+			new DurationData(DurationType.Instant),
+			[
+				new Modifier(
+					"TestAttributeSet.Attribute2",
+					ModifierOperation.FlatBonus,
+					new ModifierMagnitude(MagnitudeCalculationType.ScalableFloat, new ScalableFloat(7))),
+			]);
+		stacker.EffectsManager.ApplyEffect(new Effect(growth, new EffectOwnership(stacker, stacker)));
+		var second = new Effect(effectData, new EffectOwnership(stacker, stacker));
+		second.SetSetByCallerMagnitude(tag, 20);
+		target.EffectsManager.ApplyEffect(second);
+
+		TestUtils.TestAttribute(
+			target,
+			"TestAttributeSet.Attribute1",
+			[1 + attributeBonus, 1, attributeBonus, 0]);
+		TestUtils.TestAttribute(target, "TestAttributeSet.Attribute3", [3 + callerBonus, 3, callerBonus, 0]);
+	}
+
 	[Fact]
 	[Trait("Periodic", null)]
 	public void Snapshot_attribute_based_magnitude_does_not_update_modifiers_when_attribute_updates()

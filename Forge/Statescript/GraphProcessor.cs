@@ -135,20 +135,24 @@ public class GraphProcessor
 		}
 
 		ulong run = GraphContext.RunStamp;
+		ExceptionDispatchInfo? failure = null;
 
-		try
+		// A node can end the graph part way through the pass, and a graph started over from there has nodes of its own
+		// that the rest of this delta must not reach.
+		for (int i = 0; i < _updateBuffer.Count && GraphContext.RunStamp == run; i++)
 		{
-			// A node can end the graph part way through the pass, and a graph started over from there has nodes of its
-			// own that the rest of this delta must not reach.
-			for (int i = 0; i < _updateBuffer.Count && GraphContext.RunStamp == run; i++)
+			try
 			{
 				_updateBuffer[i].Update(deltaTime, GraphContext);
 			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
-		finally
-		{
-			_updating = false;
-		}
+
+		_updating = false;
+		failure?.Throw();
 	}
 
 	/// <summary>
@@ -168,18 +172,22 @@ public class GraphProcessor
 		}
 
 		ulong run = GraphContext.RunStamp;
+		ExceptionDispatchInfo? failure = null;
 
-		try
+		for (int i = 0; i < _updateBuffer.Count && GraphContext.RunStamp == run; i++)
 		{
-			for (int i = 0; i < _updateBuffer.Count && GraphContext.RunStamp == run; i++)
+			try
 			{
 				_updateBuffer[i].FixedUpdate(deltaTime, GraphContext);
 			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
-		finally
-		{
-			_updating = false;
-		}
+
+		_updating = false;
+		failure?.Throw();
 	}
 
 	/// <summary>

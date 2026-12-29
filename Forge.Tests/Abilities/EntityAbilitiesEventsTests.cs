@@ -148,6 +148,57 @@ public class EntityAbilitiesEventsTests(TagsAndCuesFixture tagsAndCuesFixture) :
 		handle.IsValid.Should().BeFalse();
 	}
 
+	[Theory]
+	[Trait("Lifecycle", null)]
+	[InlineData(AbilityDeactivationPolicy.CancelImmediately)]
+	[InlineData(AbilityDeactivationPolicy.RemoveOnEnd)]
+	public void Granting_an_ability_again_as_it_is_removed_adds_a_new_one(AbilityDeactivationPolicy removalPolicy)
+	{
+		TestEntity entity = CreateEntity();
+		AbilityData abilityData = CreateAbilityData("Fireball");
+		AbilityHandle removed =
+			entity.Abilities.GrantAbilityPermanently(abilityData, 1, LevelComparison.Higher, null);
+		AbilityHandle? added = null;
+
+		entity.Abilities.OnAbilityRemoved += _ =>
+			added ??= entity.Abilities.GrantAbilityPermanently(abilityData, 2, LevelComparison.Higher, null);
+
+		var log = new EventLog(entity.Abilities);
+		removed.TryActivate(out _);
+		entity.Abilities.RevokeAbility(removed, removalPolicy);
+		removed.Cancel();
+
+		removed.IsValid.Should().BeFalse();
+		added.Should().NotBeNull().And.NotBeSameAs(removed);
+		added.IsValid.Should().BeTrue();
+		added.Level.Should().Be(2);
+		entity.Abilities.GrantedAbilities.Should().Equal(added);
+		log.Removed.Should().Equal(removed);
+		added.TryActivate(out _).Should().BeTrue();
+	}
+
+	[Fact]
+	[Trait("Lifecycle", null)]
+	public void Clearing_every_ability_goes_on_when_a_listener_throws()
+	{
+		TestEntity entity = CreateEntity();
+
+		foreach (string name in new[] { "Fireball", "Frostbolt" })
+		{
+			entity.Abilities
+				.GrantAbilityPermanently(CreateAbilityData(name), 1, LevelComparison.Higher, null)
+				.TryActivate(out _);
+		}
+
+		var log = new EventLog(entity.Abilities);
+		entity.Abilities.OnAbilityRemoved += _ => throw new InvalidOperationException("listener");
+
+		Action clear = entity.Abilities.ClearAllAbilities;
+		clear.Should().Throw<InvalidOperationException>().WithMessage("listener");
+		entity.Abilities.GrantedAbilities.Should().BeEmpty();
+		log.Removed.Should().HaveCount(2);
+	}
+
 	[Fact]
 	[Trait("Lifecycle", null)]
 	public void Revoking_while_an_effect_still_grants_the_ability_reports_no_removal()

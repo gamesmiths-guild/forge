@@ -18,9 +18,6 @@ internal enum EntryKind : byte
 // The pieces of a state packet shared by the server that writes it and the client that reads it.
 internal static class ReplicationCodec
 {
-	// The most of anything one entry claims, so a bad packet can't ask for an unbounded read.
-	internal const int MaxCount = 4096;
-
 	// Normalized magnitudes are sent in a thousandth.
 	private const int FlightEndBits = 2;
 
@@ -91,7 +88,26 @@ internal static class ReplicationCodec
 		return (uint)id;
 	}
 
-	internal static int ReadCount(BitReader reader, int max = MaxCount)
+	internal static uint ReadUInt(BitReader reader)
+	{
+		ulong value = reader.ReadVarUInt();
+
+		if (value > uint.MaxValue)
+		{
+			throw new MalformedPacketException($"{value} doesn't fit an unsigned integer.");
+		}
+
+		return (uint)value;
+	}
+
+	// How many of something follow, each of a bit or more: no more than the packet has left, so a bad one can't ask for
+	// an unbounded read.
+	internal static int ReadCount(BitReader reader)
+	{
+		return ReadCount(reader, reader.BitsRemaining);
+	}
+
+	internal static int ReadCount(BitReader reader, int max)
 	{
 		ulong count = reader.ReadVarUInt();
 

@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Statescript.Ports;
 
 namespace Gamesmiths.Forge.Statescript.Nodes.State;
@@ -101,7 +102,7 @@ public class LoopTimerNode(bool restartOnRetrigger = false) : StateNode<LoopTime
 
 		nodeContext.ElapsedTime += deltaTime;
 
-		while (nodeContext.ElapsedTime >= interval)
+		while (SteppedTime.HasPassed(nodeContext.ElapsedTime, interval))
 		{
 			nodeContext.ElapsedTime -= interval;
 			nodeContext.CompletedLoops++;

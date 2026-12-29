@@ -16,6 +16,10 @@ public sealed class EntityAttribute
 
 	private readonly LinkedList<AttributeOverride> _attributeOverrides = [];
 
+	// On the client predicting the entity: what the server's value has beyond what the entity's effects make it here,
+	// as from an effect the client doesn't hear of.
+	private long _serverDifference;
+
 	/// <summary>
 	/// Event triggered when this Attribute receives any changes in its <see cref="CurrentValue"/>.
 	/// </summary>
@@ -109,6 +113,8 @@ public sealed class EntityAttribute
 	public float DisplayValue => ToDisplayValue(CurrentValue);
 
 	internal int PendingValueChange { get; private set; }
+
+	internal int ChannelCount => _channels.Length;
 
 	/// <summary>
 	/// Gets or sets the entity's attribute container this attribute is attached to, which tallies its changes per
@@ -369,7 +375,7 @@ public sealed class EntityAttribute
 				* _channels[i].EvaluatePercentModifier(pendingPercent));
 		}
 
-		return Math.Clamp((int)evaluatedValue, Min, Max);
+		return AsOnServer((int)evaluatedValue);
 	}
 
 	internal void ApplyPendingValueChanges()
@@ -378,7 +384,7 @@ public sealed class EntityAttribute
 		{
 			int cache = PendingValueChange;
 			PendingValueChange = 0;
-			OnValueChanged?.Invoke(this, cache);
+			Listeners.Raise(OnValueChanged, this, cache);
 		}
 	}
 
@@ -399,6 +405,7 @@ public sealed class EntityAttribute
 			Modifier,
 			Overflow,
 			PendingValueChange,
+			_serverDifference,
 			channels,
 			[.. _attributeOverrides]);
 	}
@@ -414,6 +421,7 @@ public sealed class EntityAttribute
 		Modifier = snapshot.Modifier;
 		Overflow = snapshot.Overflow;
 		PendingValueChange = snapshot.PendingValueChange;
+		_serverDifference = snapshot.ServerDifference;
 
 		for (int i = 0; i < _channels.Length; i++)
 		{
@@ -437,6 +445,7 @@ public sealed class EntityAttribute
 
 		Array.Clear(_channels, 0, _channels.Length);
 		_attributeOverrides.Clear();
+		_serverDifference = 0;
 		Min = min;
 		Max = max;
 		BaseValue = baseValue;
@@ -447,7 +456,7 @@ public sealed class EntityAttribute
 
 		if (CurrentValue != previous)
 		{
-			OnValueChanged?.Invoke(this, CurrentValue - previous);
+			Listeners.Raise(OnValueChanged, this, CurrentValue - previous);
 		}
 	}
 
@@ -464,7 +473,24 @@ public sealed class EntityAttribute
 
 		if (CurrentValue != previous)
 		{
-			OnValueChanged?.Invoke(this, CurrentValue - previous);
+			Listeners.Raise(OnValueChanged, this, CurrentValue - previous);
+		}
+	}
+
+	// Makes the current value the server's on the client predicting the attribute's entity, whatever makes it that
+	// there. Raises OnValueChanged with the change.
+	internal void TakeServerValue(int currentValue)
+	{
+		TakeServerDifference((long)currentValue - Math.Clamp(Evaluate(), Min, Max));
+	}
+
+	// Goes back to what the entity's effects make the value here, as the client stops predicting it. A mirror's is the
+	// server's whatever they make it, and has no difference.
+	internal void ForgetServerValue()
+	{
+		if (_serverDifference != 0)
+		{
+			TakeServerDifference(0);
 		}
 	}
 
@@ -474,7 +500,20 @@ public sealed class EntityAttribute
 	{
 		Array.Clear(_channels, 0, _channels.Length);
 		_attributeOverrides.Clear();
+		_serverDifference = 0;
 		UpdateCachedValues();
+	}
+
+	private void TakeServerDifference(long difference)
+	{
+		int previous = CurrentValue;
+		_serverDifference = difference;
+		UpdateCachedValues();
+
+		if (CurrentValue != previous)
+		{
+			Listeners.Raise(OnValueChanged, this, CurrentValue - previous);
+		}
 	}
 
 	/// <summary>
@@ -549,6 +588,26 @@ public sealed class EntityAttribute
 
 	private void UpdateCachedValues()
 	{
+		int evaluated = Evaluate();
+		CurrentValue = AsOnServer(evaluated);
+		Modifier = (int)(WithServerDifference(evaluated) - BaseValue);
+		Overflow = Modifier + BaseValue - CurrentValue;
+	}
+
+	private int AsOnServer(int evaluated)
+	{
+		return (int)Math.Clamp(WithServerDifference(evaluated), Min, Max);
+	}
+
+	// The difference is from the value here within its range.
+	private long WithServerDifference(int evaluated)
+	{
+		return _serverDifference == 0 ? evaluated : Math.Clamp(evaluated, Min, Max) + _serverDifference;
+	}
+
+	// What the modifiers held here make of the base value, before its range.
+	private int Evaluate()
+	{
 		float evaluatedValue = BaseValue;
 
 		foreach (ChannelData channel in _channels)
@@ -562,21 +621,7 @@ public sealed class EntityAttribute
 			evaluatedValue = (float)((evaluatedValue + channel.FlatModifier) * channel.PercentModifier);
 		}
 
-		CurrentValue = Math.Clamp((int)evaluatedValue, Min, Max);
-		Modifier = (int)evaluatedValue - BaseValue;
-
-		if (evaluatedValue > Max)
-		{
-			Overflow = (int)evaluatedValue - Max;
-		}
-		else if (evaluatedValue < Min)
-		{
-			Overflow = (int)evaluatedValue - Min;
-		}
-		else
-		{
-			Overflow = 0;
-		}
+		return (int)evaluatedValue;
 	}
 
 	private void ValidateData()

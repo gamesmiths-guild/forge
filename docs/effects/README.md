@@ -322,6 +322,7 @@ entity.EffectsManager.UnregisterApplicationBlocker(cutsceneGate);
 - Registering the same blocker twice is a no-op, so one `UnregisterApplicationBlocker` call always removes it.
 - Nothing registered costs nothing — the common case walks an empty list.
 - `AllowEffectApplication` runs on the application path, so keep it cheap and free of side effects.
+- A client that predicts the entity doesn't ask its blockers about an effect the server applied, so [register them on the server too](../networking/effects.md).
 
 Every denial by a blocker raises an event, whether that blocker is an effect component or a system of your own:
 
@@ -560,6 +561,7 @@ var effectData = new EffectData(
 - **Name**: Identifies the effect for debugging, UI display, and designer reference.
 - **SnapshotLevel**: Controls how the effect responds to level changes after application.
   - `true`: Effect uses the level it had when initially applied (default).
+  - Either way, a level a stack brings through its [`LevelOverridePolicy`](stacking.md#level-comparison) becomes the active effect's own, and stays until another stack's or, with `false`, the effect's level changes.
   - `false`: Effect dynamically updates when the effect's level changes—all modifiers, durations, periods, and other scalable values will automatically adjust if they use curves.
 
 **Example use cases:**

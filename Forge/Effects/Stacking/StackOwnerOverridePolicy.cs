@@ -16,7 +16,8 @@ public enum StackOwnerOverridePolicy : byte
 	KeepCurrent = 0,
 
 	/// <summary>
-	/// Whenever a new owner applies a stack, the owner is updated with the new one.
+	/// Whenever a new owner applies a stack, the owner is updated with the new one. Magnitudes that take snapshots take
+	/// them anew, from the new owner's application.
 	/// </summary>
 	Override = 1,
 }

@@ -10,6 +10,7 @@ using Gamesmiths.Forge.Effects.Components;
 using Gamesmiths.Forge.Effects.Duration;
 using Gamesmiths.Forge.Effects.Magnitudes;
 using Gamesmiths.Forge.Effects.Modifiers;
+using Gamesmiths.Forge.Effects.Stacking;
 using Gamesmiths.Forge.Events;
 using Gamesmiths.Forge.Networking;
 using Gamesmiths.Forge.Networking.Replication;
@@ -73,6 +74,57 @@ public class SpawnPredictionTests
 			.Should().BeApproximately(served.Position.X + (float)(Bolt.Speed * rig.TicksAhead * TickLength), 0.01f);
 	}
 
+	// The client predicting both starts nothing of the shot's in the shooter's tick, and runs what a listener of a run
+	// it has answers.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void What_a_shot_answers_in_its_shooter_s_tick_shows_once(bool startsRun)
+	{
+		var rig = new Rig(NetworkConditions.Good, boltSeconds: 100);
+		rig.ServerAssets.BoltsAnswer = true;
+		rig.Assets.BoltsAnswer = true;
+		rig.JoinWithPlayer();
+		rig.Press("fire");
+		rig.Idle(30);
+		var cues = new RecordingCueHandler();
+		rig.ClientCues.RegisterCue(Tag.RequestTag(rig.Assets.Tags, "state.slowed"), cues);
+		long corrections = rig.Mirror.Corrections;
+		rig.ServerAssets.Shoot = (x, _) => Answer(x, rig.ServerAssets, rig.ServerPlayer, rig.ServerBolts[0]);
+		rig.Assets.Shoot = (x, _) => Answer(x, rig.Assets, rig.ClientPlayer!, rig.ClientBolts[0]);
+
+		rig.Press("fire");
+		rig.Idle(30);
+
+		cues.ExecuteCount.Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		void Answer(GraphContext context, Assets assets, Player player, Bolt bolt)
+		{
+			context.TryGetActivationContext(out AbilityBehaviorContext? run);
+
+			if (run!.Owner == bolt)
+			{
+				player.CuesManager.ExecuteCue(Tag.RequestTag(assets.Tags, "state.slowed"), player, null);
+				return;
+			}
+
+			if (startsRun)
+			{
+				bolt.Abilities.TryGetAbility(assets.Fire, out AbilityHandle? answer).Should().BeTrue();
+				answer!.TryActivate(out _).Should().Be(assets == rig.ServerAssets);
+				return;
+			}
+
+			bolt.Events.Raise(new EventData
+			{
+				EventTags = new TagContainer(assets.Tags, [Tag.RequestTag(assets.Tags, "state.slowed")]),
+				Target = bolt,
+			});
+		}
+	}
+
 	[Fact]
 	[Trait("Networking", "Prediction")]
 	public void The_server_and_the_owner_key_two_shots_of_one_node_in_a_tick_apart()
@@ -95,6 +147,27 @@ public class SpawnPredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_shot_the_owner_does_not_make_takes_none_of_its_keys()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		EntityAbilities abilities = rig.ServerPlayer.Abilities;
+		abilities.ClearAllAbilities();
+		abilities.GrantAbilityPermanently(rig.ServerAssets.ServerFire, 1, LevelComparison.None, rig.ServerPlayer);
+		abilities.GrantAbilityPermanently(rig.ServerAssets.Fire, 1, LevelComparison.None, rig.ServerPlayer);
+		rig.Idle(30);
+
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		rig.Idle(30);
+
+		rig.ServerBolts.Should().HaveCount(2);
+		rig.ServerKeys.Should().Equal(rig.ClientKeys);
+		bolt.NetworkId.Should().Be(rig.ServerBolts[1].NetworkId, "the first is the server's alone");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_shot_the_server_never_fires_goes_to_limbo_and_is_let_go_once_nothing_can_bring_it_back()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -113,6 +186,9 @@ public class SpawnPredictionTests
 
 		rig.Despawned.Should().Contain(bolt, "no correction reaches the tick it was made in anymore");
 		rig.Returned.Should().NotContain(bolt);
+
+		bolt.Abilities.GrantAbilityPermanently(new AbilityData("Own", serverOnly: true), 1, LevelComparison.None, null)
+			.TryActivate(out _).Should().BeTrue("it's the host's again, with nothing left to the server");
 	}
 
 	[Fact]
@@ -134,6 +210,196 @@ public class SpawnPredictionTests
 		rig.ClientBolts.Should().ContainSingle("the correction found the bolt it made instead of making another");
 		bolt.NetworkId.Should().Be(rig.ServerBolts.Single().NetworkId);
 		rig.Mirror.Predicted.Should().Contain(bolt);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_correction_goes_on_when_a_listener_throws_as_a_shot_goes_to_limbo_or_comes_back(bool entering)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		long corrections = rig.Mirror.Corrections;
+		rig.SlowServerPlayer();
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		bool throws = true;
+		var heard = new List<IForgeEntity>();
+
+		if (entering)
+		{
+			rig.Mirror.EnteredLimbo += Fail;
+			rig.Mirror.EnteredLimbo += heard.Add;
+		}
+		else
+		{
+			rig.Mirror.LeftLimbo += Fail;
+			rig.Mirror.LeftLimbo += heard.Add;
+		}
+
+		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+		rig.Mirror.Corrections.Should().Be(corrections + 1, "the correction was made whole");
+		heard.Should().Equal(bolt);
+		rig.Mirror.Predicted.Should().Contain(bolt);
+		rig.Idle(30);
+
+		bolt.NetworkId.Should().Be(rig.ServerBolts.Single().NetworkId);
+		rig.ClientBolts.Should().ContainSingle();
+
+		void Fail(IForgeEntity entity)
+		{
+			entity.Should().Be(bolt);
+
+			if (throws)
+			{
+				throws = false;
+				throw new InvalidOperationException("listener");
+			}
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_throws_first_in_a_tick_comes_out_though_it_is_a_listener()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.SlowServerPlayer();
+		rig.Press("fire");
+		bool hasReturned = false;
+		rig.Mirror.LeftLimbo += _ =>
+		{
+			hasReturned = true;
+			throw new InvalidOperationException("listener");
+		};
+		rig.ClientPlayer!.Mover.Moving = () =>
+		{
+			if (hasReturned)
+			{
+				hasReturned = false;
+				throw new InvalidOperationException("mover");
+			}
+		};
+
+		rig.Invoking(x => x.Idle(30)).Should().Throw<InvalidOperationException>().WithMessage("listener");
+
+		hasReturned.Should().BeFalse("the player moved after its shot came back");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_a_skipped_tick_throws_comes_out_though_a_later_one_cannot_be_recorded()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player player = rig.ClientPlayer!;
+		long skipped = rig.Client.Clock.Tick + 1;
+		var thrown = new List<string>();
+		player.Mover.Moving = () => ThrowAt(skipped, "mover");
+		player.Mover.Capturing = () => ThrowAt(skipped + 1, "capture");
+		rig.Client.Clock.Set(skipped + 1);
+
+		rig.Invoking(x => x.Mirror.Predict(skipped + 1, rig.Client.Clock.FixedDeltaTime))
+			.Should().Throw<InvalidOperationException>().WithMessage("mover");
+
+		thrown.Should().Equal("mover", "capture");
+
+		void ThrowAt(long tick, string message)
+		{
+			if (EntitySimulation.TickOf(player) == tick)
+			{
+				thrown.Add(message);
+				throw new InvalidOperationException(message);
+			}
+		}
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false, 1)]
+	[InlineData(true, 2)]
+	public void A_tick_that_could_not_be_recorded_runs_again_only_after_a_correction(bool isCorrected, int runs)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Player player = rig.ClientPlayer!;
+		WalkingMover pushed = rig.ServerPlayer.Mover;
+		Vector3 push = isCorrected ? Vector3.One : Vector3.Zero;
+		pushed.Moving = () => pushed.RestoreState(pushed.Body with { Position = pushed.Body.Position + push });
+
+		// The packet after the failed tick arrives before the next one.
+		rig.Idle(31);
+		long corrections = rig.Mirror.Corrections;
+		long unrecorded = rig.Client.Clock.Tick + 1;
+		int ran = 0;
+		player.Mover.Moving = () => ran += EntitySimulation.TickOf(player) == unrecorded ? 1 : 0;
+		player.Mover.Capturing = () =>
+		{
+			if (EntitySimulation.TickOf(player) == unrecorded)
+			{
+				player.Mover.Capturing = null;
+				throw new InvalidOperationException("capture");
+			}
+		};
+		rig.Invoking(x => x.Idle(10)).Should().Throw<InvalidOperationException>().WithMessage("capture");
+
+		rig.Idle(1);
+
+		ran.Should().Be(runs);
+		(rig.Mirror.Corrections > corrections).Should().Be(isCorrected);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_packet_held_until_it_is_shown_stays_when_the_ticks_up_to_it_cannot_be_recorded()
+	{
+		var rig = new Rig(NetworkConditions.Good) { ShowsBehind = 2 };
+		rig.JoinWithPlayer();
+		Player other = rig.AddServerPlayer();
+		rig.Idle(30);
+		rig.Despawned.Should().BeEmpty();
+		Player player = rig.ClientPlayer!;
+		player.Mover.Capturing = () =>
+		{
+			if (EntitySimulation.TickOf(player) > rig.Client.Clock.Tick)
+			{
+				player.Mover.Capturing = null;
+				throw new InvalidOperationException("capture");
+			}
+		};
+
+		rig.Server.Replication!.Unregister(other);
+		rig.Server.Clock.Set(rig.Server.Clock.Tick + 40);
+
+		// Only the first packet since arrives, before the server hears that it did.
+		rig.Idle(2);
+		rig.ServerLink.Conditions = NetworkConditions.Good with { LossRate = 1 };
+		rig.Invoking(x => x.Idle(20)).Should().Throw<InvalidOperationException>().WithMessage("capture");
+		rig.Idle(20);
+		rig.ServerLink.Conditions = NetworkConditions.Good;
+		rig.Idle(60);
+		rig.Despawned.Should().ContainSingle("the packet that said so was acknowledged");
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void The_host_takes_a_shot_away_though_a_listener_throws(bool fired)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		rig.ServerRefuses = !fired;
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		rig.Idle(30);
+		rig.Mirror.Despawned += _ => throw new InvalidOperationException("listener");
+
+		Action leave = fired ? rig.Mirror.Clear : () => rig.Idle(120);
+
+		leave.Should().Throw<InvalidOperationException>().WithMessage("listener");
+		rig.Despawned.Should().Contain(bolt);
 	}
 
 	[Fact]
@@ -208,6 +474,78 @@ public class SpawnPredictionTests
 			.Should().Be(corrections, "it ran from the tick the server made it in, as the server's did");
 		bolt.Position.X
 			.Should().BeApproximately(served.Position.X + (float)(Bolt.Speed * rig.TicksAhead * TickLength), 0.01f);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_spawn_of_a_server_only_region_stays_through_a_correction_from_before_it()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		GrantScout(rig.ClientPlayer!, rig.Assets);
+		GrantScout(rig.ServerPlayer, rig.ServerAssets);
+		rig.Idle(10);
+		long corrections = rig.Mirror.Corrections;
+
+		// The packets saying the slow landed are lost until the one with the spawn.
+		rig.SlowServerPlayer();
+		rig.ServerLink.Conditions = NetworkConditions.Good with { LossRate = 1 };
+		rig.Press("fire");
+		rig.Idle(10);
+		rig.ServerLink.Conditions = NetworkConditions.Good;
+		rig.Idle(20);
+
+		rig.Mirror.Corrections.Should().BeGreaterThan(corrections);
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle("the server's spawn made it").Subject;
+		rig.Mirror.Predicted.Should().Contain(bolt);
+		rig.ServerKeys.Should().BeEmpty("the owner doesn't make it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_run_that_came_with_its_ability_goes_on_through_a_correction_from_its_start()
+	{
+		var rig = new Rig(NetworkConditions.Good, boltSeconds: 10);
+		rig.JoinWithPlayer();
+		GrantScout(rig.ClientPlayer!, rig.Assets);
+		GrantScout(rig.ServerPlayer, rig.ServerAssets);
+		rig.Idle(10);
+
+		// A packet holds one entry, so a spawn waits a send behind the player's state.
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Server.Replication.SendInterval = 3;
+		rig.ServerAssets.Shoot = (_, _) =>
+		{
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+				rig.ServerAssets.Fade, 1, LevelComparison.None, rig.ServerPlayer)
+				.TryActivate(out _).Should().BeTrue();
+		};
+		var ended = new List<AbilityEndedData>();
+		rig.ClientPlayer!.Abilities.OnAbilityEnded += x =>
+		{
+			if (x.AbilityData == rig.Assets.Fade)
+			{
+				ended.Add(x);
+			}
+		};
+		long corrections = rig.Mirror.Corrections;
+
+		rig.Press("fire");
+		long pressed = rig.Client.Clock.Tick - 2;
+
+		while (rig.Server.Clock.Tick < pressed)
+		{
+			rig.Step();
+		}
+
+		// It joins the timeline where the run's tick starts from.
+		rig.SpawnServerBolt();
+		rig.Idle(30);
+
+		rig.Mirror.Corrections.Should().Be(corrections + 2, "the bolt came in a packet of its own");
+		rig.ClientPlayer.Abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? fade).Should().BeTrue();
+		fade!.IsActive.Should().BeTrue();
+		ended.Should().BeEmpty();
 	}
 
 	[Fact]
@@ -362,6 +700,149 @@ public class SpawnPredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_shot_its_host_took_away_is_from_the_server_s_shot_once_it_arrives()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		GrantWithShot(rig.ServerAssets, rig.ServerPlayer, () => rig.ServerBolts[0]);
+		GrantWithShot(rig.Assets, rig.ClientPlayer!, () => rig.ClientBolts[0]);
+
+		// A packet holds one entry, so the server's word of the ability comes before its spawn of the shot.
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Press("fire");
+		Bolt bolt = rig.ClientBolts.Should().ContainSingle().Subject;
+		EntityAbilities abilities = rig.ClientPlayer!.Abilities;
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? fade, bolt, exactSourceMatch: true)
+			.Should().BeTrue();
+
+		for (int i = 0; i < 90 && !rig.Limbo.Contains(bolt); i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Limbo.Should().Contain(bolt);
+		rig.Mirror.ForgetPredicted(bolt).Should().BeTrue();
+		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
+		rig.Idle(15);
+
+		Bolt made = rig.ClientBolts.Should().HaveCount(2).And.Subject.Last();
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? found, made, exactSourceMatch: true)
+			.Should().BeTrue();
+		found.Should().Be(fade);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_shot_is_not_taken_for_one_from_a_shot_only_the_server_made()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		EntityAbilities abilities = rig.ClientPlayer!.Abilities;
+		Action<GraphContext, int> serverShoot = rig.ServerAssets.Shoot!;
+		Action<GraphContext, int> clientShoot = rig.Assets.Shoot!;
+		int shots = 0;
+		rig.ServerAssets.Shoot = (context, node) =>
+		{
+			serverShoot(context, node);
+			rig.ServerPlayer.Abilities.GrantAbilityPermanently(
+				rig.ServerAssets.Fade, rig.ServerBolts.Count, LevelComparison.None, rig.ServerBolts[^1]);
+		};
+		rig.Assets.Shoot = (context, node) =>
+		{
+			rig.ClientRefuses = ++shots % 2 == 1;
+			clientShoot(context, node);
+
+			if (!rig.ClientRefuses)
+			{
+				abilities.GrantAbilityPermanently(rig.Assets.Fade, 2, LevelComparison.None, rig.ClientBolts[0]);
+			}
+		};
+
+		// A packet holds one entry, so the server's word of the abilities comes before its spawns of the shots.
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Press("volley");
+		Bolt mine = rig.ClientBolts.Should().ContainSingle().Subject;
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? fade, mine, exactSourceMatch: true)
+			.Should().BeTrue();
+
+		for (int i = 0; i < 90 && !rig.Limbo.Contains(mine); i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.Limbo.Should().Contain(mine);
+		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
+		rig.Idle(15);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(10);
+
+		mine.NetworkId.Should().Be(rig.ServerBolts[1].NetworkId);
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? found, mine, exactSourceMatch: true)
+			.Should().BeTrue();
+		found.Should().Be(fade);
+		fade!.Level.Should().Be(2);
+		IForgeEntity theirs = rig.Mirror.Find(rig.ServerBolts[0].NetworkId)!;
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? other, theirs, exactSourceMatch: true)
+			.Should().BeTrue();
+		other!.Level.Should().Be(1);
+		rig.Mirror.Corrections.Should().Be(corrections);
+
+		rig.ServerPlayer.Abilities.TryGetAbility(
+			rig.ServerAssets.Fade, out AbilityHandle? gone, rig.ServerBolts[0], exactSourceMatch: true)
+			.Should().BeTrue();
+		rig.ServerPlayer.Abilities.ClearAbility(gone!);
+		rig.Idle(15);
+
+		fade.IsValid.Should().BeTrue();
+		other.IsValid.Should().BeFalse();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_ability_from_a_shot_stays_as_the_server_clears_another_shot_s_before_either_is_confirmed()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		GrantWithShot(rig.ServerAssets, rig.ServerPlayer, () => rig.ServerBolts[^1]);
+		GrantWithShot(rig.Assets, rig.ClientPlayer!, () => rig.ClientBolts[^1]);
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Press("volley");
+		rig.ClientBolts.Should().HaveCount(2);
+		EntityAbilities abilities = rig.ClientPlayer!.Abilities;
+		abilities.TryGetAbility(
+			rig.Assets.Fade, out AbilityHandle? cleared, rig.ClientBolts[0], exactSourceMatch: true)
+			.Should().BeTrue();
+		abilities.TryGetAbility(rig.Assets.Fade, out AbilityHandle? kept, rig.ClientBolts[1], exactSourceMatch: true)
+			.Should().BeTrue();
+
+		for (int i = 0; i < 90 && rig.ServerBolts.Count < 2; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ServerPlayer.Abilities.TryGetAbility(
+			rig.ServerAssets.Fade, out AbilityHandle? gone, rig.ServerBolts[0], exactSourceMatch: true)
+			.Should().BeTrue();
+		rig.ServerPlayer.Abilities.ClearAbility(gone!);
+
+		for (int i = 0; i < 90 && cleared!.IsValid && kept!.IsValid; i++)
+		{
+			rig.Idle(1);
+		}
+
+		rig.ClientBolts.Should().OnlyContain(x => !x.NetworkId.IsValid);
+		cleared!.IsValid.Should().BeFalse();
+		kept!.IsValid.Should().BeTrue();
+
+		rig.Server.Replication.BudgetBytes = ReplicationServer.DefaultBudgetBytes;
+		rig.Idle(15);
+
+		kept.IsValid.Should().BeTrue();
+		rig.ClientBolts[1].NetworkId.Should().Be(rig.ServerBolts[1].NetworkId);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void A_bound_shot_its_host_took_away_is_let_go_and_the_server_s_word_of_it_finds_nothing()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -406,6 +887,66 @@ public class SpawnPredictionTests
 		rig.Despawned.Should().NotContain(bolt, "its host took it away already");
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_on_a_player_and_its_shot_stays_the_shots_as_the_server_hands_the_players_over()
+	{
+		var rig = new Rig(NetworkConditions.Good, boltSeconds: 5);
+		rig.JoinWithPlayer();
+		Player other = rig.AddServerPlayer();
+		rig.Idle(30);
+		Player player = rig.ClientPlayer!;
+		rig.ServerAssets.Shot = x => Share(rig.ServerAssets, rig.ServerPlayer, x);
+		rig.Assets.Shot = x => Share(rig.Assets, player, x);
+		rig.Press("fire");
+		rig.Idle(30);
+		Bolt bolt = rig.ClientBolts.Single();
+		int changes = 0;
+		bolt.EffectsManager.OnActiveEffectChanged += _ => changes++;
+
+		rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Banner, new EffectOwnership(other, other)));
+		rig.Idle(30);
+
+		OwnerOn(player).Should().Be(rig.Mirror.Find(other.NetworkId));
+		OwnerOn(bolt).Should().Be(player);
+		changes.Should().Be(0);
+
+		static void Share(Assets assets, Player player, Bolt bolt)
+		{
+			var effect = new Effect(assets.Banner, new EffectOwnership(player, player));
+			player.EffectsManager.ApplyEffect(effect);
+			bolt.EffectsManager.ApplyEffect(effect);
+		}
+
+		static IForgeEntity? OwnerOn(IForgeEntity entity)
+		{
+			return entity.EffectsManager.GetActiveEffects().Single().Effect!.Ownership.Owner;
+		}
+	}
+
+	private static void GrantWithShot(Assets assets, Player player, Func<Bolt> shot)
+	{
+		Action<GraphContext, int> shoot = assets.Shoot!;
+		assets.Shoot = (context, node) =>
+		{
+			shoot(context, node);
+			player.Abilities.GrantAbilityPermanently(assets.Fade, 1, LevelComparison.None, shot());
+		};
+	}
+
+	// Has the player nothing but an ability bound to fire that shoots on the server alone.
+	private static void GrantScout(Player player, Assets assets)
+	{
+		player.Abilities.ClearAllAbilities();
+		Graph graph = assets.Shooting(1, NodeRegion.ServerOnly);
+		var scout = new AbilityData(
+			"Scout",
+			behaviorFactory: () => new GraphAbilityBehavior(graph),
+			inputBinding: AbilityInputBinding.ForAction("fire"));
+		player.Abilities.GrantAbilityPermanently(scout, 1, LevelComparison.None, player);
+	}
+
 	private sealed class Assets
 	{
 		public TagsManager Tags { get; } = new(_tagNames);
@@ -415,8 +956,14 @@ public class SpawnPredictionTests
 		// Half a second: -0.5 to the speed, and the state.slowed tag.
 		public EffectData Slow { get; }
 
+		// Lasts, and goes to the owner of its last stack.
+		public EffectData Banner { get; }
+
 		// Bound to fire: shoots a bolt.
 		public AbilityData Fire { get; }
+
+		// Bound to fire and named as the other is: shoots a bolt on the server alone.
+		public AbilityData ServerFire { get; }
 
 		// Bound to volley: shoots two bolts from one node.
 		public AbilityData Volley { get; }
@@ -424,8 +971,17 @@ public class SpawnPredictionTests
 		// A bolt's: frees it after its seconds, one by default.
 		public AbilityData Fade { get; }
 
+		// A bolt's, running from its setup: shoots as it hears an event.
+		public AbilityData Answer { get; }
+
+		// Whether a bolt has Fire and Answer too, for its shooter to set off.
+		public bool BoltsAnswer { get; set; }
+
 		// Makes the bolts a graph shoots, on its machine, with the node's index.
 		public Action<GraphContext, int>? Shoot { get; set; }
+
+		// Told of each bolt a graph shot, on its machine.
+		public Action<Bolt>? Shot { get; set; }
 
 		// Frees a bolt its graph is done with, on its machine.
 		public Action<IForgeEntity>? Vanish { get; set; }
@@ -448,11 +1004,33 @@ public class SpawnPredictionTests
 					new ModifierTagsEffectComponent(new TagContainer(Tags, [Tag.RequestTag(Tags, "state.slowed")])),
 				]);
 
+			Banner = new EffectData(
+				"Banner",
+				new DurationData(DurationType.Infinite),
+				stackingData: new StackingData(
+					new ScalableInt(3),
+					new ScalableInt(1),
+					StackPolicy.AggregateByTarget,
+					StackLevelPolicy.SegregateLevels,
+					StackMagnitudePolicy.Sum,
+					StackOverflowPolicy.AllowApplication,
+					StackExpirationPolicy.ClearEntireStack,
+					OwnerDenialPolicy: StackOwnerDenialPolicy.AlwaysAllow,
+					OwnerOverridePolicy: StackOwnerOverridePolicy.Override,
+					OwnerOverrideStackCountPolicy: StackOwnerOverrideStackCountPolicy.IncreaseStacks));
+
 			Graph fire = Shooting(1);
 			Fire = new AbilityData(
 				"Fire",
 				behaviorFactory: () => new GraphAbilityBehavior(fire),
 				inputBinding: AbilityInputBinding.ForAction("fire"));
+
+			Graph serverFire = Shooting(1);
+			ServerFire = new AbilityData(
+				"Fire",
+				behaviorFactory: () => new GraphAbilityBehavior(serverFire),
+				inputBinding: AbilityInputBinding.ForAction("fire"),
+				serverOnly: true);
 
 			Graph volley = Shooting(2);
 			Volley = new AbilityData(
@@ -463,22 +1041,48 @@ public class SpawnPredictionTests
 			Graph fade = Fading(boltSeconds);
 			Fade = new AbilityData("Fade", behaviorFactory: () => new GraphAbilityBehavior(fade));
 
+			Graph answer = Answering();
+			Answer = new AbilityData("Answer", behaviorFactory: () => new GraphAbilityBehavior(answer));
+
 			Registry.Register(AssetKind.Scene, "uid://player", "Player");
 			Registry.Register(AssetKind.Scene, "uid://bolt", "Bolt");
 			Registry.Register(AssetKind.Effect, "uid://slow", Slow);
+			Registry.Register(AssetKind.Effect, "uid://banner", Banner);
 			Registry.Register(AssetKind.Ability, "uid://fire", Fire);
+			Registry.Register(AssetKind.Ability, "uid://server_fire", ServerFire);
 			Registry.Register(AssetKind.Ability, "uid://volley", Volley);
 			Registry.Register(AssetKind.Ability, "uid://fade", Fade);
+			Registry.Register(AssetKind.Ability, "uid://answer", Answer);
 			Registry.Seal();
 		}
 
-		private Graph Shooting(int bolts)
+		public Graph Shooting(int bolts, NodeRegion region = NodeRegion.None)
 		{
 			var graph = new Graph();
-			var shoot = new ShootNode(this, bolts);
+			var shoot = new ShootNode(this, bolts) { Region = region };
 			graph.AddNode(shoot);
 			graph.AddConnection(new Connection(
 				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				shoot.InputPorts[ActionNode.InputPort]));
+			return graph;
+		}
+
+		private Graph Answering()
+		{
+			var graph = new Graph();
+			var listener = new EventListenerNode();
+			var shoot = new ShootNode(this, 1);
+			graph.AddNode(listener);
+			graph.AddNode(shoot);
+			graph.VariableDefinitions.DefineObjectVariable("heard", Tag.RequestTag(Tags, "state.slowed"));
+			graph.VariableDefinitions.DefineObjectProperty("owner", new AbilityOwnerResolver());
+			listener.BindInput(EventListenerNode.EventTagInput, "heard");
+			listener.BindInput(EventListenerNode.ListenOnInput, "owner");
+			graph.AddConnection(new Connection(
+				graph.EntryNode.OutputPorts[EntryNode.OutputPort],
+				listener.InputPorts[StateNode<EventListenerNodeContext>.InputPort]));
+			graph.AddConnection(new Connection(
+				listener.OutputPorts[EventListenerNode.OnEventPort],
 				shoot.InputPorts[ActionNode.InputPort]));
 			return graph;
 		}
@@ -530,8 +1134,13 @@ public class SpawnPredictionTests
 		public BodyState Body { get; private set; } =
 			new(Vector3.Zero, Quaternion.Identity, Vector3.Zero, Grounded: true);
 
+		public Action? Moving { get; set; }
+
+		public Action? Capturing { get; set; }
+
 		public void Move(double fixedDeltaTime)
 		{
+			Moving?.Invoke();
 			float speed = player.Input!.IsHeld("right") ? player.Attributes[SpeedAttribute].CurrentValue / 100f : 0f;
 			var velocity = new Vector3(speed, 0, 0);
 			Body = Body with { Position = Body.Position + (velocity * (float)fixedDeltaTime), Velocity = velocity };
@@ -539,6 +1148,7 @@ public class SpawnPredictionTests
 
 		public BodyState CaptureState()
 		{
+			Capturing?.Invoke();
 			return Body;
 		}
 
@@ -611,7 +1221,7 @@ public class SpawnPredictionTests
 
 	private sealed class Bolt : IForgeEntity
 	{
-		private readonly AbilityData _fade;
+		private readonly Assets _assets;
 
 		public static float Speed => 5;
 
@@ -649,13 +1259,19 @@ public class SpawnPredictionTests
 			CuesManager = cues;
 			Abilities = new EntityAbilities(this);
 			Mover = new FlyingMover(from, Speed);
-			_fade = assets.Fade;
+			_assets = assets;
 		}
 
 		// Its setup, as a scene's would: it starts fading.
 		public void Setup()
 		{
-			Abilities.GrantAbilityPermanently(_fade, 1, LevelComparison.None, this).TryActivate(out _);
+			Abilities.GrantAbilityPermanently(_assets.Fade, 1, LevelComparison.None, this).TryActivate(out _);
+
+			if (_assets.BoltsAnswer)
+			{
+				Abilities.GrantAbilityPermanently(_assets.Fire, 1, LevelComparison.None, this);
+				Abilities.GrantAbilityPermanently(_assets.Answer, 1, LevelComparison.None, this).TryActivate(out _);
+			}
 		}
 	}
 
@@ -814,6 +1430,14 @@ public class SpawnPredictionTests
 				.TryActivate(out _).Should().BeTrue();
 		}
 
+		// Registers a player of the server's own.
+		public Player AddServerPlayer()
+		{
+			var player = new Player(ServerAssets, ServerCues) { NetworkId = Server.Replication!.AllocateId() };
+			Server.Replication.Register(player, 0, PeerId.None);
+			return player;
+		}
+
 		// Slows the server's player from outside its ticks, as the world would.
 		public void SlowServerPlayer()
 		{
@@ -932,7 +1556,12 @@ public class SpawnPredictionTests
 			}
 
 			var player = new Player(Assets, ClientCues) { NetworkId = id, Random = new DeterministicRandom(id.Value) };
-			ClientPlayer = player;
+
+			if (owner == Client.LocalPeer)
+			{
+				ClientPlayer = player;
+			}
+
 			return player;
 		}
 
@@ -981,6 +1610,7 @@ public class SpawnPredictionTests
 			}
 
 			bolt.Setup();
+			ServerAssets.Shot?.Invoke(bolt);
 			Server.Replication.Register(bolt, 1, Server.Peers[0].Id, key);
 			ServerBolts.Add(bolt);
 		}
@@ -1015,6 +1645,7 @@ public class SpawnPredictionTests
 			}
 
 			bolt.Setup();
+			Assets.Shot?.Invoke(bolt);
 			ClientKeys.Add(key);
 			ClientBolts.Add(bolt);
 

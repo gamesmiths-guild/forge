@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Runtime.ExceptionServices;
+using Gamesmiths.Forge.Abilities;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Statescript.Ports;
 
@@ -176,8 +177,16 @@ public abstract class Node
 		GraphContext graphContext)
 	{
 		graphContext.InternalNodeActivationStatus[NodeID] = true;
+		UnpredictedWork unpredicted = EnterRegion(graphContext);
 
-		HandleMessage(receiverPort, graphContext);
+		try
+		{
+			HandleMessage(receiverPort, graphContext);
+		}
+		finally
+		{
+			unpredicted.Exit();
+		}
 	}
 
 	internal void OnSubgraphDisabledMessageReceived(GraphContext graphContext)
@@ -193,6 +202,7 @@ public abstract class Node
 		}
 
 		ulong run = graphContext.RunStamp;
+		UnpredictedWork unpredicted = EnterRegion(graphContext);
 		ExceptionDispatchInfo? failure = null;
 
 		// A disabling that throws anywhere still disables everything below this node, so nothing is left running under
@@ -229,6 +239,7 @@ public abstract class Node
 			failure ??= ExceptionDispatchInfo.Capture(exception);
 		}
 
+		unpredicted.Exit();
 		failure?.Throw();
 	}
 
@@ -444,5 +455,15 @@ public abstract class Node
 	/// <param name="graphContext">The graph context.</param>
 	protected virtual void AfterDisable(GraphContext graphContext)
 	{
+	}
+
+	private protected UnpredictedWork EnterRegion(GraphContext graphContext)
+	{
+		return graphContext.ActivationContext is AbilityBehaviorContext context
+			? UnpredictedWork.EnterRun(
+				context.Owner.Abilities,
+				context.AbilityHandle.Ability,
+				Region == NodeRegion.ServerOnly)
+			: default;
 	}
 }

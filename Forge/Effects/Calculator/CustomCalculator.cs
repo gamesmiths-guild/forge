@@ -42,36 +42,27 @@ public abstract class CustomCalculator
 		AttributeCalculationType calculationType = AttributeCalculationType.CurrentValue,
 		int finalChannel = 0)
 	{
-		IForgeEntity? captureTarget = capturedAttribute.Source.Resolve(target, effect.Ownership);
-
-		if (captureTarget is null)
-		{
-			return 0;
-		}
-
-		int capturedValue = (int)CaptureAttributeSnapshotAware(
+		int capturedValue = effect.ReadAttribute(
 			capturedAttribute,
 			calculationType,
 			finalChannel,
-			captureTarget,
+			target,
 			effectEvaluatedData);
 
-		capturedValue += GetPendingModifierContribution(
+		return capturedValue + GetPendingModifierContribution(
 			capturedAttribute.Attribute,
 			capturedValue,
-			captureTarget,
+			capturedAttribute.Source.Resolve(target, effect.Ownership),
 			effectEvaluatedData);
-
-		return capturedValue;
 	}
 
 	private static int GetPendingModifierContribution(
 		StringKey attribute,
 		int currentValue,
-		IForgeEntity captureTarget,
+		IForgeEntity? captureTarget,
 		EffectEvaluatedData? effectEvaluatedData)
 	{
-		if (!captureTarget.Attributes.ContainsAttribute(attribute)
+		if (captureTarget?.Attributes.ContainsAttribute(attribute) != true
 			|| effectEvaluatedData?.ModifiersEvaluatedData is null)
 		{
 			return 0;
@@ -127,60 +118,5 @@ public abstract class CustomCalculator
 			pendingOverrideByChannel);
 
 		return newValue - currentValue;
-	}
-
-	private static float CaptureAttributeSnapshotAware(
-		AttributeCaptureDefinition capturedAttribute,
-		AttributeCalculationType calculationType,
-		int finalChannel,
-		IForgeEntity? sourceEntity,
-		EffectEvaluatedData? effectEvaluatedData)
-	{
-		if (sourceEntity?.Attributes.ContainsAttribute(capturedAttribute.Attribute) != true)
-		{
-			return 0f;
-		}
-
-		EntityAttribute attribute = sourceEntity.Attributes[capturedAttribute.Attribute];
-
-		if (!capturedAttribute.Snapshot || effectEvaluatedData is null)
-		{
-			return CaptureMagnitudeValue(attribute, calculationType, finalChannel);
-		}
-
-		var key = new AttributeSnapshotKey(
-			capturedAttribute.Attribute,
-			capturedAttribute.Source,
-			calculationType,
-			finalChannel);
-
-		if (effectEvaluatedData.SnapshotAttributes.TryGetValue(key, out float cachedValue))
-		{
-			return cachedValue;
-		}
-
-		int currentValue = CaptureMagnitudeValue(attribute, calculationType, finalChannel);
-		effectEvaluatedData.SnapshotAttributes[key] = currentValue;
-		return currentValue;
-	}
-
-	private static int CaptureMagnitudeValue(
-		EntityAttribute attribute,
-		AttributeCalculationType calculationType,
-		int finalChannel)
-	{
-		return calculationType switch
-		{
-			AttributeCalculationType.CurrentValue => attribute.CurrentValue,
-			AttributeCalculationType.BaseValue => attribute.BaseValue,
-			AttributeCalculationType.Modifier => attribute.Modifier,
-			AttributeCalculationType.Overflow => attribute.Overflow,
-			AttributeCalculationType.ValidModifier => attribute.ValidModifier,
-			AttributeCalculationType.Min => attribute.Min,
-			AttributeCalculationType.Max => attribute.Max,
-			AttributeCalculationType.MagnitudeEvaluatedUpToChannel =>
-				(int)attribute.CalculateMagnitudeUpToChannel(finalChannel),
-			_ => 0,
-		};
 	}
 }

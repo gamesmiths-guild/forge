@@ -1,6 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Events;
 using Gamesmiths.Forge.Tags;
 
@@ -22,7 +23,6 @@ namespace Gamesmiths.Forge.Core;
 /// <param name="actions">The actions and vectors this input carries.</param>
 public sealed class EntityInput(InputActionSet actions)
 {
-	private long? _begunTick;
 	private bool _frameTakenForAdvance;
 
 	/// <summary>
@@ -37,6 +37,9 @@ public sealed class EntityInput(InputActionSet actions)
 
 	// Counts the frames that became current, so a reader can tell a new tick's frame from one it has already read.
 	internal ulong FrameNumber { get; private set; }
+
+	// The tick the current frame was taken for.
+	internal long? BegunTick { get; private set; }
 
 	// The frame waiting for the next tick, set aside while ticks that never got one run before it.
 	internal InputFrame? Waiting { get; set; }
@@ -193,26 +196,26 @@ public sealed class EntityInput(InputActionSet actions)
 	// paused one, still takes each tick's frame, so no old press waits for it.
 	internal void BeginTick(long tick)
 	{
-		if (_begunTick == tick)
+		if (BegunTick == tick)
 		{
 			return;
 		}
 
-		_begunTick = tick;
+		BegunTick = tick;
 		TakeFrame();
 		_frameTakenForAdvance = true;
 	}
 
 	internal EntityInputSnapshot CaptureSnapshot()
 	{
-		return new EntityInputSnapshot(Current, Waiting, _begunTick, _frameTakenForAdvance, FrameNumber);
+		return new EntityInputSnapshot(Current, Waiting, BegunTick, _frameTakenForAdvance, FrameNumber);
 	}
 
 	internal void RestoreSnapshot(EntityInputSnapshot snapshot)
 	{
 		Current = snapshot.Current;
 		Waiting = snapshot.Waiting;
-		_begunTick = snapshot.BegunTick;
+		BegunTick = snapshot.BegunTick;
 		_frameTakenForAdvance = snapshot.FrameTakenForAdvance;
 		FrameNumber = snapshot.FrameNumber;
 	}
@@ -237,6 +240,8 @@ public sealed class EntityInput(InputActionSet actions)
 	// Raises the current frame's input events on the entity this input belongs to, skipping an empty tag.
 	internal void RaiseEvents(IForgeEntity entity)
 	{
+		ExceptionDispatchInfo? failure = null;
+
 		foreach (Tag eventTag in Current.Events)
 		{
 			if (eventTag.GetSingleTagContainer() is not TagContainer eventTags)
@@ -244,13 +249,22 @@ public sealed class EntityInput(InputActionSet actions)
 				continue;
 			}
 
-			entity.Events.Raise(new EventData
+			try
 			{
-				EventTags = eventTags,
-				Source = entity,
-				Target = entity,
-			});
+				entity.Events.Raise(new EventData
+				{
+					EventTags = eventTags,
+					Source = entity,
+					Target = entity,
+				});
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	// Lets go of every action, for an entity torn down, so another entity reading this input sees nothing held.

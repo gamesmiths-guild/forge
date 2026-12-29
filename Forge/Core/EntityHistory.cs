@@ -1,5 +1,7 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
+
 namespace Gamesmiths.Forge.Core;
 
 /// <summary>
@@ -114,7 +116,8 @@ public sealed class EntityHistory
 	/// The tick the entity is at is recorded anew first, so a correction made to the entity after a rollback is what a
 	/// later rollback to that tick brings back. Each tick then runs through
 	/// <see cref="EntitySimulation.Tick(IForgeEntity, long, double)"/>, with its frame made the tick's input as it is
-	/// rather than merged with one already waiting.
+	/// rather than merged with one already waiting. A tick something throws in is recorded as it left the entity, the
+	/// ones after it run, and the first exception is rethrown after.
 	/// </remarks>
 	/// <param name="toTick">The last tick to run again, at most the newest the history holds.</param>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="toTick"/> isn't after the tick the
@@ -130,15 +133,35 @@ public sealed class EntityHistory
 		}
 
 		_snapshots[Slot(_currentTick)] = EntitySimulation.CaptureSnapshot(Entity);
+		ExceptionDispatchInfo? failure = null;
 
 		for (long tick = _currentTick + 1; tick <= toTick; tick++)
 		{
 			int slot = Slot(tick);
 			Entity.Input?.SubmitForReplay(_inputs[slot]);
-			EntitySimulation.Tick(Entity, tick, FixedDeltaTime);
-			_snapshots[slot] = EntitySimulation.CaptureSnapshot(Entity);
+
+			try
+			{
+				EntitySimulation.Tick(Entity, tick, FixedDeltaTime);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
 			_currentTick = tick;
+
+			try
+			{
+				_snapshots[slot] = EntitySimulation.CaptureSnapshot(Entity);
+			}
+			catch (Exception) when (failure is not null)
+			{
+				failure.Throw();
+			}
 		}
+
+		failure?.Throw();
 	}
 
 	internal void Record(long tick, EntitySnapshot snapshot)
@@ -185,6 +208,13 @@ public sealed class EntityHistory
 		ThrowIfNotHeld(tick);
 
 		return _inputs[Slot(tick)];
+	}
+
+	// Has a held tick run with another frame the next time it runs again.
+	internal void RewriteInput(long tick, in InputFrame frame)
+	{
+		ThrowIfNotHeld(tick);
+		_inputs[Slot(tick)] = frame;
 	}
 
 	private void ThrowIfNotHeld(long tick)

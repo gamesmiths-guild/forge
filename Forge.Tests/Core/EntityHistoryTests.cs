@@ -129,6 +129,77 @@ public class EntityHistoryTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 
 	[Fact]
 	[Trait("Simulation", "History")]
+	public void A_replay_runs_every_tick_though_one_throws()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var history = new EntityHistory(entity, capacity: 8, Step);
+		RunAndRecord(entity, history, 1, 4);
+		entity.EffectsManager.ApplyEffect(
+			new Effect(Instant("Before", Speed, 3), new EffectOwnership(entity, entity)));
+		history.Record(4);
+		history.Rollback(1);
+		int moves = 0;
+		entity.Mover = new CallbackMover(() =>
+		{
+			if (++moves == 1)
+			{
+				throw new InvalidOperationException("mover");
+			}
+		});
+
+		history.Invoking(x => x.Replay(4)).Should().Throw<InvalidOperationException>().WithMessage("mover");
+
+		moves.Should().Be(3);
+		EntitySimulation.TickOf(entity).Should().Be(4);
+		history.Invoking(x => x.Replay(4)).Should().Throw<ArgumentOutOfRangeException>("it's at the newest again");
+	}
+
+	[Fact]
+	[Trait("Simulation", "History")]
+	public void A_replay_tells_what_a_tick_threw_though_it_cannot_be_recorded_either()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var history = new EntityHistory(entity, capacity: 8, Step);
+		RunAndRecord(entity, history, 1, 2);
+		history.Rollback(1);
+		entity.Mover = new CallbackMover(() =>
+		{
+			entity.Mover = new UncapturableMover();
+			throw new InvalidOperationException("mover");
+		});
+
+		history.Invoking(x => x.Replay(2)).Should().Throw<InvalidOperationException>().WithMessage("mover");
+	}
+
+	[Fact]
+	[Trait("Simulation", "History")]
+	public void A_replay_goes_on_after_a_tick_that_ran_and_could_not_be_recorded()
+	{
+		var entity = new TestEntity(_tagsManager, _cuesManager);
+		var history = new EntityHistory(entity, capacity: 8, Step);
+		RunAndRecord(entity, history, 1, 4);
+		history.Rollback(1);
+		var ran = new List<long>();
+		var mover = new CallbackMover(() =>
+		{
+			ran.Add(EntitySimulation.TickOf(entity));
+
+			if (ran.Count == 2)
+			{
+				entity.Mover = new UncapturableMover();
+			}
+		});
+		entity.Mover = mover;
+		history.Invoking(x => x.Replay(4)).Should().Throw<InvalidOperationException>();
+		entity.Mover = mover;
+
+		history.Replay(4);
+
+		ran.Should().Equal(2, 3, 4);
+	}
+
+	[Fact]
+	[Trait("Simulation", "History")]
 	public void A_correction_made_after_a_rollback_is_what_the_next_rollback_brings_back()
 	{
 		var entity = new TestEntity(_tagsManager, _cuesManager);
@@ -519,6 +590,23 @@ public class EntityHistoryTests(TagsAndCuesFixture fixture) : IClassFixture<Tags
 		public void RestoreState(in BodyState state)
 		{
 			_body = state;
+		}
+	}
+
+	private sealed class CallbackMover(Action move) : IEntityMover
+	{
+		public void Move(double fixedDeltaTime)
+		{
+			move();
+		}
+
+		public BodyState CaptureState()
+		{
+			return default;
+		}
+
+		public void RestoreState(in BodyState state)
+		{
 		}
 	}
 

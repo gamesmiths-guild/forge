@@ -549,6 +549,47 @@ public class EffectReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Effects")]
+	public void An_effect_an_entity_brings_along_goes_by_the_default_of_the_server_that_registers_it()
+	{
+		var earlier = new Rig();
+		Entity entity = earlier.Spawn();
+		Rig.Apply(entity, earlier.Assets.Blessed);
+		earlier.Step(6);
+		earlier.Server.Disconnect();
+
+		var rig = new Rig(assets: earlier.Assets);
+		Client client = rig.Join();
+		rig.Server.Replication!.DefaultEffectVisibility = EffectVisibility.ServerOnly;
+		entity.NetworkId = rig.Server.Replication.AllocateId();
+		rig.Server.Replication.Register(entity, 0, PeerId.None);
+		rig.Step(6);
+
+		Names(client.Only()).Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Effects")]
+	public void An_entity_a_server_has_is_not_another_s_to_register()
+	{
+		var rig = new Rig();
+		Client client = rig.Join();
+		rig.Server.Replication!.DefaultEffectVisibility = EffectVisibility.ServerOnly;
+		Entity entity = rig.Spawn();
+		Rig.Apply(entity, rig.Assets.Blessed);
+		var other = new Rig(assets: rig.Assets);
+
+		Action register = () => other.Server.Replication!.Register(entity, 0, PeerId.None);
+
+		register.Should().Throw<ArgumentException>();
+		rig.Step(6);
+		Names(client.Only()).Should().BeEmpty("the server that has it still says who hears of its effects");
+
+		rig.Server.Replication.Unregister(entity);
+		register.Should().NotThrow();
+	}
+
+	[Fact]
+	[Trait("Networking", "Effects")]
 	public void An_effect_the_registry_does_not_list_stays_on_the_server_and_says_so_once()
 	{
 		var rig = new Rig();
@@ -648,6 +689,33 @@ public class EffectReplicationTests
 		mirrored.Effect.DataTag.Should().ContainKey(client.Tag("set.power")).WhoseValue.Should().Be(9.5f);
 		client.Only().Set.Attribute3.CurrentValue.Should().Be(entity.Set.Attribute3.CurrentValue);
 		changed.Should().Be(1);
+	}
+
+	[Fact]
+	[Trait("Networking", "Effects")]
+	public void A_mirror_isn_t_sent_the_values_an_effect_was_applied_with()
+	{
+		var rig = new Rig();
+		Client client = rig.Join();
+		Entity entity = rig.Spawn();
+		Effect effect = Rig.Effect(rig.Assets.Fixed, entity);
+		effect.SetSetByCallerMagnitude(rig.Tag("set.power"), 7);
+		entity.EffectsManager.ApplyEffect(effect);
+		rig.Step(10);
+
+		long elsewhere = BytesToSet(9);
+		long back = BytesToSet(7);
+
+		elsewhere.Should().Be(back);
+
+		long BytesToSet(float value)
+		{
+			long bytes = rig.Server.Replication!.BytesSent;
+			effect.SetSetByCallerMagnitude(rig.Tag("set.power"), value);
+			rig.Step(10);
+			client.Only().EffectsManager.GetActiveEffects().Single().Effect!.DataTag.Values.Should().Equal(value);
+			return rig.Server.Replication.BytesSent - bytes;
+		}
 	}
 
 	[Fact]
@@ -874,37 +942,19 @@ public class EffectReplicationTests
 		Client client = rig.Join();
 		Entity entity = rig.Spawn();
 		rig.Step(4);
+		int effects = rig.Server.Registry.Count(AssetKind.Effect);
+		int unlisted = (1 << rig.Server.Registry.BitsFor(AssetKind.Effect)) - 1;
+		unlisted.Should().BeGreaterThanOrEqualTo(effects, "there is an index that names no effect");
 
-		rig.Network.Server.Send(client.Peer, Protocol.StateChannel, false, Record(entity, instance: 0, asset: 0));
-		rig.Step();
+		SendEffect(rig, client, entity, 100_000, instance: 1, asset: 0);
+		client.Session.MalformedPackets.Should().Be(0, "nothing else about the record is wrong");
+		Names(client.Only()).Should().ContainSingle();
+
+		SendEffect(rig, client, entity, 100_001, instance: 0, asset: 0);
 		client.Session.MalformedPackets.Should().Be(1);
 
-		int effects = rig.Server.Registry.Count(AssetKind.Effect);
-		int bits = rig.Server.Registry.BitsFor(AssetKind.Effect);
-		((1 << bits) - 1).Should().BeGreaterThanOrEqualTo(effects, "there is an index that names no effect");
-		rig.Network.Server.Send(client.Peer, Protocol.StateChannel, false, Record(entity, 1, (1 << bits) - 1));
-		rig.Step();
+		SendEffect(rig, client, entity, 100_002, instance: 2, asset: unlisted);
 		client.Session.MalformedPackets.Should().Be(2);
-
-		byte[] Record(Entity target, uint instance, int asset)
-		{
-			var writer = new BitWriter();
-			writer.WriteVarUInt(100_000 + (ulong)client.Session.MalformedPackets);
-			writer.WriteVarInt(100);
-			writer.WriteVarUInt(target.NetworkId.Value);
-			writer.WriteBits(0, 2);
-			writer.WriteBool(false);
-			writer.WriteBool(false);
-			writer.WriteBool(false);
-			writer.WriteBool(false);
-			writer.WriteBool(true);
-			writer.WriteVarUInt(1);
-			writer.WriteVarUInt(instance);
-			writer.WriteBool(false);
-			writer.WriteBool(true);
-			writer.WriteBits((ulong)asset, rig.Server.Registry.BitsFor(AssetKind.Effect));
-			return writer.ToArray();
-		}
 	}
 
 	[Fact]
@@ -916,20 +966,47 @@ public class EffectReplicationTests
 		Entity entity = rig.Spawn();
 		rig.Step(4);
 
+		SendEffect(rig, client, entity, 100_000, instance: 1, asset: 0, 1, 2);
+		client.Session.MalformedPackets.Should().Be(0, "nothing else about the state is wrong");
+
+		SendEffect(rig, client, entity, 100_001, instance: 2, asset: 0, 1, 1);
+		client.Session.MalformedPackets.Should().Be(1);
+	}
+
+	// A state packet, in the order a client reads it, that says an effect went active on the entity.
+	private static void SendEffect(
+		Rig rig,
+		Client client,
+		Entity entity,
+		ulong tick,
+		uint instance,
+		int asset,
+		params ulong[] setByCallers)
+	{
 		var writer = new BitWriter();
-		writer.WriteVarUInt(100_000);
+		writer.WriteVarUInt(tick);
 		writer.WriteVarInt(100);
 		writer.WriteVarUInt(entity.NetworkId.Value);
 		writer.WriteBits(0, 2);
-		writer.WriteBool(false);
-		writer.WriteBool(false);
-		writer.WriteBool(false);
-		writer.WriteBool(false);
+
+		// Attributes, tags, blocked tags, abilities, cues and events.
+		for (int i = 0; i < 6; i++)
+		{
+			writer.WriteBool(false);
+		}
+
 		writer.WriteBool(true);
 		writer.WriteVarUInt(1);
-		writer.WriteVarUInt(1);
+		writer.WriteVarUInt(instance);
+		writer.WriteBool(false);
+
+		// What it is.
+		writer.WriteBool(true);
+		writer.WriteBits((ulong)asset, rig.Server.Registry.BitsFor(AssetKind.Effect));
 		writer.WriteBool(false);
 		writer.WriteBool(false);
+
+		// How it stands: its level, its stacks, neither inhibited nor timed, and no owner or source.
 		writer.WriteBool(true);
 		writer.WriteVarInt(1);
 		writer.WriteVarUInt(1);
@@ -937,16 +1014,25 @@ public class EffectReplicationTests
 		writer.WriteBool(false);
 		writer.WriteVarUInt(0);
 		writer.WriteVarUInt(0);
-		writer.WriteVarUInt(2);
-		writer.WriteVarUInt(1);
-		writer.WriteFloat(1);
-		writer.WriteVarUInt(1);
-		writer.WriteFloat(2);
+		writer.WriteVarUInt((ulong)setByCallers.Length);
+
+		foreach (ulong tag in setByCallers)
+		{
+			writer.WriteVarUInt(tag);
+			writer.WriteFloat(1);
+		}
+
+		// A level of the effect's own, the values and attributes it keeps and its executions, then graphs, runs, a
+		// body and a checksum.
+		for (int i = 0; i < 8; i++)
+		{
+			writer.WriteBool(false);
+		}
+
+		writer.Align();
+		writer.WriteVarUInt(0);
 		rig.Network.Server.Send(client.Peer, Protocol.StateChannel, false, writer.ToArray());
-
 		rig.Step();
-
-		client.Session.MalformedPackets.Should().Be(1);
 	}
 
 	private static IEnumerable<ActiveEffectHandle> EntityEffects(Entity entity, EffectQuery query)
@@ -1004,6 +1090,9 @@ public class EffectReplicationTests
 
 		// Forever: Attribute1 reads 50 whatever its base value.
 		public EffectData Pinned { get; }
+
+		// Keeps the set by caller value it was applied with.
+		public EffectData Fixed { get; }
 
 		// Forever, for nobody, and changing nothing anyone can see.
 		public EffectData Silent { get; }
@@ -1087,6 +1176,19 @@ public class EffectReplicationTests
 				],
 				visibility: EffectVisibility.Public);
 
+			Fixed = new EffectData(
+				"Fixed",
+				new DurationData(DurationType.Infinite),
+				[
+					new Modifier(
+						"TestAttributeSet.Attribute3",
+						ModifierOperation.FlatBonus,
+						new ModifierMagnitude(
+							MagnitudeCalculationType.SetByCaller,
+							setByCallerFloat: new SetByCallerFloat(Tag.RequestTag(Tags, "set.power")))),
+				],
+				visibility: EffectVisibility.Public);
+
 			Pinned = new EffectData(
 				"Pinned",
 				new DurationData(DurationType.Infinite),
@@ -1125,6 +1227,7 @@ public class EffectReplicationTests
 			Registry.Register(AssetKind.Effect, "uid://hidden", Hidden);
 			Registry.Register(AssetKind.Effect, "uid://scaled", Scaled);
 			Registry.Register(AssetKind.Effect, "uid://pinned", Pinned);
+			Registry.Register(AssetKind.Effect, "uid://fixed", Fixed);
 			Registry.Register(AssetKind.Effect, "uid://silent", Silent);
 			Registry.Register(AssetKind.Effect, "uid://noted", Noted);
 			Registry.Register(
@@ -1184,13 +1287,14 @@ public class EffectReplicationTests
 
 		public ConditionedTransport? ServerLink { get; }
 
-		public Assets Assets { get; } = new();
+		public Assets Assets { get; }
 
 		public CuesManager Cues { get; }
 
-		public Rig(NetworkConditions? down = null, int seed = 1)
+		public Rig(NetworkConditions? down = null, int seed = 1, Assets? assets = null)
 		{
 			_seed = seed;
+			Assets = assets ?? new Assets();
 			INetworkTransport transport = Network.Server;
 
 			if (down is NetworkConditions conditions)
