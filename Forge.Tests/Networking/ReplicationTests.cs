@@ -89,7 +89,7 @@ public class ReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Replication")]
-	public void A_send_that_fails_for_one_client_costs_no_other_and_disconnects_neither()
+	public void A_client_whose_sends_fail_goes_after_the_timeout_and_costs_no_other()
 	{
 		var rig = new Rig();
 		rig.Server.AckTimeout = 1;
@@ -99,26 +99,35 @@ public class ReplicationTests
 		rig.Step(10);
 		rig.ServerTransport.Fails = failing.Peer;
 		Rig.Apply(entity, Rig.Raise());
-
-		for (int i = 0; i < TickRate * 2; i++)
-		{
-			try
-			{
-				rig.Step();
-			}
-			catch (InvalidOperationException)
-			{
-				// The transport's.
-			}
-		}
+		StepFailing(TickRate / 2);
 
 		int value = entity.Attributes["TestAttributeSet.Attribute100"].CurrentValue;
-		rig.Server.Peers.Should().HaveCount(2);
 		other.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
 
 		rig.ServerTransport.Fails = null;
-		rig.Step(10);
+		rig.Step(TickRate);
+		rig.Server.Peers.Should().HaveCount(2);
 		failing.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
+
+		rig.ServerTransport.Fails = failing.Peer;
+		Rig.Apply(entity, Rig.Raise());
+		StepFailing(TickRate * 2);
+		rig.Server.Peers.Should().ContainSingle().Which.Id.Should().Be(other.Peer);
+
+		void StepFailing(int ticks)
+		{
+			for (int i = 0; i < ticks; i++)
+			{
+				try
+				{
+					rig.Step();
+				}
+				catch (InvalidOperationException)
+				{
+					// The transport's.
+				}
+			}
+		}
 	}
 
 	[Fact]

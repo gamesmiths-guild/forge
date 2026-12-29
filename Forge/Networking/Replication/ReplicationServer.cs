@@ -1010,6 +1010,13 @@ public sealed class ReplicationServer
 			view.Accumulated = 0;
 			view.LeftOut = false;
 			view.Sent = true;
+
+			// Before the send, so a client the transport keeps failing to reach times out too.
+			if (view.UnansweredCopies++ == 0)
+			{
+				view.UnansweredSince = tick;
+			}
+
 			packet.Entries.Add(new SentEntry(view, tick, maxEvent, view.Leaving));
 		}
 
@@ -1028,14 +1035,6 @@ public sealed class ReplicationServer
 
 		PacketsSent++;
 		BytesSent += _packet.ByteLength;
-
-		foreach (SentEntry sent in packet.Entries)
-		{
-			if (sent.View.UnansweredCopies++ == 0)
-			{
-				sent.View.UnansweredSince = tick;
-			}
-		}
 	}
 
 	// Writes the view's entry into the entry writer, byte aligned so it can be copied whole, and returns the newest
