@@ -47,7 +47,7 @@ internal sealed class RunDataWriter
 
 		if (!_indices.TryGetValue(type, out int index))
 		{
-			return new RunData();
+			return new RunData(before);
 		}
 
 		ActivationDataCodec codec = _registry.Get<ActivationDataCodec>(AssetKind.ActivationData, index);
@@ -61,7 +61,7 @@ internal sealed class RunDataWriter
 		catch (Exception exception)
 		{
 			_failure ??= ExceptionDispatchInfo.Capture(exception);
-			return new RunData();
+			return new RunData(before);
 		}
 
 		return new RunData(codec, index, writer.ToArray(), writer.BitLength);

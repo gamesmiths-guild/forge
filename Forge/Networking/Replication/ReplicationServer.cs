@@ -316,6 +316,7 @@ public sealed class ReplicationServer
 		replicated.Cues.Clear();
 		replicated.ClearEffects();
 		entity.Abilities.GraphObserver = null;
+		entity.Abilities.DataWriter = null;
 		replicated.StopNotingChanges();
 
 		if (entity.Shots is EntityShots shots)
@@ -522,6 +523,7 @@ public sealed class ReplicationServer
 			IForgeEntity entity = replicated.Entity;
 			entity.CuesManager.RemoveObserver(_cueObserver);
 			entity.Abilities.GraphObserver = null;
+			entity.Abilities.DataWriter = null;
 			replicated.StopNotingChanges();
 
 			if (entity.Shots is EntityShots shots)

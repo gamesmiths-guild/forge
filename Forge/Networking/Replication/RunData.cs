@@ -13,10 +13,14 @@ internal sealed class RunData
 	private readonly byte[] _bytes = [];
 	private readonly int _bitLength;
 
+	// What an earlier session kept, when this one can't send it.
+	private readonly RunData? _before;
+
 	public bool CanTravel => _codec is not null;
 
-	public RunData()
+	public RunData(RunData? before = null)
 	{
+		_before = before;
 	}
 
 	public RunData(ActivationDataCodec codec, int index, byte[] bytes, int bitLength)
@@ -101,12 +105,17 @@ internal sealed class RunData
 				|| !here._bytes.AsSpan().SequenceEqual(server._bytes));
 	}
 
-	// A start with the data, or null when it didn't travel. Each has an object of its own, which its behavior can
+	// A start with the data, or null when it was never written. Each has an object of its own, which its behavior can
 	// change.
 	public IServerActivation? ToActivation()
 	{
+		if (_codec is null)
+		{
+			return _before?.ToActivation();
+		}
+
 		var reader = new BitReader(_bytes);
-		IServerActivation? activation = _codec?.Read(reader);
+		IServerActivation activation = _codec.Read(reader);
 
 		// The last byte can hold bits beyond the data.
 		if (reader.BitPosition > _bitLength)

@@ -5002,42 +5002,30 @@ public class PredictionTests
 		rig.Assets.Log.Should().Equal("untyped 7", "untyped 7");
 	}
 
-	// The behavior changes the object as it starts, before the session the player joins has the run.
-	[Fact]
+	// The behavior changes the object as it starts, before the session the player joins has the run. A session between
+	// can have no codec for it.
+	[Theory]
 	[Trait("Networking", "Prediction")]
-	public void A_run_that_went_on_from_another_session_starts_here_with_its_data()
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_that_went_on_from_another_session_starts_here_with_its_data(bool hasOneBetween)
 	{
 		var rig = new Rig(NetworkConditions.Good)
 		{
-			BeforeRegistering = static (player, assets) =>
+			BeforeRegistering = (player, assets) =>
 			{
-				var registry = new NetworkAssetRegistry();
-				registry.Register(AssetKind.Ability, "uid://recoil", assets.Recoil);
-				registry.Register(AssetKind.Scene, "player", "player");
-				registry.Register(
-					AssetKind.ActivationData,
-					"another",
-					ActivationDataCodec.For(static (_, _) => { }, static _ => new UnsentData(0)));
-				registry.Register(
-					AssetKind.ActivationData,
-					"purse",
-					ActivationDataCodec.For(
-						static (writer, purse) => writer.WriteVarInt(purse.Coins),
-						static reader => new Purse { Coins = (int)reader.ReadVarInt() }));
-				registry.Seal();
-				var before = new NetworkSession(
-					new LoopbackNetwork().Server,
-					new SimulationClock(TickRate),
-					registry,
-					assets.Tags,
-					_actions);
-				before.Replication!.Register(player, 0, new PeerId(5));
-				AbilityHandle recoil =
-					player.Abilities.GrantAbilityPermanently(assets.Recoil, 1, LevelComparison.None, null);
-				var purse = new Purse { Coins = 7 };
-				recoil.TryActivate(purse, out _).Should().BeTrue();
-				purse.Coins.Should().Be(8);
-				before.Replication.Unregister(player);
+				NetworkSession first = AnotherSession(assets, knowsPurses: true);
+				first.Replication!.Register(player, 0, new PeerId(5));
+				StartChangingPurse(player, assets);
+				first.Replication.Unregister(player);
+
+				if (hasOneBetween)
+				{
+					NetworkSession second = AnotherSession(assets, knowsPurses: false);
+					second.Replication!.Register(player, 0, new PeerId(5));
+					second.Replication.Send(10);
+					second.Replication.Unregister(player);
+				}
 			},
 		};
 
@@ -5045,6 +5033,37 @@ public class PredictionTests
 
 		rig.Assets.Log.Distinct().Should().Equal("untyped 7");
 		rig.Client.MalformedPackets.Should().Be(0);
+	}
+
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_run_started_between_sessions_has_its_data_written_in_the_next_one(bool closes)
+	{
+		var rig = new Rig(NetworkConditions.Good)
+		{
+			BeforeRegistering = (player, assets) =>
+			{
+				NetworkSession before = AnotherSession(assets, knowsPurses: true);
+				before.Replication!.Register(player, 0, new PeerId(5));
+
+				if (closes)
+				{
+					before.Disconnect();
+				}
+				else
+				{
+					before.Replication.Unregister(player);
+				}
+
+				StartChangingPurse(player, assets);
+			},
+		};
+
+		rig.JoinWithPlayer();
+
+		rig.Assets.Log.Distinct().Should().Equal("untyped 8");
 	}
 
 	[Fact]
@@ -8315,6 +8334,45 @@ public class PredictionTests
 			rig.ServerPlayer.Abilities.GrantAbilityPermanently(ability, 1, LevelComparison.None, null);
 		rig.Idle(20);
 		return handle;
+	}
+
+	// A session of another server's, whose registry lists other data than the rig's.
+	private static NetworkSession AnotherSession(Assets assets, bool knowsPurses)
+	{
+		var registry = new NetworkAssetRegistry();
+		registry.Register(AssetKind.Ability, "uid://recoil", assets.Recoil);
+		registry.Register(AssetKind.Scene, "player", "player");
+		registry.Register(
+			AssetKind.ActivationData,
+			"another",
+			ActivationDataCodec.For(static (_, _) => { }, static _ => new UnsentData(0)));
+
+		if (knowsPurses)
+		{
+			registry.Register(
+				AssetKind.ActivationData,
+				"purse",
+				ActivationDataCodec.For(
+					static (writer, purse) => writer.WriteVarInt(purse.Coins),
+					static reader => new Purse { Coins = (int)reader.ReadVarInt() }));
+		}
+
+		registry.Seal();
+		return new NetworkSession(
+			new LoopbackNetwork().Server,
+			new SimulationClock(TickRate),
+			registry,
+			assets.Tags,
+			_actions);
+	}
+
+	// Starts a run with a purse of 7, which its behavior makes 8.
+	private static void StartChangingPurse(Player player, Assets assets)
+	{
+		AbilityHandle recoil = player.Abilities.GrantAbilityPermanently(assets.Recoil, 1, LevelComparison.None, null);
+		var purse = new Purse { Coins = 7 };
+		recoil.TryActivate(purse, out _).Should().BeTrue();
+		purse.Coins.Should().Be(8);
 	}
 
 	private static Effect ApplyTwice(Player target, Assets assets, EffectData data, Player owner, float second = 10)
