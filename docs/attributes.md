@@ -23,7 +23,7 @@ An `EntityAttribute` represents a single numeric property with constraints and m
 
 **Every attribute value in Forge is an `int`.** `BaseValue`, `CurrentValue`, `Min`, `Max`, `Modifier`, `Overflow` and `ValidModifier` are all integers, and so are the values written by `SetAttributeBaseValue`, `AddToAttributeBaseValue`, `SetAttributeMinValue` and `SetAttributeMaxValue`.
 
-This is a deliberate design decision, not a limitation waiting to be lifted: integer arithmetic is exactly reproducible across machines and platforms, which the planned networking model depends on. Floating-point attribute state would make two clients running the same simulation drift apart.
+This is a deliberate design decision, not a limitation waiting to be lifted: integer arithmetic is exactly reproducible across machines and platforms, which [networking](networking/README.md) and [rollback](rollback.md) depend on. Floating-point attribute state would make two clients running the same simulation drift apart.
 
 Magnitudes are still authored as floats — `ScalableFloat`, `AttributeBasedFloat`, `SetByCallerFloat` and custom calculators all compute in `float`/`double`. The result is **truncated toward zero** when it lands on the attribute, and the attribute's final value is clamped between `Min` and `Max`.
 

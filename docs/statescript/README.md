@@ -17,6 +17,8 @@ Statescript uses a hybrid execution model:
 - **Declarative**: State nodes declare "this should be the case while I'm active." A Timer node declares "I should be active for 3 seconds." When the condition is no longer satisfied, the node deactivates itself.
 - **Imperative**: Messages flow through the graph synchronously. When the Entry node fires, its message propagates through conditions and actions in sequence.
 
+Build the structure of a feature declaratively and keep imperative steps at its leaves. [Designing Graphs](https://github.com/gamesmiths-guild/forge-godot/blob/main/docs/statescript/designing-graphs.md) in Forge for Godot shows how, with graphs from its samples.
+
 When the graph starts:
 
 1. The **Entry node** emits a message through its output port.

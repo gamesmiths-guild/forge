@@ -45,7 +45,7 @@ public sealed class TargetLock : IValidatable
 }
 ```
 
-> **Note:** engine integrations can extend the check further by overriding the `protected virtual bool IsUsable(object?)` method. The Godot integration does this to also reject objects that have been freed, which are neither `null` nor `IValidatable`.
+> **Note:** engine integrations can extend the check further by overriding the `protected virtual bool IsValid(object?)` method. The Godot integration does this to also reject objects that have been freed, which are neither `null` nor `IValidatable`.
 
 ## Usage
 

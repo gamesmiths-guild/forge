@@ -19,12 +19,12 @@
     <PackageId>Gamesmiths.Forge</PackageId>
     <Title>Forge Gameplay System</Title>
     <Authors>Lex</Authors>
-    <Description>A gameplay framework for developing games using C#.</Description>
+    <Description>A gameplay framework for C#, inspired by Unreal's Gameplay Ability System: attributes, effects, abilities, tags, events, cues and Statescript graphs, with rollback and server-authoritative networking with client prediction. No engine dependency.</Description>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/gamesmiths-guild/forge</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/gamesmiths-guild/forge</PackageProjectUrl>
-    <PackageTags>gameplay;framework;game;gamedev;game-development;data-driven;unity;godot</PackageTags>
+    <PackageTags>gameplay;framework;game;gamedev;game-development;data-driven;unity;godot;gas;gameplay-ability-system;abilities;multiplayer;networking;netcode;rollback;prediction</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageReleaseNotes>https://github.com/gamesmiths-guild/forge/releases</PackageReleaseNotes>
   </PropertyGroup>

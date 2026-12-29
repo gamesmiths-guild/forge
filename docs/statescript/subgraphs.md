@@ -91,7 +91,7 @@ A disable-subgraph signal can be sent in two ways:
 
 Once the signal is sent, it cascades through the subgraph:
 
-1. **Active state nodes** downstream receive the signal: their `BeforeDisable` is called (which fires `OnDeactivate`), their own Subgraph ports propagate the signal further, and then `AfterDisable` completes the cleanup.
+1. **Active state nodes** downstream receive the signal: their `BeforeDisable` is called (which fires `OnDeactivate`), the signal goes on through every one of their output ports, and then `AfterDisable` completes the cleanup.
 2. **Action and condition nodes** that previously executed receive the signal and propagate it further through their output ports, but take no other action (they have no persistent state to clean up).
 3. **Already-inactive state nodes** are safely skipped. The signal only affects nodes that are currently active.
 
@@ -115,12 +115,12 @@ A parent timer owns a child subgraph. When the parent expires, the child is clea
 
 ```
 Entry → Timer(5s)
-            ├── Subgraph → [apply buff effect]
-            │                    └── Tick(1s) → [apply periodic heal]
-            └── OnDeactivate → [remove buff, play end animation]
+            ├── Subgraph → Effect(buff)
+            │                    └── Tick(1s) → [execute pulse cue]
+            └── OnDeactivate → [play end animation]
 ```
 
-The buff is applied immediately when the parent timer starts. Periodic healing runs inside the subgraph. When the 5-second timer expires, the child tick is disabled and the OnDeactivate path runs cleanup logic.
+The buff is an infinite effect, so the timer alone decides how long it lasts. The `Effect` node holds it from the moment the parent timer starts, and the cue pulses inside the subgraph. When the 5-second timer expires, the buff is removed, the child tick is disabled and the OnDeactivate path plays the end animation.
 
 ### Branching Within a Subgraph
 

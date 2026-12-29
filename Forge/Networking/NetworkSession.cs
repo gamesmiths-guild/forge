@@ -122,7 +122,7 @@ public sealed class NetworkSession
 	/// as hearing from it. On a client it comes in any state: the transport orders a channel's reliable packets only
 	/// with each other, so one the server sends as a client joins can arrive before the welcome.</para>
 	/// <para>A handler that finds a packet makes no sense throws <see cref="MalformedPacketException"/>, and the packet
-	/// is dropped, reaches no other handler, and is counted in <see cref="MalformedPackets"/>, and the client's, like
+	/// is dropped, reaches no later handler, and is counted in <see cref="MalformedPackets"/>, and the client's, like
 	/// the session's own. Without a handler, such packets are dropped.</para>
 	/// </remarks>
 	public event GamePacketHandler? GamePacketReceived;

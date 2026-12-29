@@ -12,10 +12,11 @@ namespace Gamesmiths.Forge.Networking;
 public static class Protocol
 {
 	/// <summary>
-	/// The version of the wire protocol. Bumped whenever a message's layout or what the prediction checksum covers
-	/// changes, so an old build is refused instead of misreading a new one or never agreeing with it.
+	/// The version of the wire protocol. A release raises it when a message's layout or what the prediction checksum
+	/// covers changed since the last one, so an old build is refused instead of misreading a new one or never agreeing
+	/// with it.
 	/// </summary>
-	public const ushort Version = 18;
+	public const ushort Version = 1;
 
 	/// <summary>
 	/// The channel for connection control: the handshake, pings, and later the disconnect. Its messages are
