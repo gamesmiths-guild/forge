@@ -6915,6 +6915,81 @@ public class PredictionTests
 			.Which.Should().BeNull();
 	}
 
+	// Neither owner is networked, so nothing but the count of handovers tells them apart.
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void An_effect_tells_of_a_new_owner_when_neither_is_networked()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		Lend(rig, rig.ServerAssets.Mantle, new Player(rig.ServerAssets, rig.ServerCues));
+		rig.Idle(8);
+		int followed = 0;
+		rig.Assets.Followed = _ => followed++;
+
+		Lend(rig, rig.ServerAssets.Mantle, new Player(rig.ServerAssets, rig.ServerCues));
+		rig.Idle(20);
+
+		followed.Should().Be(1);
+	}
+
+	// Each stack holds another level of the one effect.
+	[Theory]
+	[Trait("Networking", "Prediction")]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Two_stacks_of_an_effect_go_to_a_new_owner_with_the_values_of_each(bool isNetworked)
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Player other = isNetworked ? rig.AddDummy() : new Player(rig.ServerAssets, rig.ServerCues);
+		other.EffectsManager.ApplyEffect(new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null)));
+		EchoOnBoth(
+			rig,
+			player,
+			x => ApplyTwice(x, rig.Assets, rig.Assets.Legacy, x),
+			x => ApplyTwice(x, rig.ServerAssets, rig.ServerAssets.Legacy, x));
+		rig.InServerTick(() => Lend(rig, rig.ServerAssets.Mantle, rig.ServerPlayer));
+		rig.Idle(20);
+		var told = new List<float>();
+		rig.Assets.FollowedWith = x => told.Add(x.ModifiersEvaluatedData.Sum(y => y.Magnitude));
+
+		rig.InServerTick(() => ApplyTwice(rig.ServerPlayer, rig.ServerAssets, rig.ServerAssets.Legacy, other));
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(20);
+
+		told.Should().Equal(90, 90);
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Two_stacks_of_an_effect_take_a_value_its_caller_changed()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		Effect? effect = null;
+		EchoOnBoth(
+			rig,
+			player,
+			x => ApplyTwice(x, rig.Assets, rig.Assets.Tribute, x),
+			x => effect = ApplyTwice(x, rig.ServerAssets, rig.ServerAssets.Tribute, x));
+
+		int before = rig.ServerPlayer.Attributes[Morale].CurrentValue;
+		rig.InServerTick(() => effect!.SetSetByCallerMagnitude(rig.ServerAssets.Tag("state.marked"), 30));
+		rig.Idle(20);
+		long corrections = rig.Mirror.Corrections;
+		rig.Idle(20);
+
+		rig.ServerPlayer.Attributes[Morale].CurrentValue.Should().Be(before + 40);
+		player.EffectsManager.RemoveEffect(player.EffectsManager.GetActiveEffects().Last());
+		rig.ServerPlayer.EffectsManager.RemoveEffect(rig.ServerPlayer.EffectsManager.GetActiveEffects().Last());
+		player.Attributes[Morale].CurrentValue.Should().Be(rig.ServerPlayer.Attributes[Morale].CurrentValue);
+		rig.Mirror.Corrections.Should().Be(corrections);
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false)]
@@ -8140,6 +8215,16 @@ public class PredictionTests
 		return handle;
 	}
 
+	private static Effect ApplyTwice(Player target, Assets assets, EffectData data, Player owner)
+	{
+		var effect = new Effect(data, new EffectOwnership(owner, owner));
+		effect.SetSetByCallerMagnitude(assets.Tag("state.marked"), 10);
+		target.EffectsManager.ApplyEffect(effect);
+		effect.LevelUp();
+		target.EffectsManager.ApplyEffect(effect);
+		return effect;
+	}
+
 	// Has the player start a run that does one thing here and another on the server.
 	private static void EchoOnBoth(Rig rig, Player player, Action<Player> here, Action<Player> there)
 	{
@@ -8565,6 +8650,8 @@ public class PredictionTests
 
 		// Hears of the sources a rally or a stacking effect goes on with.
 		public Action<IForgeEntity?>? Followed { get; set; }
+
+		public Action<EffectEvaluatedData>? FollowedWith { get; set; }
 
 		public Action<Player>? SetUp { get; set; }
 
@@ -9157,7 +9244,7 @@ public class PredictionTests
 						ModifierOperation.FlatBonus,
 						new ModifierMagnitude(
 							MagnitudeCalculationType.SetByCaller,
-							setByCallerFloat: new SetByCallerFloat(Tag("state.marked")))));
+							setByCallerFloat: new SetByCallerFloat(Tag("state.marked"), snapshot))));
 			}
 
 			Heirloom = new EffectData(
@@ -9808,6 +9895,7 @@ public class PredictionTests
 		public void OnOwnershipChanged(IForgeEntity target, in ActiveEffectEvaluatedData activeEffectEvaluatedData)
 		{
 			assets.Followed?.Invoke(activeEffectEvaluatedData.EffectEvaluatedData.Effect.Ownership.Source);
+			assets.FollowedWith?.Invoke(activeEffectEvaluatedData.EffectEvaluatedData);
 		}
 	}
 

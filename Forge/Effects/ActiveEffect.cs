@@ -29,6 +29,9 @@ internal sealed class ActiveEffect
 
 	private double _internalTime;
 
+	// Whether it was last evaluated from other values than the ones it has from the server now.
+	private bool _isOutOfDate;
+
 	internal delegate void ComponentCall(
 		IEffectComponent component,
 		IForgeEntity target,
@@ -598,7 +601,9 @@ internal sealed class ActiveEffect
 	{
 		ExceptionDispatchInfo? failure = null;
 
-		if (TakeServerValues(server))
+		TakeServerValues(server);
+
+		if (_isOutOfDate)
 		{
 			try
 			{
@@ -638,21 +643,48 @@ internal sealed class ActiveEffect
 		}
 
 		ExecutionCount = executionCount;
-		Handovers = server.Handovers;
 		return failure;
 	}
 
 	// Hands the effect to the owner and source the server has it from, with the values its magnitudes keep there, so
-	// the components that hear of the new owner find them in place.
+	// the components that hear of the new owner find them in place. Where neither the former owner nor the new one is
+	// networked, only the count of handovers tells of it.
 	internal ExceptionDispatchInfo? FollowServerOwner(ServerEffect server, EffectOwnership ownership)
 	{
-		if (Effect.IsFrom(ownership))
+		if (!Effect.IsFrom(ownership))
+		{
+			return Effect.ChangeOwnership(ownership, fromServer: true);
+		}
+
+		if (Handovers == server.Handovers)
 		{
 			return null;
 		}
 
-		ActiveEffect? changed = TakeServerValues(server) ? this : null;
-		return Effect.ChangeOwnership(ownership, changed, server.Level);
+		TakeServerValues(server);
+		return FollowOwnership(reevaluates: false, server.Level);
+	}
+
+	// Has what the server evaluates the effect from, without evaluating it.
+	internal void TakeServerValues(ServerEffect server)
+	{
+		if (!SameDataTags(server.SetByCallers))
+		{
+			Effect.PutApplicationsOutOfDate();
+		}
+
+		_isOutOfDate |= StackCount != server.StackCount || EffectEvaluatedData.Level != server.Level;
+		StackCount = server.StackCount;
+		Handovers = server.Handovers;
+		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
+		_isOutOfDate |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
+		_isOutOfDate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes, SnapshotCaptures);
+		_isOutOfDate |= server.KnowsContext && EffectEvaluatedData.KeepContext(server.Context);
+	}
+
+	internal void PutOutOfDate()
+	{
+		_isOutOfDate = true;
 	}
 
 	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
@@ -666,7 +698,7 @@ internal sealed class ActiveEffect
 		{
 			RebindAttributes();
 
-			if (reevaluates)
+			if (reevaluates || _isOutOfDate)
 			{
 				ReapplyEffect(Effect, level);
 			}
@@ -1124,6 +1156,7 @@ internal sealed class ActiveEffect
 
 		Effect previousEffect = Effect;
 		ExceptionDispatchInfo? failure = null;
+		_isOutOfDate = false;
 
 		Unapply(true);
 
@@ -1252,21 +1285,6 @@ internal sealed class ActiveEffect
 					break;
 			}
 		}
-	}
-
-	// Has what the server evaluates the effect from, without evaluating it. Returns whether that changed any.
-	private bool TakeServerValues(ServerEffect server)
-	{
-		bool changed = StackCount != server.StackCount
-			|| EffectEvaluatedData.Level != server.Level
-			|| !SameDataTags(server.SetByCallers);
-
-		StackCount = server.StackCount;
-		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
-		changed |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
-		changed |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes, SnapshotCaptures);
-		changed |= server.KnowsContext && EffectEvaluatedData.KeepContext(server.Context);
-		return changed;
 	}
 
 	private bool SameDataTags(KeyValuePair<Tag, float>[] setByCallers)

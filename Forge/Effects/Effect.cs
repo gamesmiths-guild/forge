@@ -538,12 +538,9 @@ public class Effect
 	}
 
 	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with. Each one
-	// follows even if one before it throws, and the first exception is handed back. The one whose values changed too
-	// is evaluated whoever the owner is, at its level.
-	internal ExceptionDispatchInfo? ChangeOwnership(
-		EffectOwnership ownership,
-		ActiveEffect? changed = null,
-		int? level = null)
+	// follows even if one before it throws, and the first exception is handed back. Handed over by the server, they
+	// all have its values before the first component hears of it.
+	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership, bool fromServer = false)
 	{
 		if (IsFrom(ownership))
 		{
@@ -560,19 +557,40 @@ public class Effect
 		ExceptionDispatchInfo? failure = null;
 		int count = CopyApplications(out ActiveEffect[] applications);
 
+		if (fromServer)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				if (applications[i].Server is ServerEffect server)
+				{
+					applications[i].TakeServerValues(server);
+				}
+			}
+		}
+
 		for (int i = 0; i < count; i++)
 		{
 			if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
 			{
-				bool isChanged = applications[i] == changed;
 				ExceptionDispatchInfo? following =
-					applications[i].FollowOwnership(reevaluates || isChanged, isChanged ? level : null);
+					applications[i].FollowOwnership(reevaluates, fromServer ? applications[i].Server?.Level : null);
 				failure ??= following;
 			}
 		}
 
 		ReleaseApplications(applications, count);
 		return failure;
+	}
+
+	// The values it holds changed, and each live application evaluates them once it's settled.
+	internal void PutApplicationsOutOfDate()
+	{
+		for (ActiveEffect? application = _firstApplication;
+			application is not null;
+			application = application.NextApplication)
+		{
+			application.PutOutOfDate();
+		}
 	}
 
 	internal bool IsFrom(EffectOwnership ownership)
