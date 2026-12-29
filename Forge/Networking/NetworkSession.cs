@@ -238,7 +238,8 @@ public sealed class NetworkSession
 	/// </summary>
 	/// <remarks>
 	/// What ended or went stays in the server's memory, and in every packet to the client, until the client
-	/// acknowledges it.
+	/// acknowledges it. An acknowledgement that takes longer than <see cref="MaxInputLead"/> can come too late to
+	/// count.
 	/// </remarks>
 	public double AckTimeout { get; set; } = DefaultAckTimeout;
 
@@ -479,6 +480,8 @@ public sealed class NetworkSession
 
 		foreach (PeerId id in _silent)
 		{
+			Transport.Disconnect(id);
+
 			try
 			{
 				OnDisconnected(id);
@@ -487,8 +490,6 @@ public sealed class NetworkSession
 			{
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
-
-			Transport.Disconnect(id);
 		}
 
 		_silent.Clear();

@@ -107,6 +107,72 @@ public class ReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Replication")]
+	public void A_client_that_lost_a_cue_too_old_to_send_again_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.01));
+		rig.Server.AckTimeout = 1;
+		rig.Join();
+		Entity entity = rig.Spawn();
+		rig.Step(10);
+
+		rig.ServerLink!.Conditions = new NetworkConditions(0.01, 0, 1);
+		rig.ServerCues.ExecuteCue(rig.ServerTag("cue.hit"), entity, null);
+		rig.Step((int)(ReplicationServer.EventExpirySeconds * TickRate) + 4);
+		rig.ServerLink.Conditions = new NetworkConditions(0.01);
+		rig.Step(TickRate * 3);
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_whose_acknowledgements_take_long_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.01));
+		rig.Server.AckTimeout = 3;
+		rig.Server.Replication!.SendInterval = 1;
+		rig.Join();
+		Entity entity = rig.Spawn();
+		rig.ServerLink!.Conditions = new NetworkConditions(NetworkSession.MaxInputLead - 0.1);
+
+		for (int i = 0; i < TickRate * 8; i++)
+		{
+			Rig.Apply(entity, Rig.Raise());
+			rig.Step();
+		}
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_that_lost_the_one_copy_the_budget_had_room_for_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.01));
+		rig.Server.AckTimeout = 1;
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Join();
+		Entity busy = rig.Spawn();
+		Entity quiet = rig.Spawn();
+		rig.Step(20);
+		rig.Server.Replication.Find(quiet)!.Priority = 0.001f;
+
+		rig.ServerLink!.Conditions = new NetworkConditions(0.01, 0, 1);
+		Rig.Apply(quiet, Rig.Raise());
+		rig.Step(2);
+		rig.ServerLink.Conditions = new NetworkConditions(0.01);
+
+		for (int i = 0; i < TickRate * 3; i++)
+		{
+			Rig.Apply(busy, Rig.Raise());
+			rig.Step();
+		}
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
 	public void A_spawned_entity_reaches_a_client_whole()
 	{
 		var rig = new Rig();
