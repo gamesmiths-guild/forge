@@ -5061,6 +5061,33 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void What_writing_data_threw_is_said_while_a_behavior_can_t_be_captured()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		AbilityHandle echo = GrantOnServer(rig, rig.ServerAssets.Echo);
+		rig.Press("dash");
+
+		for (int i = 0; i < 30 && !rig.ServerPlayer.Tags.AllTags.HasTag(rig.ServerAssets.Tag("state.dashing")); i++)
+		{
+			rig.Idle(1);
+		}
+
+		long tick = rig.Server.Clock.Tick + 10;
+		rig.ServerAssets.FailsCapture = true;
+		echo.TryActivate(new UnwritableData(1), out _).Should().BeTrue();
+
+		Send(tick).Should().Throw<InvalidOperationException>().WithMessage("*written*");
+		Send(tick + 10).Should().Throw<InvalidOperationException>().WithMessage("*captured*");
+
+		Action Send(long at)
+		{
+			return () => rig.Server.Replication!.Send(at);
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void Data_read_past_its_end_is_refused()
 	{
 		var rig = new Rig(NetworkConditions.Good);

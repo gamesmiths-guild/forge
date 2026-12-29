@@ -401,7 +401,7 @@ public sealed class ReplicationServer
 		LastSendTick = tick;
 		_spawnKeys.ForgetBefore(tick);
 		long oldestEvent = tick - (long)Math.Ceiling(_session.Clock.TicksIn(EventExpirySeconds));
-		ExceptionDispatchInfo? failure = null;
+		ExceptionDispatchInfo? failure = _dataWriter.TakeFailure();
 
 		foreach (ReplicatedEntity entity in _entityList)
 		{
@@ -438,8 +438,6 @@ public sealed class ReplicationServer
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
-
-		failure ??= _dataWriter.TakeFailure();
 
 		foreach (ClientState client in _clients.Values)
 		{
