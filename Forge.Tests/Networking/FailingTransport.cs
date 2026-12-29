@@ -11,9 +11,14 @@ namespace Gamesmiths.Forge.Tests.Networking;
 internal sealed class FailingTransport(INetworkTransport inner) : INetworkTransport
 {
 	/// <summary>
-	/// Gets or sets the peer it fails with, or <see langword="null"/> for none.
+	/// Gets or sets the peer that sending to throws, or <see langword="null"/> for none.
 	/// </summary>
-	public PeerId? Fails { get; set; }
+	public PeerId? FailsToSendTo { get; set; }
+
+	/// <summary>
+	/// Gets or sets the peer whose disconnection throws, or <see langword="null"/> for none.
+	/// </summary>
+	public PeerId? FailsToDisconnect { get; set; }
 
 	/// <inheritdoc/>
 	public PeerId LocalPeer => inner.LocalPeer;
@@ -27,7 +32,7 @@ internal sealed class FailingTransport(INetworkTransport inner) : INetworkTransp
 	/// <inheritdoc/>
 	public void Send(PeerId peer, byte channel, bool reliable, ReadOnlySpan<byte> payload)
 	{
-		ThrowIfFailing(peer);
+		ThrowIfFailing(peer, FailsToSendTo);
 		inner.Send(peer, channel, reliable, payload);
 	}
 
@@ -40,13 +45,13 @@ internal sealed class FailingTransport(INetworkTransport inner) : INetworkTransp
 	/// <inheritdoc/>
 	public void Disconnect(PeerId peer)
 	{
-		ThrowIfFailing(peer);
+		ThrowIfFailing(peer, FailsToDisconnect);
 		inner.Disconnect(peer);
 	}
 
-	private void ThrowIfFailing(PeerId peer)
+	private static void ThrowIfFailing(PeerId peer, PeerId? failing)
 	{
-		if (peer == Fails)
+		if (peer == failing)
 		{
 			throw new InvalidOperationException("the transport fails");
 		}

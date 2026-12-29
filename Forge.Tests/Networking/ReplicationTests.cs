@@ -97,19 +97,19 @@ public class ReplicationTests
 		Client other = rig.Join();
 		Entity entity = rig.Spawn();
 		rig.Step(10);
-		rig.ServerTransport.Fails = failing.Peer;
+		rig.ServerTransport.FailsToSendTo = failing.Peer;
 		Rig.Apply(entity, Rig.Raise());
 		StepFailing(TickRate / 2);
 
 		int value = entity.Attributes["TestAttributeSet.Attribute100"].CurrentValue;
 		other.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
 
-		rig.ServerTransport.Fails = null;
+		rig.ServerTransport.FailsToSendTo = null;
 		rig.Step(TickRate);
 		rig.Server.Peers.Should().HaveCount(2);
 		failing.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
 
-		rig.ServerTransport.Fails = failing.Peer;
+		rig.ServerTransport.FailsToSendTo = failing.Peer;
 		Rig.Apply(entity, Rig.Raise());
 		StepFailing(TickRate * 2);
 		rig.Server.Peers.Should().ContainSingle().Which.Id.Should().Be(other.Peer);

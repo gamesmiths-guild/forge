@@ -112,8 +112,8 @@ public sealed class ConditionedTransport(INetworkTransport inner, NetworkConditi
 	/// Moves time forward and sends every held packet whose time has come, earliest first.
 	/// </summary>
 	/// <remarks>
-	/// A packet that the inner transport throws at is dropped. The others still go, and the first exception is thrown
-	/// after them.
+	/// An unreliable packet that the inner transport throws at is dropped. A reliable one can't be, so it disconnects
+	/// its peer. The packets to other peers still go, and the first exception is thrown after them.
 	/// </remarks>
 	/// <param name="now">The time, in seconds, on any clock that only moves forward.</param>
 	public void Update(double now)
@@ -135,11 +135,17 @@ public sealed class ConditionedTransport(INetworkTransport inner, NetworkConditi
 
 		int sent = 0;
 		ExceptionDispatchInfo? failure = null;
+		List<PeerId>? cutOff = null;
 
 		while (sent < _held.Count && _held[sent].Due <= _now)
 		{
 			HeldPacket packet = _held[sent];
 			sent++;
+
+			if (cutOff?.Contains(packet.To) == true)
+			{
+				continue;
+			}
 
 			try
 			{
@@ -148,10 +154,28 @@ public sealed class ConditionedTransport(INetworkTransport inner, NetworkConditi
 			catch (Exception exception)
 			{
 				failure ??= ExceptionDispatchInfo.Capture(exception);
+
+				if (packet.Reliable)
+				{
+					(cutOff ??= []).Add(packet.To);
+				}
 			}
 		}
 
 		_held.RemoveRange(0, sent);
+
+		foreach (PeerId peer in cutOff ?? [])
+		{
+			try
+			{
+				Disconnect(peer);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
 		failure?.Throw();
 	}
 

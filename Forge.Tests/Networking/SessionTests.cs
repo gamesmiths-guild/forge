@@ -202,7 +202,7 @@ public class SessionTests
 		network.Connect();
 		server.Update(0);
 
-		transport.Fails = stuck;
+		transport.FailsToDisconnect = stuck;
 		FluentActions.Invoking(() => server.Update(NetworkSession.HandshakeTimeout))
 			.Should().Throw<InvalidOperationException>();
 		network.Server.Peers.Should().Equal(stuck);
@@ -224,12 +224,33 @@ public class SessionTests
 		raw.Send(PeerId.Server, Protocol.ControlChannel, reliable: true, writer.WrittenBytes);
 		server.Update(0);
 
-		transport.Fails = raw.LocalPeer;
+		transport.FailsToDisconnect = raw.LocalPeer;
 		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger))
 			.Should().Throw<InvalidOperationException>();
 
 		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger + 1))
 			.Should().NotThrow("the session let go of it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void A_client_whose_held_welcome_fails_to_go_out_is_disconnected()
+	{
+		var network = new LoopbackNetwork();
+		var failing = new FailingTransport(network.Server);
+		var link = new ConditionedTransport(failing, new NetworkConditions(0.1), new DeterministicRandom(1));
+		NetworkSession server = Client(link);
+		NetworkSession client = Client(network.Connect());
+		client.Update(0);
+		server.Update(0);
+
+		failing.FailsToSendTo = client.Transport.LocalPeer;
+		FluentActions.Invoking(() => link.Update(0.1)).Should().Throw<InvalidOperationException>();
+
+		client.Update(0.1);
+		server.Update(0.1);
+		client.State.Should().Be(SessionState.Disconnected);
+		server.Peers.Should().BeEmpty();
 	}
 
 	[Fact]

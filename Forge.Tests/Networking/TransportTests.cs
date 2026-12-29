@@ -329,7 +329,7 @@ public class TransportTests
 		var network = new LoopbackNetwork();
 		INetworkTransport first = network.Connect();
 		INetworkTransport second = network.Connect();
-		var failing = new FailingTransport(network.Server) { Fails = second.LocalPeer };
+		var failing = new FailingTransport(network.Server) { FailsToSendTo = second.LocalPeer };
 		var server = new ConditionedTransport(failing, new NetworkConditions(0.1), new DeterministicRandom(1));
 		Drain(first);
 
