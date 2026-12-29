@@ -89,6 +89,40 @@ public class ReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Replication")]
+	public void A_send_that_fails_for_one_client_costs_no_other_and_disconnects_neither()
+	{
+		var rig = new Rig();
+		rig.Server.AckTimeout = 1;
+		Client failing = rig.Join();
+		Client other = rig.Join();
+		Entity entity = rig.Spawn();
+		rig.Step(10);
+		rig.ServerTransport.Fails = failing.Peer;
+		Rig.Apply(entity, Rig.Raise());
+
+		for (int i = 0; i < TickRate * 2; i++)
+		{
+			try
+			{
+				rig.Step();
+			}
+			catch (InvalidOperationException)
+			{
+				// The transport's.
+			}
+		}
+
+		int value = entity.Attributes["TestAttributeSet.Attribute100"].CurrentValue;
+		rig.Server.Peers.Should().HaveCount(2);
+		other.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
+
+		rig.ServerTransport.Fails = null;
+		rig.Step(10);
+		failing.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
 	public void A_client_with_nothing_to_acknowledge_or_lost_packets_stays()
 	{
 		var rig = new Rig(new NetworkConditions(0.1, 0.02, 0.3f));
@@ -1766,6 +1800,8 @@ public class ReplicationTests
 
 		public ConditionedTransport? ServerLink { get; }
 
+		public FailingTransport ServerTransport { get; }
+
 		public TagsManager ServerTagsManager { get; }
 
 		public CuesManager ServerCues { get; }
@@ -1773,7 +1809,8 @@ public class ReplicationTests
 		public Rig(NetworkConditions? down = null, int seed = 1)
 		{
 			_seed = seed;
-			INetworkTransport transport = Network.Server;
+			ServerTransport = new FailingTransport(Network.Server);
+			INetworkTransport transport = ServerTransport;
 
 			if (down is NetworkConditions conditions)
 			{
@@ -1879,8 +1916,15 @@ public class ReplicationTests
 				}
 
 				Server.Update(_time);
-				Server.Replication!.Send(Server.Clock.Tick);
-				Server.Clock.Advance();
+
+				try
+				{
+					Server.Replication!.Send(Server.Clock.Tick);
+				}
+				finally
+				{
+					Server.Clock.Advance();
+				}
 			}
 		}
 

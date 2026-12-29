@@ -1010,20 +1010,32 @@ public sealed class ReplicationServer
 			view.Accumulated = 0;
 			view.LeftOut = false;
 			view.Sent = true;
-
-			if (view.UnansweredCopies++ == 0)
-			{
-				view.UnansweredSince = tick;
-			}
-
 			packet.Entries.Add(new SentEntry(view, tick, maxEvent, view.Leaving));
 		}
 
 		client.MostEntries = Math.Max(client.MostEntries, packet.Entries.Count);
 		_packet.WriteVarUInt(0);
-		_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
+
+		try
+		{
+			_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+			return;
+		}
+
 		PacketsSent++;
 		BytesSent += _packet.ByteLength;
+
+		foreach (SentEntry sent in packet.Entries)
+		{
+			if (sent.View.UnansweredCopies++ == 0)
+			{
+				sent.View.UnansweredSince = tick;
+			}
+		}
 	}
 
 	// Writes the view's entry into the entry writer, byte aligned so it can be copied whole, and returns the newest
