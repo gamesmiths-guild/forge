@@ -6,7 +6,7 @@ Pull requests are welcome, from typo fixes to bug fixes and features.
 
 - **A bug:** [open an issue](https://github.com/gamesmiths-guild/forge/issues/new/choose), or send the fix right away if it's small.
 - **A vulnerability:** report it privately, as [SECURITY.md](SECURITY.md) explains.
-- **A feature, or a change in how something works:** start a [discussion](https://github.com/gamesmiths-guild/forge/discussions) first. Every feature planned for Forge is in, so a new one needs a good reason, and it's better to agree on it before you write it.
+- **A feature, or a change in how something works:** start a [discussion](https://github.com/gamesmiths-guild/forge/discussions) first. It's better to agree on it before you write it.
 - **Something in Godot:** nodes, resources, editors and samples live in [Forge for Godot](https://github.com/gamesmiths-guild/forge-godot).
 
 ## Building and testing
@@ -36,7 +36,7 @@ The library also keeps to a few rules:
 - **No runtime reflection.** Forge runs under NativeAOT, and a trimming or AOT warning fails the build.
 - **Repeatable ticks.** Clients predict, roll back and replay, so the same state and input must give the same result: no wall clock, and random numbers only from an `IRandom`. See [Simulation Tick](docs/simulation.md).
 - **Few allocations.** Code that runs every tick avoids them, and `Forge.Tests/Performance` keeps watch.
-- **A new protocol version** when a network message's layout changes: raise `Protocol.Version`.
+- **A new protocol version** when a network message's layout or what the prediction checksum covers changes: raise `Protocol.Version`, unless it's already higher than in the last release. It goes up once per release at most, so two builds of `develop` can share it and still not match: rebuild both ends when you test.
 
 ## Pull requests
 

@@ -79,7 +79,7 @@ The package ships with [Source Link](https://learn.microsoft.com/en-us/dotnet/st
 
 ## Project status
 
-Forge is **feature complete**: everything planned for it is in. Version 1.0 comes once it has proved stable in a game project, and until then the API may still change between releases. The next milestone is a Unity plugin.
+Every system listed below works today, and Forge keeps growing. Version 1.0 comes once it has proved stable in a game project, and until then the API may still change between releases. A Unity plugin comes next.
 
 **Available:** attributes, effects (with stacking, periodic execution, components, custom calculators and executions), tags, abilities, events, cues, Statescript with its node and resolver library, input, a deterministic simulation tick with rollback and replays, networking with replication, prediction, predicted spawns, lag compensation and shots, and runtime validation.
 
