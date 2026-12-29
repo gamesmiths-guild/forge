@@ -111,6 +111,7 @@ public class ReplicationTests
 	{
 		var rig = new Rig(new NetworkConditions(0.01));
 		rig.Server.AckTimeout = 1;
+		rig.Server.Replication!.SendInterval = 1;
 		rig.Join();
 		Entity entity = rig.Spawn();
 		rig.Step(10);
