@@ -108,7 +108,7 @@ internal sealed class AbilityInstance
 			&& _ability.Owner.Abilities.DataWriter is RunDataWriter writer && writer != _dataWriter)
 		{
 			_dataWriter = writer;
-			Data = writer.Write(Context, Data);
+			Data = writer.Write(Context, Data?.First);
 		}
 	}
 

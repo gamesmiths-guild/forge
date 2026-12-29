@@ -34,9 +34,9 @@ internal sealed class RunDataWriter
 		return failure;
 	}
 
-	// Null for a run started without data. What an earlier session kept is written rather than the object, which the
-	// behavior can have changed since.
-	public RunData? Write(AbilityBehaviorContext context, RunData? before)
+	// Null for a run started without data. What was first written in an earlier session is written rather than the
+	// object, which the behavior can have changed since.
+	public RunData? Write(AbilityBehaviorContext context, RunData? first)
 	{
 		Type? type = context.DataType ?? context.UntypedData?.GetType();
 
@@ -47,7 +47,7 @@ internal sealed class RunDataWriter
 
 		if (!_indices.TryGetValue(type, out int index))
 		{
-			return new RunData(before);
+			return new RunData(first);
 		}
 
 		ActivationDataCodec codec = _registry.Get<ActivationDataCodec>(AssetKind.ActivationData, index);
@@ -55,15 +55,15 @@ internal sealed class RunDataWriter
 
 		try
 		{
-			object? data = before?.ToActivation() is IServerActivation start ? start.Data : context.UntypedData;
+			object? data = first?.ToActivation() is IServerActivation start ? start.Data : context.UntypedData;
 			codec.Write(writer, data, context.DataType is not null);
 		}
 		catch (Exception exception)
 		{
 			_failure ??= ExceptionDispatchInfo.Capture(exception);
-			return new RunData(before);
+			return new RunData(first);
 		}
 
-		return new RunData(codec, index, writer.ToArray(), writer.BitLength);
+		return new RunData(codec, index, writer.ToArray(), writer.BitLength, first);
 	}
 }
