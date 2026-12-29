@@ -72,6 +72,11 @@ public sealed class NetworkSession
 	public const double HandshakeTimeout = 5;
 
 	/// <summary>
+	/// How long the server goes on with a client that acknowledges none of the state it's sent, in seconds.
+	/// </summary>
+	public const double DefaultAckTimeout = 30;
+
+	/// <summary>
 	/// How far ahead of the server a client's input may run, in seconds, before the server drops it. In ticks it
 	/// follows the tick rate, so a faster session allows as long a lead.
 	/// </summary>
@@ -80,7 +85,7 @@ public sealed class NetworkSession
 	private readonly Dictionary<PeerId, NetworkPeer> _peers = [];
 	private readonly List<NetworkPeer> _readyPeers = [];
 	private readonly List<RefusedPeer> _refused = [];
-	private readonly List<PeerId> _silent = [];
+	private readonly List<PeerId> _timedOut = [];
 	private readonly BitWriter _writer = new();
 	private readonly BitReader _reader = new(ReadOnlyMemory<byte>.Empty);
 	private readonly int _maxClients;
@@ -228,6 +233,18 @@ public sealed class NetworkSession
 	public double PingInterval { get; set; } = DefaultPingInterval;
 
 	/// <summary>
+	/// Gets or sets how long the server goes on with a client that acknowledges none of the state it's sent of an
+	/// entity, in seconds of simulated ticks, before disconnecting it.
+	/// </summary>
+	/// <remarks>
+	/// What ended or went stays in the server's memory, and in every packet to the client, until the client
+	/// acknowledges it. So one the transport can't send to goes as well. The client has to leave at least ten copies of
+	/// the entity unanswered too, which takes longer when they go rarely. An acknowledgement that takes longer than
+	/// <see cref="MaxInputLead"/> can come too late to count.
+	/// </remarks>
+	public double AckTimeout { get; set; } = DefaultAckTimeout;
+
+	/// <summary>
 	/// Gets how many packets couldn't be read and were dropped.
 	/// </summary>
 	public long MalformedPackets { get; private set; }
@@ -304,15 +321,6 @@ public sealed class NetworkSession
 	{
 		_localTime = localTime;
 
-		for (int i = _refused.Count - 1; i >= 0; i--)
-		{
-			if (_refused[i].DisconnectAt <= localTime)
-			{
-				Transport.Disconnect(_refused[i].Peer);
-				_refused.RemoveAt(i);
-			}
-		}
-
 		while (Transport.TryReceive(out TransportEvent received))
 		{
 			switch (received.Kind)
@@ -332,7 +340,7 @@ public sealed class NetworkSession
 		// After the packets, so a hello that waited out a stall on the host is read first.
 		if (IsServer)
 		{
-			DisconnectSilentPeers();
+			DisconnectTimedOutPeers();
 		}
 
 		if (IsServer || State != SessionState.Ready)
@@ -446,23 +454,54 @@ public sealed class NetworkSession
 		Transport.Disconnect(PeerId.Server);
 	}
 
-	private void DisconnectSilentPeers()
+	private void DisconnectTimedOutPeers()
 	{
-		foreach (NetworkPeer peer in _peers.Values)
+		double unansweredSince = Clock.Tick - Clock.TicksIn(AckTimeout);
+
+		foreach (RefusedPeer refused in _refused)
 		{
-			if (!peer.IsReady && peer.ConnectedAt + HandshakeTimeout <= _localTime)
+			if (refused.DisconnectAt <= _localTime)
 			{
-				_silent.Add(peer.Id);
+				_timedOut.Add(refused.Peer);
 			}
 		}
 
-		foreach (PeerId id in _silent)
+		foreach (NetworkPeer peer in _peers.Values)
 		{
-			_peers.Remove(id);
-			Transport.Disconnect(id);
+			if (peer.IsReady
+				? Replication!.HasUnanswered(peer, unansweredSince)
+				: peer.ConnectedAt + HandshakeTimeout <= _localTime)
+			{
+				_timedOut.Add(peer.Id);
+			}
 		}
 
-		_silent.Clear();
+		ExceptionDispatchInfo? failure = null;
+
+		foreach (PeerId id in _timedOut)
+		{
+			try
+			{
+				Transport.Disconnect(id);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
+			// Whether or not the transport could, the session is done with the client.
+			try
+			{
+				OnDisconnected(id);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+		}
+
+		_timedOut.Clear();
+		failure?.Throw();
 	}
 
 	private void OnConnected(PeerId peer)

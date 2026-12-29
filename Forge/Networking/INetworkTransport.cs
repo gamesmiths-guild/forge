@@ -56,6 +56,10 @@ public interface INetworkTransport
 	/// <summary>
 	/// Disconnects a peer. On a client, the only peer is the server, so this leaves the session.
 	/// </summary>
+	/// <remarks>
+	/// The server's session asks once for a client that times out, and lets go of it whether or not this throws. A
+	/// connection that can't be closed at once is the transport's to close later.
+	/// </remarks>
 	/// <param name="peer">The peer to disconnect.</param>
 	void Disconnect(PeerId peer);
 }

@@ -539,6 +539,27 @@ public class PredictionTests
 		raised.Should().Be(0, "the server's never had it");
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_says_from_which_tick_it_runs_ticks_again()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		var froms = new List<long?>();
+		var replayed = new List<long>();
+		player.Events.Subscribe(rig.Assets.Tag("event.hit"), _ => froms.Add(rig.Mirror.CorrectingFrom));
+		rig.Mirror.Replayed += replayed.Add;
+
+		rig.InServerTick(() => rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null))));
+		rig.RaiseInputEvent("event.hit");
+		rig.Idle(30);
+
+		replayed.Should().ContainSingle();
+		froms.Should().Equal(null, replayed[0]);
+		rig.Mirror.CorrectingFrom.Should().BeNull();
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false, false)]
@@ -5003,25 +5024,26 @@ public class PredictionTests
 	}
 
 	// The behavior changes the object as it starts, before the session the player joins has the run. A session between
-	// can have no codec for it.
+	// can have no codec for it, or one that rounds it.
 	[Theory]
 	[Trait("Networking", "Prediction")]
-	[InlineData(false)]
-	[InlineData(true)]
-	public void A_run_that_went_on_from_another_session_starts_here_with_its_data(bool hasOneBetween)
+	[InlineData(false, null)]
+	[InlineData(true, null)]
+	[InlineData(true, 5)]
+	public void A_run_that_went_on_from_another_session_starts_here_with_its_data(bool hasOneBetween, int? step)
 	{
 		var rig = new Rig(NetworkConditions.Good)
 		{
 			BeforeRegistering = (player, assets) =>
 			{
-				NetworkSession first = AnotherSession(assets, knowsPurses: true);
+				NetworkSession first = AnotherSession(assets, purseStep: 1);
 				first.Replication!.Register(player, 0, new PeerId(5));
 				StartChangingPurse(player, assets);
 				first.Replication.Unregister(player);
 
 				if (hasOneBetween)
 				{
-					NetworkSession second = AnotherSession(assets, knowsPurses: false);
+					NetworkSession second = AnotherSession(assets, step);
 					second.Replication!.Register(player, 0, new PeerId(5));
 					second.Replication.Send(10);
 					second.Replication.Unregister(player);
@@ -5045,7 +5067,7 @@ public class PredictionTests
 		{
 			BeforeRegistering = (player, assets) =>
 			{
-				NetworkSession before = AnotherSession(assets, knowsPurses: true);
+				NetworkSession before = AnotherSession(assets, purseStep: 1);
 				before.Replication!.Register(player, 0, new PeerId(5));
 
 				if (closes)
@@ -8336,8 +8358,9 @@ public class PredictionTests
 		return handle;
 	}
 
-	// A session of another server's, whose registry lists other data than the rig's.
-	private static NetworkSession AnotherSession(Assets assets, bool knowsPurses)
+	// A session of another server's, whose registry lists other data than the rig's. Without a step it has no codec for
+	// a purse, and with one it writes the steps the coins fill.
+	private static NetworkSession AnotherSession(Assets assets, int? purseStep)
 	{
 		var registry = new NetworkAssetRegistry();
 		registry.Register(AssetKind.Ability, "uid://recoil", assets.Recoil);
@@ -8347,14 +8370,14 @@ public class PredictionTests
 			"another",
 			ActivationDataCodec.For(static (_, _) => { }, static _ => new UnsentData(0)));
 
-		if (knowsPurses)
+		if (purseStep is int step)
 		{
 			registry.Register(
 				AssetKind.ActivationData,
 				"purse",
 				ActivationDataCodec.For(
-					static (writer, purse) => writer.WriteVarInt(purse.Coins),
-					static reader => new Purse { Coins = (int)reader.ReadVarInt() }));
+					(writer, purse) => writer.WriteVarInt(purse.Coins / step),
+					reader => new Purse { Coins = (int)reader.ReadVarInt() * step }));
 		}
 
 		registry.Seal();

@@ -193,6 +193,68 @@ public class SessionTests
 
 	[Fact]
 	[Trait("Networking", "Session")]
+	public void A_transport_that_fails_to_disconnect_a_client_keeps_it_out_of_the_session()
+	{
+		var network = new LoopbackNetwork();
+		var transport = new FailingTransport(network.Server);
+		NetworkSession server = Client(transport);
+		PeerId stuck = network.Connect().LocalPeer;
+		network.Connect();
+		server.Update(0);
+
+		transport.FailsToDisconnect = stuck;
+		FluentActions.Invoking(() => server.Update(NetworkSession.HandshakeTimeout))
+			.Should().Throw<InvalidOperationException>();
+		network.Server.Peers.Should().Equal(stuck);
+
+		FluentActions.Invoking(() => server.Update(NetworkSession.HandshakeTimeout + 1))
+			.Should().NotThrow("the session let go of it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void A_transport_that_fails_to_disconnect_a_refused_client_stops_no_later_update()
+	{
+		var network = new LoopbackNetwork();
+		var transport = new FailingTransport(network.Server);
+		NetworkSession server = Client(transport);
+		INetworkTransport raw = network.Connect();
+		var writer = new BitWriter();
+		new HelloMessage(Protocol.Version + 1, 0, 0, 0, BodyPrecision.Default).Write(writer);
+		raw.Send(PeerId.Server, Protocol.ControlChannel, reliable: true, writer.WrittenBytes);
+		server.Update(0);
+
+		transport.FailsToDisconnect = raw.LocalPeer;
+		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger))
+			.Should().Throw<InvalidOperationException>();
+
+		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger + 1))
+			.Should().NotThrow("the session let go of it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
+	public void A_client_whose_held_welcome_fails_to_go_out_is_disconnected()
+	{
+		var network = new LoopbackNetwork();
+		var failing = new FailingTransport(network.Server);
+		var link = new ConditionedTransport(failing, new NetworkConditions(0.1), new DeterministicRandom(1));
+		NetworkSession server = Client(link);
+		NetworkSession client = Client(network.Connect());
+		client.Update(0);
+		server.Update(0);
+
+		failing.FailsToSendTo = client.Transport.LocalPeer;
+		FluentActions.Invoking(() => link.Update(0.1)).Should().Throw<InvalidOperationException>();
+
+		client.Update(0.1);
+		server.Update(0.1);
+		client.State.Should().Be(SessionState.Disconnected);
+		server.Peers.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
 	public void A_hello_that_waited_out_a_stall_on_the_server_is_still_read()
 	{
 		var network = new LoopbackNetwork();

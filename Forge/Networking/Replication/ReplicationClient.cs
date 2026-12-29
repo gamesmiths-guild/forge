@@ -250,6 +250,12 @@ public sealed class ReplicationClient
 	public int LastCorrectionTicks { get; private set; }
 
 	/// <summary>
+	/// Gets the tick the correction running now rolled back to, or <see langword="null"/> while none runs. What a host
+	/// keeps of the ticks after it, such as a cosmetic scene's instance, is what the ticks run again can find.
+	/// </summary>
+	public long? CorrectingFrom { get; private set; }
+
+	/// <summary>
 	/// Gets or sets a value indicating whether a state packet waits for <see cref="Show"/> to reach its tick before
 	/// anything but its bodies applies, so what a mirror shows keeps time with its body, which is shown behind the
 	/// newest state. Otherwise a packet applies as it arrives.
@@ -2659,6 +2665,8 @@ public sealed class ReplicationClient
 		// A frame submitted for a tick not simulated yet, as in a step the clock waited through, isn't in the history.
 		List<WaitingFrame> waiting = WaitingFrame.Of(timeline.Members.Select(x => x.Entity));
 
+		CorrectingFrom = from;
+
 		foreach (Prediction prediction in timeline.Members)
 		{
 			BeginCorrecting(prediction);
@@ -2847,6 +2855,7 @@ public sealed class ReplicationClient
 			}
 
 			_correcting.Clear();
+			CorrectingFrom = null;
 		}
 
 		// One that failed part way put nothing right to count or announce.

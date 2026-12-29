@@ -49,9 +49,9 @@ public sealed class ReplicationServer
 	/// </summary>
 	public const double EventExpirySeconds = 0.2;
 
-	// How many sent packets a client is remembered for, so an acknowledgement finds what the packet carried. An
-	// acknowledgement covers the newest packet and the 32 before it.
-	private const int SentPacketsKept = 64;
+	// How many copies of an entity have to go unanswered before a client counts as silent. The budget can leave an
+	// entity so long between two that losing a few says nothing.
+	private const int SilentCopies = 10;
 
 	// The byte that ends a packet's entries: entity id 0, which no entity has.
 	private const int TerminatorBytes = 1;
@@ -541,7 +541,11 @@ public sealed class ReplicationServer
 
 	internal void AddClient(NetworkPeer peer)
 	{
-		var client = new ClientState(peer);
+		// An acknowledgement finds what its packet carried for as long as a client may be behind, even at a send per
+		// tick.
+		var client = new ClientState(
+			peer,
+			(int)Math.Ceiling(_session.Clock.TicksIn(NetworkSession.MaxInputLead)));
 		_clients[peer.Id] = client;
 
 		// The client has every entity placed in the scene, including the ones gone here before it joined.
@@ -559,6 +563,20 @@ public sealed class ReplicationServer
 	{
 		_clients.Remove(peer.Id);
 		Prune();
+	}
+
+	// Whether the client was sent something of an entity by the tick and has acknowledged none of the copies since.
+	internal bool HasUnanswered(NetworkPeer peer, double sinceTick)
+	{
+		foreach (EntityView view in _clients[peer.Id].Views.Values)
+		{
+			if (view.UnansweredCopies >= SilentCopies && view.UnansweredSince <= sinceTick)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	internal void ReceiveAck(NetworkPeer peer, BitReader reader)
@@ -626,7 +644,7 @@ public sealed class ReplicationServer
 
 	private static void Acknowledge(ClientState client, uint sequence)
 	{
-		SentPacket packet = client.Sent[sequence % SentPacketsKept];
+		SentPacket packet = client.Sent[sequence % client.Sent.Length];
 
 		// Evicted by a newer packet, or acknowledged already.
 		if (packet.Sequence != sequence)
@@ -649,6 +667,7 @@ public sealed class ReplicationServer
 				continue;
 			}
 
+			sent.View.UnansweredCopies = 0;
 			sent.View.Acked = Math.Max(sent.View.Acked, sent.Stamp);
 			sent.View.EventsAcked = Math.Max(sent.View.EventsAcked, sent.MaxEventSequence);
 		}
@@ -921,6 +940,8 @@ public sealed class ReplicationServer
 		{
 			if (!HasPending(view))
 			{
+				// What went unanswered can have expired.
+				view.UnansweredCopies = 0;
 				continue;
 			}
 
@@ -935,7 +956,7 @@ public sealed class ReplicationServer
 		});
 
 		uint sequence = ++client.NextSequence;
-		SentPacket packet = client.Sent[sequence % SentPacketsKept];
+		SentPacket packet = client.Sent[sequence % client.Sent.Length];
 		packet.Sequence = sequence;
 		packet.Entries.Clear();
 
@@ -989,12 +1010,29 @@ public sealed class ReplicationServer
 			view.Accumulated = 0;
 			view.LeftOut = false;
 			view.Sent = true;
+
+			// Before the send, so a client the transport keeps failing to reach times out too.
+			if (view.UnansweredCopies++ == 0)
+			{
+				view.UnansweredSince = tick;
+			}
+
 			packet.Entries.Add(new SentEntry(view, tick, maxEvent, view.Leaving));
 		}
 
 		client.MostEntries = Math.Max(client.MostEntries, packet.Entries.Count);
 		_packet.WriteVarUInt(0);
-		_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
+
+		try
+		{
+			_session.Transport.Send(client.Peer.Id, Protocol.StateChannel, reliable: false, _packet.WrittenBytes);
+		}
+		catch (Exception exception)
+		{
+			failure ??= ExceptionDispatchInfo.Capture(exception);
+			return;
+		}
+
 		PacketsSent++;
 		BytesSent += _packet.ByteLength;
 	}
@@ -2015,6 +2053,12 @@ public sealed class ReplicationServer
 
 		public uint EventsAcked { get; set; }
 
+		// How many copies of the entity went since the client last acknowledged one or had nothing left to hear.
+		public int UnansweredCopies { get; set; }
+
+		// The tick the first of them went.
+		public long UnansweredSince { get; set; }
+
 		public float Accumulated { get; set; }
 
 		// The budget left the entity out of the last send, so its absence there says nothing about what changed.
@@ -2231,15 +2275,16 @@ public sealed class ReplicationServer
 		public Dictionary<NetworkEntityId, EntityView> Views { get; } = [];
 
 		// The packets sent and not yet acknowledged, by sequence modulo the ring's length.
-		public SentPacket[] Sent { get; } = new SentPacket[SentPacketsKept];
+		public SentPacket[] Sent { get; }
 
 		public uint NextSequence { get; set; }
 
 		public int MostEntries { get; set; }
 
-		public ClientState(NetworkPeer peer)
+		public ClientState(NetworkPeer peer, int packetsKept)
 		{
 			Peer = peer;
+			Sent = new SentPacket[packetsKept];
 
 			for (int i = 0; i < Sent.Length; i++)
 			{

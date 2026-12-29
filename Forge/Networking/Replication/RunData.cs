@@ -6,24 +6,20 @@ namespace Gamesmiths.Forge.Networking.Replication;
 
 // The activation data of a run as it travels, kept from when the run started, since the game can change the object
 // later. It has no codec when it can't travel: nothing is registered for its type, or writing it threw.
-internal sealed class RunData
+internal sealed class RunData(RunData? first = null)
 {
 	private readonly ActivationDataCodec? _codec;
 	private readonly int _index;
 	private readonly byte[] _bytes = [];
 	private readonly int _bitLength;
 
-	// What an earlier session kept, when this one can't send it.
-	private readonly RunData? _before;
+	// The data as it was first written, for a run that goes on in another session, whose codec can keep less of it.
+	public RunData? First => first ?? (CanTravel ? this : null);
 
 	public bool CanTravel => _codec is not null;
 
-	public RunData(RunData? before = null)
-	{
-		_before = before;
-	}
-
-	public RunData(ActivationDataCodec codec, int index, byte[] bytes, int bitLength)
+	public RunData(ActivationDataCodec codec, int index, byte[] bytes, int bitLength, RunData? first = null)
+		: this(first)
 	{
 		_codec = codec;
 		_index = index;
@@ -105,17 +101,12 @@ internal sealed class RunData
 				|| !here._bytes.AsSpan().SequenceEqual(server._bytes));
 	}
 
-	// A start with the data, or null when it was never written. Each has an object of its own, which its behavior can
+	// A start with the data, or null when it didn't travel. Each has an object of its own, which its behavior can
 	// change.
 	public IServerActivation? ToActivation()
 	{
-		if (_codec is null)
-		{
-			return _before?.ToActivation();
-		}
-
 		var reader = new BitReader(_bytes);
-		IServerActivation activation = _codec.Read(reader);
+		IServerActivation? activation = _codec?.Read(reader);
 
 		// The last byte can hold bits beyond the data.
 		if (reader.BitPosition > _bitLength)

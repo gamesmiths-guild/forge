@@ -64,7 +64,11 @@ A spawn of the server's that arrives with a key this client made nothing under, 
 
 ## What only this machine shows
 
-A predicted graph also makes things nothing networks: a burst, a sound's emitter, a decal. A correction runs the ticks after the one it rolled back to again, and the node making one runs again in them. A host keeps what such a node makes by its key (`KeySpawn` again, on the client), finds it there while `GraphContext.IsCorrecting` instead of making another, and makes nothing new during a correction. `Replayed` is raised after each correction with the tick it rolled back to: what the host kept from a later tick that the correction didn't find again, no tick made again, so the host frees it.
+A predicted graph also makes things nothing networks: a burst, a sound's emitter, a decal. A correction runs the ticks after the one it rolled back to again, and the node making one runs again in them. A host keeps what such a node makes by its key (`KeySpawn` again, on the client), and while a correction runs, which `CorrectingFrom` says with the tick it rolled back to, finds it there instead of making another.
+
+A node can execute in another tick than the first time, as after a wind-up that the correction makes longer. With nothing under its key, it takes one that no tick found yet, made in a later tick than `CorrectingFrom` under a key that differs only in its tick and sequence, so by the same node of the same ability. The host keeps that one under the new key from then on, where the next correction looks for it. What it takes can be another run's, since a key doesn't say which run of the ability made it, or one that a later tick makes again. Where that matters, as for a decal at a target, compare what it was made with too, such as its position. If there's none to take, the ticks make it only now, as in a run the client hears of later, and the host makes it. One that's gone by then, such as a burst that ended, isn't made again: the host keeps its key after it ends, as long as a correction can still reach its tick, which is never longer than `NetworkSession.MaxInputLead`.
+
+`Replayed` is raised after each correction with the tick it rolled back to: what the host kept from a later tick that the correction didn't find again, no tick made again, so the host frees it. A correction that fails part way throws instead, and what the host kept stays as it is for the next one that runs those ticks again.
 
 ## Limits
 

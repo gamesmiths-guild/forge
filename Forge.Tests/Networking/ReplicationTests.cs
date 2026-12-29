@@ -41,6 +41,182 @@ public class ReplicationTests
 
 	[Fact]
 	[Trait("Networking", "Replication")]
+	public void A_client_that_acknowledges_nothing_is_disconnected_after_the_timeout()
+	{
+		var rig = new Rig();
+		rig.Server.AckTimeout = 1;
+		rig.Join();
+		Client silent = rig.Join();
+		Entity entity = rig.Spawn();
+		rig.Step(10);
+		var left = new List<NetworkPeer>();
+		rig.Server.PeerLeft += left.Add;
+
+		silent.IsSilent = true;
+		Rig.Apply(entity, Rig.Raise());
+		rig.Step(TickRate - 1);
+		rig.Server.Peers.Should().HaveCount(2);
+
+		rig.Step(5);
+		rig.Server.Peers.Should().ContainSingle();
+		left.Should().ContainSingle();
+		rig.Network.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_listener_that_throws_as_silent_clients_go_keeps_none_of_them()
+	{
+		var rig = new Rig();
+		rig.Server.AckTimeout = 1;
+		Client one = rig.Join();
+		Client other = rig.Join();
+		rig.Spawn();
+		one.IsSilent = true;
+		other.IsSilent = true;
+		int left = 0;
+		rig.Server.PeerLeft += _ =>
+		{
+			left++;
+			throw new InvalidOperationException("the handler fails");
+		};
+
+		FluentActions.Invoking(() => rig.Step(TickRate * 2)).Should().Throw<InvalidOperationException>();
+
+		left.Should().Be(2);
+		rig.Network.Server.Peers.Should().BeEmpty();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_whose_sends_fail_goes_after_the_timeout_and_costs_no_other()
+	{
+		var rig = new Rig();
+		rig.Server.AckTimeout = 1;
+		Client failing = rig.Join();
+		Client other = rig.Join();
+		Entity entity = rig.Spawn();
+		rig.Step(10);
+		rig.ServerTransport.FailsToSendTo = failing.Peer;
+		Rig.Apply(entity, Rig.Raise());
+		StepFailing(TickRate / 2);
+
+		int value = entity.Attributes["TestAttributeSet.Attribute100"].CurrentValue;
+		other.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
+
+		rig.ServerTransport.FailsToSendTo = null;
+		rig.Step(TickRate);
+		rig.Server.Peers.Should().HaveCount(2);
+		failing.Find(entity).Attributes["TestAttributeSet.Attribute100"].CurrentValue.Should().Be(value);
+
+		rig.ServerTransport.FailsToSendTo = failing.Peer;
+		Rig.Apply(entity, Rig.Raise());
+		StepFailing(TickRate * 2);
+		rig.Server.Peers.Should().ContainSingle().Which.Id.Should().Be(other.Peer);
+
+		void StepFailing(int ticks)
+		{
+			for (int i = 0; i < ticks; i++)
+			{
+				try
+				{
+					rig.Step();
+				}
+				catch (InvalidOperationException)
+				{
+					// The transport's.
+				}
+			}
+		}
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_with_nothing_to_acknowledge_or_lost_packets_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.1, 0.02, 0.3f));
+		rig.Server.AckTimeout = 1;
+		rig.Join();
+		Entity entity = rig.Spawn();
+
+		for (int i = 0; i < 10; i++)
+		{
+			Rig.Apply(entity, Rig.Raise());
+			rig.Step(TickRate * 3);
+		}
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_that_lost_a_cue_too_old_to_send_again_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.01));
+		rig.Server.AckTimeout = 1;
+		rig.Server.Replication!.SendInterval = 1;
+		rig.Join();
+		Entity entity = rig.Spawn();
+		rig.Step(10);
+
+		rig.ServerLink!.Conditions = new NetworkConditions(0.01, 0, 1);
+		rig.ServerCues.ExecuteCue(rig.ServerTag("cue.hit"), entity, null);
+		rig.Step((int)(ReplicationServer.EventExpirySeconds * TickRate) + 4);
+		rig.ServerLink.Conditions = new NetworkConditions(0.01);
+		rig.Step(TickRate * 3);
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_whose_acknowledgements_take_long_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.01));
+		rig.Server.AckTimeout = 3;
+		rig.Server.Replication!.SendInterval = 1;
+		rig.Join();
+		Entity entity = rig.Spawn();
+		rig.ServerLink!.Conditions = new NetworkConditions(NetworkSession.MaxInputLead - 0.1);
+
+		for (int i = 0; i < TickRate * 8; i++)
+		{
+			Rig.Apply(entity, Rig.Raise());
+			rig.Step();
+		}
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
+	public void A_client_that_lost_the_one_copy_the_budget_had_room_for_stays()
+	{
+		var rig = new Rig(new NetworkConditions(0.01));
+		rig.Server.AckTimeout = 1;
+		rig.Server.Replication!.BudgetBytes = 1;
+		rig.Join();
+		Entity busy = rig.Spawn();
+		Entity quiet = rig.Spawn();
+		rig.Step(20);
+		rig.Server.Replication.Find(quiet)!.Priority = 0.001f;
+
+		rig.ServerLink!.Conditions = new NetworkConditions(0.01, 0, 1);
+		Rig.Apply(quiet, Rig.Raise());
+		rig.Step(2);
+		rig.ServerLink.Conditions = new NetworkConditions(0.01);
+
+		for (int i = 0; i < TickRate * 3; i++)
+		{
+			Rig.Apply(busy, Rig.Raise());
+			rig.Step();
+		}
+
+		rig.Server.Peers.Should().ContainSingle();
+	}
+
+	[Fact]
+	[Trait("Networking", "Replication")]
 	public void A_spawned_entity_reaches_a_client_whole()
 	{
 		var rig = new Rig();
@@ -1633,6 +1809,8 @@ public class ReplicationTests
 
 		public ConditionedTransport? ServerLink { get; }
 
+		public FailingTransport ServerTransport { get; }
+
 		public TagsManager ServerTagsManager { get; }
 
 		public CuesManager ServerCues { get; }
@@ -1640,7 +1818,8 @@ public class ReplicationTests
 		public Rig(NetworkConditions? down = null, int seed = 1)
 		{
 			_seed = seed;
-			INetworkTransport transport = Network.Server;
+			ServerTransport = new FailingTransport(Network.Server);
+			INetworkTransport transport = ServerTransport;
 
 			if (down is NetworkConditions conditions)
 			{
@@ -1740,14 +1919,21 @@ public class ReplicationTests
 				_time += 1.0 / TickRate;
 				ServerLink?.Update(_time);
 
-				foreach (Client client in _clients)
+				foreach (Client client in _clients.Where(x => !x.IsSilent))
 				{
 					client.Update(_time);
 				}
 
 				Server.Update(_time);
-				Server.Replication!.Send(Server.Clock.Tick);
-				Server.Clock.Advance();
+
+				try
+				{
+					Server.Replication!.Send(Server.Clock.Tick);
+				}
+				finally
+				{
+					Server.Clock.Advance();
+				}
 			}
 		}
 
@@ -1780,6 +1966,9 @@ public class ReplicationTests
 	private sealed class Client : IReplicationHost
 	{
 		private readonly ConditionedTransport? _link;
+
+		// Connected, and does nothing.
+		public bool IsSilent { get; set; }
 
 		public NetworkSession Session { get; }
 

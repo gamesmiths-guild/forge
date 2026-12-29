@@ -322,6 +322,30 @@ public class TransportTests
 		server.TryReceive(out _).Should().BeFalse();
 	}
 
+	[Fact]
+	[Trait("Networking", "Transport")]
+	public void A_held_packet_that_fails_to_go_out_keeps_no_other_from_going()
+	{
+		var network = new LoopbackNetwork();
+		INetworkTransport first = network.Connect();
+		INetworkTransport second = network.Connect();
+		var failing = new FailingTransport(network.Server) { FailsToSendTo = second.LocalPeer };
+		var server = new ConditionedTransport(failing, new NetworkConditions(0.1), new DeterministicRandom(1));
+		Drain(first);
+
+		server.Send(first.LocalPeer, Input, reliable: false, [1]);
+		server.Send(second.LocalPeer, Input, reliable: false, [2]);
+		server.Send(first.LocalPeer, Input, reliable: false, [3]);
+
+		FluentActions.Invoking(() => server.Update(0.1)).Should().Throw<InvalidOperationException>();
+
+		Next(first).Payload.ToArray().Should().Equal(1);
+		Next(first).Payload.ToArray().Should().Equal(3);
+		server.HeldPackets.Should().Be(0);
+		FluentActions.Invoking(() => server.Update(0.2)).Should().NotThrow();
+		first.TryReceive(out _).Should().BeFalse("nothing goes out twice");
+	}
+
 	private static TransportEvent Next(INetworkTransport transport)
 	{
 		transport.TryReceive(out TransportEvent transportEvent).Should().BeTrue("something should have arrived");
