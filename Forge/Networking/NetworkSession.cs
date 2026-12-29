@@ -484,6 +484,15 @@ public sealed class NetworkSession
 			try
 			{
 				Transport.Disconnect(id);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
+
+			// Whether or not the transport could, the session is done with the client.
+			try
+			{
 				OnDisconnected(id);
 			}
 			catch (Exception exception)

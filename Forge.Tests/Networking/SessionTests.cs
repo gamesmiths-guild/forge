@@ -193,7 +193,7 @@ public class SessionTests
 
 	[Fact]
 	[Trait("Networking", "Session")]
-	public void A_transport_that_fails_to_disconnect_one_client_keeps_no_other()
+	public void A_transport_that_fails_to_disconnect_a_client_keeps_it_out_of_the_session()
 	{
 		var network = new LoopbackNetwork();
 		var transport = new FailingTransport(network.Server);
@@ -207,9 +207,8 @@ public class SessionTests
 			.Should().Throw<InvalidOperationException>();
 		network.Server.Peers.Should().Equal(stuck);
 
-		transport.Fails = null;
-		server.Update(NetworkSession.HandshakeTimeout + 1);
-		network.Server.Peers.Should().BeEmpty("it's tried again");
+		FluentActions.Invoking(() => server.Update(NetworkSession.HandshakeTimeout + 1))
+			.Should().NotThrow("the session let go of it");
 	}
 
 	[Fact]
@@ -555,37 +554,5 @@ public class SessionTests
 	private static NetworkSession Client(INetworkTransport transport)
 	{
 		return new NetworkSession(transport, new SimulationClock(TickRate), Registry(), _tags, _actions);
-	}
-
-	private sealed class FailingTransport(INetworkTransport inner) : INetworkTransport
-	{
-		// The peer whose disconnection throws.
-		public PeerId? Fails { get; set; }
-
-		public PeerId LocalPeer => inner.LocalPeer;
-
-		public bool IsServer => inner.IsServer;
-
-		public IReadOnlyCollection<PeerId> Peers => inner.Peers;
-
-		public void Send(PeerId peer, byte channel, bool reliable, ReadOnlySpan<byte> payload)
-		{
-			inner.Send(peer, channel, reliable, payload);
-		}
-
-		public bool TryReceive(out TransportEvent transportEvent)
-		{
-			return inner.TryReceive(out transportEvent);
-		}
-
-		public void Disconnect(PeerId peer)
-		{
-			if (peer == Fails)
-			{
-				throw new InvalidOperationException("the transport fails");
-			}
-
-			inner.Disconnect(peer);
-		}
 	}
 }
