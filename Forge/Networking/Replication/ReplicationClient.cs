@@ -70,6 +70,7 @@ public sealed class ReplicationClient
 	private readonly List<GraphAction> _graphEvents = [];
 	private readonly List<KeyValuePair<int, ulong>> _endingStates = [];
 	private readonly Func<NetworkEntityId, IForgeEntity?> _resolve;
+	private readonly RunDataWriter _dataWriter;
 	private readonly Queue<HeldPacket> _held = new();
 	private readonly Dictionary<NetworkEntityId, RemoteBody> _pendingBodies = [];
 	private readonly BitReader _heldReader = new(ReadOnlyMemory<byte>.Empty);
@@ -304,6 +305,7 @@ public sealed class ReplicationClient
 		_resolve = id => _mirrors.GetValueOrDefault(id)?.Entity;
 		_presenter = new MirrorPresenter(this);
 		InterpolationDelay = new InterpolationDelay(session.Clock);
+		_dataWriter = new RunDataWriter(session.Registry);
 	}
 
 	/// <summary>
@@ -870,37 +872,6 @@ public sealed class ReplicationClient
 		return floor;
 	}
 
-	// The runs the server has of the abilities this client predicts: each known from its start until the server says it
-	// ended.
-	private static void ReadRuns(BitReader reader, Prediction? prediction, long tick)
-	{
-		int count = ReplicationCodec.ReadCount(reader);
-
-		for (int i = 0; i < count; i++)
-		{
-			uint id = ReplicationCodec.ReadUInt(reader);
-			long? endedAfter = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
-
-			if (endedAfter is null || reader.ReadBool())
-			{
-				var run = new Prediction.ServerRun(
-					reader.ReadBool(),
-					ReplicationCodec.ReadUInt(reader),
-					reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
-					ReplicationCodec.ReadInt(reader),
-					reader.ReadFloat(),
-					tick - reader.ReadVarInt());
-
-				prediction?.StartRun(id, run);
-			}
-
-			if (endedAfter is long after)
-			{
-				prediction?.EndRun(id, after, tick);
-			}
-		}
-	}
-
 	// Takes a step of a correction, which goes on with the next even if a handler of the user's throws in it. The first
 	// exception is kept.
 	private static void Attempt(Action step, ref ExceptionDispatchInfo? failure)
@@ -1049,6 +1020,7 @@ public sealed class ReplicationClient
 		entity.Abilities.IsPredicted = predicted;
 		entity.Abilities.Shown = predicted ? _timeline!.Shown : null;
 		entity.Abilities.Predictor = predicted ? _session.LocalPeer : PeerId.None;
+		entity.Abilities.DataWriter = _dataWriter;
 		entity.EffectsManager.IsPredicted = predicted;
 		entity.EffectsManager.EnterSession(DefaultEffectVisibility);
 
@@ -1695,9 +1667,9 @@ public sealed class ReplicationClient
 			}
 
 			EffectState? state = reader.ReadBool() ? ReadEffectState(reader, tagCount, tick) : null;
-			bool kept = reader.ReadBool();
+			int? handovers = reader.ReadBool() ? ReplicationCodec.ReadCount(reader, int.MaxValue) : null;
 
-			if (kept)
+			if (handovers is not null)
 			{
 				ReadKeptAttributes(reader);
 			}
@@ -1715,7 +1687,7 @@ public sealed class ReplicationClient
 					knowsContext,
 					afterTick,
 					state,
-					kept,
+					handovers,
 					clock,
 					executionCount);
 			}
@@ -1734,6 +1706,38 @@ public sealed class ReplicationClient
 		return registry.TryGet(AssetKind.Effect, index, out EffectData data)
 			? data
 			: throw new MalformedPacketException($"The registry has no effect {index}.");
+	}
+
+	// The runs the server has of the abilities this client predicts: each known from its start until the server says it
+	// ended.
+	private void ReadRuns(BitReader reader, Prediction? prediction, long tick)
+	{
+		int count = ReplicationCodec.ReadCount(reader);
+
+		for (int i = 0; i < count; i++)
+		{
+			uint id = ReplicationCodec.ReadUInt(reader);
+			long? endedAfter = reader.ReadBool() ? tick - reader.ReadVarInt() : null;
+
+			if (endedAfter is null || reader.ReadBool())
+			{
+				var run = new Prediction.ServerRun(
+					reader.ReadBool(),
+					ReplicationCodec.ReadUInt(reader),
+					reader.ReadBool() ? ReplicationCodec.ReadEntityId(reader) : null,
+					ReplicationCodec.ReadInt(reader),
+					reader.ReadFloat(),
+					tick - reader.ReadVarInt(),
+					RunData.Read(reader, _session.Registry));
+
+				prediction?.StartRun(id, run);
+			}
+
+			if (endedAfter is long after)
+			{
+				prediction?.EndRun(id, after, tick);
+			}
+		}
 	}
 
 	// The custom data the effect was applied with, and whether that's known: the server can have some it can't send.
@@ -2307,7 +2311,7 @@ public sealed class ReplicationClient
 		bool knowsContext,
 		long? afterTick,
 		EffectState? state,
-		bool kept,
+		int? handovers,
 		EffectClock? clock,
 		int? executionCount)
 	{
@@ -2342,8 +2346,9 @@ public sealed class ReplicationClient
 			effect.KeptSetByCallers = [.. _keptSetByCallers];
 		}
 
-		if (kept)
+		if (handovers is int handedOver)
 		{
+			effect.Handovers = handedOver;
 			effect.KeptAttributes = KeptAttributes(effect.Data);
 		}
 
@@ -3038,6 +3043,7 @@ public sealed class ReplicationClient
 				_resolve(new NetworkEntityId(server.TargetId ?? 0)),
 				server.Level,
 				server.Magnitude,
+				server.Data?.ToActivation(),
 				ref raising),
 			ref failure);
 		failure ??= raising;
@@ -3045,6 +3051,8 @@ public sealed class ReplicationClient
 
 		if (run is not null)
 		{
+			// Written again from what was read, it can differ.
+			run.Data = server.Data;
 			prediction.TakenRuns[id] = run;
 			prediction.StartedRuns.Add(id);
 		}
@@ -3248,7 +3256,7 @@ public sealed class ReplicationClient
 
 			taken.Value.FollowServer(server);
 			ExceptionDispatchInfo? following =
-				taken.Value.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+				taken.Value.FollowServerOwner(server, Ownership(server.OwnerId, server.SourceId));
 			failure ??= following;
 
 			// Handing it over can end it here, as a requirement its new source meets, though the server still has it.
@@ -3357,10 +3365,11 @@ public sealed class ReplicationClient
 
 			matches[i]?.FollowServer(server);
 
-			if (matches[i] is ActiveEffect handed && !IsFrom(handed, server))
+			if (matches[i] is ActiveEffect handed
+				&& (!IsFrom(handed, server) || handed.Handovers != server.Handovers))
 			{
 				ExceptionDispatchInfo? following =
-					handed.Effect.ChangeOwnership(Ownership(server.OwnerId, server.SourceId));
+					handed.FollowServerOwner(server, Ownership(server.OwnerId, server.SourceId));
 				failure ??= following;
 			}
 

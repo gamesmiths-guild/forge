@@ -317,7 +317,7 @@ internal sealed class Ability
 		EndRunsOfLostTag();
 
 		if (CanActivate(abilityTarget, out failureFlags)
-			&& Activate(abilityTarget, data, magnitude, out failureFlags))
+			&& Activate(abilityTarget, data, magnitude, false, out failureFlags) is not null)
 		{
 			return true;
 		}
@@ -616,13 +616,15 @@ internal sealed class Ability
 		}
 	}
 
-	// The running instances the client predicting the owner has too, in the order they started.
+	// The running instances the client predicting the owner has too, in the order they started. One that started before
+	// that client had the owner keeps its data now.
 	internal void AddRunsOnOwner(List<AbilityInstance> runs)
 	{
 		foreach (AbilityInstance instance in _activeInstances)
 		{
 			if (instance.RunsOnOwner)
 			{
+				instance.KeepData();
 				runs.Add(instance);
 			}
 		}
@@ -638,6 +640,8 @@ internal sealed class Ability
 
 		var context = new AbilityBehaviorContext(this, instance, magnitude, payload);
 		_behaviors[instance] = new BehaviorBinding(behavior, context, HoldSequence.Next());
+		instance.Context = context;
+		instance.KeepData();
 
 		try
 		{
@@ -660,6 +664,8 @@ internal sealed class Ability
 
 		var context = new AbilityBehaviorContext<TPayload>(this, instance, payload, magnitude);
 		_behaviors[instance] = new BehaviorBinding(behavior, context, HoldSequence.Next());
+		instance.Context = context;
+		instance.KeepData();
 
 		try
 		{
@@ -950,6 +956,7 @@ internal sealed class Ability
 		IForgeEntity? abilityTarget,
 		int level,
 		float magnitude,
+		IServerActivation? activation,
 		ref ExceptionDispatchInfo? failure)
 	{
 		int levelAfter = Level;
@@ -959,10 +966,16 @@ internal sealed class Ability
 
 		try
 		{
-			if (CanActivate(abilityTarget, out AbilityActivationFailures failureFlags, startedByServer: true)
-				&& Activate(abilityTarget, magnitude, null, true, out failureFlags) is AbilityInstance instance)
+			if (CanActivate(abilityTarget, out AbilityActivationFailures failureFlags, startedByServer: true))
 			{
-				return instance;
+				AbilityInstance? instance = activation is null
+					? Activate(abilityTarget, magnitude, null, true, out failureFlags)
+					: activation.Activate(this, abilityTarget, magnitude, out failureFlags);
+
+				if (instance is not null)
+				{
+					return instance;
+				}
 			}
 
 			Owner.Abilities.NotifyAbilityActivationFailed(Handle, failureFlags);
@@ -973,6 +986,78 @@ internal sealed class Ability
 			Owner.Abilities.ActivatingForServer = false;
 			raising = SetLevel(levelAfter);
 			failure ??= raising;
+		}
+	}
+
+	internal AbilityInstance? Activate(
+		IForgeEntity? abilityTarget,
+		float magnitude,
+		object? payload,
+		bool startedByServer,
+		out AbilityActivationFailures failureFlags)
+	{
+		Owner.Abilities.BeginChange();
+		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
+		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
+
+		try
+		{
+			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, startedByServer, out failureFlags);
+
+			if (instance?.IsActive == true)
+			{
+				OnInstanceStarted(instance, magnitude, payload);
+			}
+
+			FollowTriggerTag();
+			return instance;
+		}
+		catch
+		{
+			FollowTriggerTagAfterFailedStart();
+			throw;
+		}
+		finally
+		{
+			Owner.Abilities.SharedRunDepth = outer;
+			unpredicted.Exit();
+			Owner.Abilities.EndChange();
+		}
+	}
+
+	internal AbilityInstance? Activate<TData>(
+		IForgeEntity? abilityTarget,
+		TData data,
+		float magnitude,
+		bool startedByServer,
+		out AbilityActivationFailures failureFlags)
+	{
+		Owner.Abilities.BeginChange();
+		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
+		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
+
+		try
+		{
+			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, startedByServer, out failureFlags);
+
+			if (instance?.IsActive == true)
+			{
+				OnInstanceStarted(instance, data, magnitude);
+			}
+
+			FollowTriggerTag();
+			return instance;
+		}
+		catch
+		{
+			FollowTriggerTagAfterFailedStart();
+			throw;
+		}
+		finally
+		{
+			Owner.Abilities.SharedRunDepth = outer;
+			unpredicted.Exit();
+			Owner.Abilities.EndChange();
 		}
 	}
 
@@ -1342,77 +1427,6 @@ internal sealed class Ability
 	private bool ApplyCost(ref ExceptionDispatchInfo? failure)
 	{
 		return _costEffect is null || Owner.EffectsManager.TryApplyEffect(_costEffect, out _, ref failure);
-	}
-
-	private AbilityInstance? Activate(
-		IForgeEntity? abilityTarget,
-		float magnitude,
-		object? payload,
-		bool startedByServer,
-		out AbilityActivationFailures failureFlags)
-	{
-		Owner.Abilities.BeginChange();
-		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
-		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
-
-		try
-		{
-			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, startedByServer, out failureFlags);
-
-			if (instance?.IsActive == true)
-			{
-				OnInstanceStarted(instance, magnitude, payload);
-			}
-
-			FollowTriggerTag();
-			return instance;
-		}
-		catch
-		{
-			FollowTriggerTagAfterFailedStart();
-			throw;
-		}
-		finally
-		{
-			Owner.Abilities.SharedRunDepth = outer;
-			unpredicted.Exit();
-			Owner.Abilities.EndChange();
-		}
-	}
-
-	private bool Activate<TData>(
-		IForgeEntity? abilityTarget,
-		TData data,
-		float magnitude,
-		out AbilityActivationFailures failureFlags)
-	{
-		Owner.Abilities.BeginChange();
-		var unpredicted = UnpredictedWork.EnterStart(Owner.Abilities, this);
-		int? outer = Owner.Abilities.EnterRunChange(RunsOnOwner);
-
-		try
-		{
-			AbilityInstance? instance = BeginRun(abilityTarget, magnitude, false, out failureFlags);
-
-			if (instance?.IsActive == true)
-			{
-				OnInstanceStarted(instance, data, magnitude);
-			}
-
-			FollowTriggerTag();
-			return instance is not null;
-		}
-		catch
-		{
-			FollowTriggerTagAfterFailedStart();
-			throw;
-		}
-		finally
-		{
-			Owner.Abilities.SharedRunDepth = outer;
-			unpredicted.Exit();
-			Owner.Abilities.EndChange();
-		}
 	}
 
 	// Brings a run up to where its behavior starts. Listeners hear of each step and may act on the ability: one that

@@ -344,7 +344,7 @@ public readonly record struct AttributeCaptureDefinition(
 
 - **Attribute**: Which attribute to capture.
 - **Source**: Which entity to capture from — the effect's `Owner`, its `Source`, or its `Target`.
-- **Snapshot**: If true, captures the value at the time of effect application; if false, continuously updates as the captured attribute changes.
+- **Snapshot**: If true, captures the value at the time of effect application, and again if [a stack gives the effect a new owner](stacking.md#owner-control-policies); if false, continuously updates as the captured attribute changes.
 
 ### CustomCalculationBasedFloat
 
@@ -432,7 +432,7 @@ The `Tag` property is used as a key to look up the magnitude value that must be 
 
 The `Snapshot` parameter controls whether the provided value is captured at application time or evaluated dynamically for non-instant effects.
 
-- When `Snapshot` is set to `true`, the value associated with the tag is captured when the effect is applied and remains fixed for the lifetime of the effect.
+- When `Snapshot` is set to `true`, the value associated with the tag is captured when the effect is applied and remains fixed for as long as the effect keeps its owner. [A stack that gives it a new owner](stacking.md#owner-control-policies) brings that owner's value.
 - When `Snapshot` is set to `false`, the effect always uses the latest value associated with the tag, allowing the magnitude to change if the caller updates the value after the effect has already been applied.
 
 ```csharp

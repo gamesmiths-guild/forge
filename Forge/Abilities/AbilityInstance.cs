@@ -3,6 +3,7 @@
 using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 using Gamesmiths.Forge.Effects;
+using Gamesmiths.Forge.Networking.Replication;
 using Gamesmiths.Forge.Tags;
 
 namespace Gamesmiths.Forge.Abilities;
@@ -30,6 +31,9 @@ internal sealed class AbilityInstance
 	private bool _isCanceled;
 
 	private bool _isEnding;
+
+	// What wrote the data it keeps, which a session's end leaves behind.
+	private RunDataWriter? _dataWriter;
 
 	internal bool IsActive { get; private set; } = true;
 
@@ -78,6 +82,12 @@ internal sealed class AbilityInstance
 	// What the instance was started with.
 	internal float Magnitude { get; }
 
+	// What its behavior was started with, or null when it has none.
+	internal AbilityBehaviorContext? Context { get; set; }
+
+	// The data in its context as it travels, once KeepData kept it, or null when it has none.
+	internal RunData? Data { get; set; }
+
 	internal AbilityInstance(Ability ability, IForgeEntity? target, float magnitude)
 	{
 		_ability = ability;
@@ -88,6 +98,18 @@ internal sealed class AbilityInstance
 		AfterTick = ability.Owner.EffectsManager.ChangeTick;
 		Level = ability.Level;
 		Magnitude = magnitude;
+	}
+
+	// Keeps the activation data as it is now, once for each session, for a run the client predicting the owner has too.
+	// Called before the behavior starts, which can change the data's object.
+	internal void KeepData()
+	{
+		if (RunsOnOwner && Context is not null
+			&& _ability.Owner.Abilities.DataWriter is RunDataWriter writer && writer != _dataWriter)
+		{
+			_dataWriter = writer;
+			Data = writer.Write(Context, Data);
+		}
 	}
 
 	internal void BeginUpdate()

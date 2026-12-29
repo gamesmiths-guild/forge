@@ -753,7 +753,7 @@ When debugging issues with custom calculators:
 ### Attribute Capture Considerations
 
 1. **Snapshot vs Live Updates**:
-   - `Snapshot: true`: Captures the attribute value once when the effect is applied.
+   - `Snapshot: true`: Captures the attribute value once when the effect is applied, and again if [a stack gives the effect a new owner](stacking.md#owner-control-policies).
    - `Snapshot: false`: Continuously updates when the source attribute changes.
 
 2. **Target vs Source vs Owner**:

@@ -83,6 +83,9 @@ internal sealed class ReplicatedEffect(
 	// What the effect's own values changed from since it was applied, that the application keeps.
 	public IReadOnlyList<KeyValuePair<ushort, float>> KeptSetByCallers => _keptSetByCallers;
 
+	// How many times a stack handed it to another owner, which its target's owner hears of.
+	public int Handovers { get; private set; }
+
 	// What it keeps of the attributes it took a snapshot of, which its target's owner hears of.
 	public IReadOnlyList<KeptAttribute> KeptAttributes => _keptAttributes;
 
@@ -143,9 +146,10 @@ internal sealed class ReplicatedEffect(
 			CreatedStamp = tick;
 		}
 
-		if (CaptureKeptAttributes(evaluated))
+		if (CaptureKeptAttributes(evaluated) || Handovers != Active.Handovers)
 		{
 			KeptStamp = tick;
+			Handovers = Active.Handovers;
 		}
 
 		if (CaptureClock(tick, clock, evaluated.Period))
@@ -198,7 +202,7 @@ internal sealed class ReplicatedEffect(
 
 	private bool CaptureKeptAttributes(EffectEvaluatedData evaluated)
 	{
-		if (evaluated.SnapshotAttributes.Count == 0)
+		if (evaluated.SnapshotAttributes.Count == 0 && _keptAttributes.Count == 0)
 		{
 			return false;
 		}

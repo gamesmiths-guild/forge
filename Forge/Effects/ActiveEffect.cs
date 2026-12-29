@@ -29,6 +29,9 @@ internal sealed class ActiveEffect
 
 	private double _internalTime;
 
+	// Whether it was last evaluated from other values than the ones it has from the server now.
+	private bool _isOutOfDate;
+
 	internal delegate void ComponentCall(
 		IEffectComponent component,
 		IForgeEntity target,
@@ -62,6 +65,9 @@ internal sealed class ActiveEffect
 	internal double NextPeriodicTick { get; private set; }
 
 	internal int ExecutionCount { get; private set; }
+
+	// How many times a stack handed the effect to another owner.
+	internal int Handovers { get; private set; }
 
 	internal int StackCount { get; private set; }
 
@@ -390,6 +396,7 @@ internal sealed class ActiveEffect
 		}
 
 		bool changesOwner = evaluatedEffect != Effect;
+		Handovers += changesOwner ? 1 : 0;
 
 		try
 		{
@@ -593,20 +600,11 @@ internal sealed class ActiveEffect
 		int executionCount)
 	{
 		ExceptionDispatchInfo? failure = null;
-		bool reevaluate = StackCount != server.StackCount
-			|| EffectEvaluatedData.Level != server.Level
-			|| !SameDataTags(server.SetByCallers);
 
-		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
+		TakeServerValues(server);
 
-		reevaluate |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
-		reevaluate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes);
-		reevaluate |= server.KnowsContext && EffectEvaluatedData.KeepContext(server.Context);
-
-		if (reevaluate)
+		if (_isOutOfDate)
 		{
-			StackCount = server.StackCount;
-
 			try
 			{
 				ReapplyEffect(Effect, server.Level);
@@ -648,10 +646,51 @@ internal sealed class ActiveEffect
 		return failure;
 	}
 
+	// Hands the effect to the owner and source the server has it from, with the values its magnitudes keep there, so
+	// the components that hear of the new owner find them in place. Where neither the former owner nor the new one is
+	// networked, only the count of handovers tells of it.
+	internal ExceptionDispatchInfo? FollowServerOwner(ServerEffect server, EffectOwnership ownership)
+	{
+		if (!Effect.IsFrom(ownership))
+		{
+			return Effect.ChangeOwnership(ownership, fromServer: true);
+		}
+
+		if (Handovers == server.Handovers)
+		{
+			return null;
+		}
+
+		TakeServerValues(server);
+		return FollowOwnership(reevaluates: false, server.Level);
+	}
+
+	// Has what the server evaluates the effect from, without evaluating it.
+	internal void TakeServerValues(ServerEffect server)
+	{
+		if (!SameDataTags(server.SetByCallers))
+		{
+			Effect.PutApplicationsOutOfDate();
+		}
+
+		_isOutOfDate |= StackCount != server.StackCount || EffectEvaluatedData.Level != server.Level;
+		StackCount = server.StackCount;
+		Handovers = server.Handovers;
+		Effect.RestoreSnapshot(server.EffectLevel, server.SetByCallers);
+		_isOutOfDate |= EffectEvaluatedData.KeepSetByCallers(server.KeptSetByCallers);
+		_isOutOfDate |= EffectEvaluatedData.KeepAttributes(server.KeptAttributes, SnapshotCaptures);
+		_isOutOfDate |= server.KnowsContext && EffectEvaluatedData.KeepContext(server.Context);
+	}
+
+	internal void PutOutOfDate()
+	{
+		_isOutOfDate = true;
+	}
+
 	// Goes on with the attributes and tags of the owner and source the effect was handed to. What's left of its
 	// duration stays: this happens on a client, which has it from the server. The components hear of it even if a
 	// handler of the re-application throws, and the first exception is handed back.
-	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates)
+	internal ExceptionDispatchInfo? FollowOwnership(bool reevaluates, int? level = null)
 	{
 		ExceptionDispatchInfo? failure = null;
 
@@ -659,9 +698,9 @@ internal sealed class ActiveEffect
 		{
 			RebindAttributes();
 
-			if (reevaluates)
+			if (reevaluates || _isOutOfDate)
 			{
-				ReapplyEffect(Effect);
+				ReapplyEffect(Effect, level);
 			}
 		}
 		catch (Exception exception)
@@ -725,6 +764,7 @@ internal sealed class ActiveEffect
 			NextPeriodicTick,
 			_internalTime,
 			ExecutionCount,
+			Handovers,
 			StackCount,
 			IsInhibited,
 			EffectEvaluatedData.Copy(),
@@ -746,6 +786,7 @@ internal sealed class ActiveEffect
 		NextPeriodicTick = snapshot.NextPeriodicTick;
 		_internalTime = snapshot.InternalTime;
 		ExecutionCount = snapshot.ExecutionCount;
+		Handovers = snapshot.Handovers;
 		StackCount = snapshot.StackCount;
 		IsInhibited = snapshot.IsInhibited;
 		AppliedCues = snapshot.AppliedCues;
@@ -1115,6 +1156,7 @@ internal sealed class ActiveEffect
 
 		Effect previousEffect = Effect;
 		ExceptionDispatchInfo? failure = null;
+		_isOutOfDate = false;
 
 		Unapply(true);
 

@@ -149,6 +149,9 @@ public class EntityAbilities(IForgeEntity owner)
 
 	internal bool TracksPrediction => Predictor.IsValid;
 
+	// Set with it: what writes the activation data of the runs that client has too.
+	internal RunDataWriter? DataWriter { get; set; }
+
 	internal int UnpredictedDepth { get; set; }
 
 	// The UnpredictedDepth a run starts or ends at that the client predicting the entity starts or ends too, while it

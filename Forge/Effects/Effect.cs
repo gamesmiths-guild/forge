@@ -330,7 +330,9 @@ public class Effect
 	// it says nothing of yet has the effect as it is here, whose owner and source never change there.
 	internal bool IsAnotherOnServer(ActiveEffect application, ServerEffect server)
 	{
-		bool isHandedOver = Ownership.OwnerId.Value != server.OwnerId || Ownership.SourceId.Value != server.SourceId;
+		bool isHandedOver = Ownership.OwnerId.Value != server.OwnerId
+			|| Ownership.SourceId.Value != server.SourceId
+			|| application.Handovers != server.Handovers;
 
 		for (ActiveEffect? other = _firstApplication; other is not null; other = other.NextApplication)
 		{
@@ -536,17 +538,18 @@ public class Effect
 	}
 
 	// Hands the effect to another owner or source, whose attributes and tags its live applications go on with. Each one
-	// follows even if one before it throws, and the first exception is handed back.
-	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership)
+	// follows even if one before it throws, and the first exception is handed back. Handed over by the server, they
+	// all have its values before the first component hears of it.
+	internal ExceptionDispatchInfo? ChangeOwnership(EffectOwnership ownership, bool fromServer = false)
 	{
-		EffectOwnership previous = Ownership;
-		Ownership = ownership;
-
-		if (ownership.Owner == previous.Owner && ownership.Source == previous.Source
-			&& ownership.MissingOwner == previous.MissingOwner && ownership.MissingSource == previous.MissingSource)
+		if (IsFrom(ownership))
 		{
+			Ownership = ownership;
 			return null;
 		}
+
+		EffectOwnership previous = Ownership;
+		Ownership = ownership;
 
 		// What a magnitude last read from an entity this client no longer has is closer than reading nothing.
 		bool reevaluates = (ownership.Owner != previous.Owner && !ownership.IsOwnerMissing)
@@ -554,17 +557,47 @@ public class Effect
 		ExceptionDispatchInfo? failure = null;
 		int count = CopyApplications(out ActiveEffect[] applications);
 
+		if (fromServer)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				if (applications[i].Server is ServerEffect server)
+				{
+					applications[i].TakeServerValues(server);
+				}
+			}
+		}
+
 		for (int i = 0; i < count; i++)
 		{
 			if (applications[i].Effect == this && applications[i].IsAttachedToEffect)
 			{
-				ExceptionDispatchInfo? following = applications[i].FollowOwnership(reevaluates);
+				ExceptionDispatchInfo? following =
+					applications[i].FollowOwnership(reevaluates, fromServer ? applications[i].Server?.Level : null);
 				failure ??= following;
 			}
 		}
 
 		ReleaseApplications(applications, count);
 		return failure;
+	}
+
+	// The values it holds changed, and each live application evaluates them once it's settled.
+	internal void PutApplicationsOutOfDate()
+	{
+		for (ActiveEffect? application = _firstApplication;
+			application is not null;
+			application = application.NextApplication)
+		{
+			application.PutOutOfDate();
+		}
+	}
+
+	internal bool IsFrom(EffectOwnership ownership)
+	{
+		return ownership.Owner == Ownership.Owner && ownership.Source == Ownership.Source
+			&& ownership.MissingOwner == Ownership.MissingOwner
+			&& ownership.MissingSource == Ownership.MissingSource;
 	}
 
 	// Puts back whose effect it was, before its applications take hold of that owner and source again.

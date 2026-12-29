@@ -70,6 +70,7 @@ public sealed class ReplicationServer
 	private readonly List<ushort> _tagScratch = [];
 	private readonly List<ushort> _entryTags = [];
 	private readonly Dictionary<Type, int> _contextCodecs = [];
+	private readonly RunDataWriter _dataWriter;
 	private readonly HashSet<EffectData> _effectsNotListed = [];
 	private readonly HashSet<AbilityData> _abilitiesNotListed = [];
 	private readonly SpawnKeys _spawnKeys = new();
@@ -181,6 +182,8 @@ public sealed class ReplicationServer
 				_contextCodecs[codec.ContextType] = i;
 			}
 		}
+
+		_dataWriter = new RunDataWriter(session.Registry);
 	}
 
 	/// <summary>
@@ -233,6 +236,7 @@ public sealed class ReplicationServer
 
 		// A client predicts only an entity spawned for it: one placed in its scene is a mirror there, whoever owns it.
 		entity.Abilities.Predictor = sceneIndex >= 0 && owner != PeerId.Server ? owner : PeerId.None;
+		entity.Abilities.DataWriter = _dataWriter;
 		entity.EffectsManager.Spawn = spawnKey is SpawnKey key ? new PredictedSpawn(owner, key) : null;
 
 		var replicated = new ReplicatedEntity(
@@ -312,6 +316,7 @@ public sealed class ReplicationServer
 		replicated.Cues.Clear();
 		replicated.ClearEffects();
 		entity.Abilities.GraphObserver = null;
+		entity.Abilities.DataWriter = null;
 		replicated.StopNotingChanges();
 
 		if (entity.Shots is EntityShots shots)
@@ -369,7 +374,8 @@ public sealed class ReplicationServer
 	/// <remarks>
 	/// An exception from an <see cref="EffectContextCodec"/>'s write comes out of here once the send is done, the first
 	/// one if several failed. The entity whose write failed is left out of that send to that client, and from then on,
-	/// other clients in the same send included, the effect goes without its custom data.
+	/// other clients in the same send included, the effect goes without its custom data. One from an
+	/// <see cref="ActivationDataCodec"/>'s write comes out the same way, and only its own run goes without its data.
 	/// </remarks>
 	public void Send(long tick)
 	{
@@ -396,7 +402,7 @@ public sealed class ReplicationServer
 		LastSendTick = tick;
 		_spawnKeys.ForgetBefore(tick);
 		long oldestEvent = tick - (long)Math.Ceiling(_session.Clock.TicksIn(EventExpirySeconds));
-		ExceptionDispatchInfo? failure = null;
+		ExceptionDispatchInfo? failure = _dataWriter.TakeFailure();
 
 		foreach (ReplicatedEntity entity in _entityList)
 		{
@@ -517,6 +523,7 @@ public sealed class ReplicationServer
 			IForgeEntity entity = replicated.Entity;
 			entity.CuesManager.RemoveObserver(_cueObserver);
 			entity.Abilities.GraphObserver = null;
+			entity.Abilities.DataWriter = null;
 			replicated.StopNotingChanges();
 
 			if (entity.Shots is EntityShots shots)
@@ -1659,12 +1666,13 @@ public sealed class ReplicationServer
 			}
 		}
 
-		// The attributes it read can differ from what the client has, or be gone by now.
+		// The attributes it read can differ from what the client has, or be gone by now, and an owner can have no id.
 		bool kept = forOwner && effect.KeptStamp > acked;
 		_entry.WriteBool(kept);
 
 		if (kept)
 		{
+			_entry.WriteVarUInt((ulong)effect.Handovers);
 			_entry.WriteVarUInt((ulong)effect.KeptAttributes.Count);
 
 			for (int i = 0; i < effect.KeptAttributes.Count; i++)
@@ -1888,6 +1896,7 @@ public sealed class ReplicationServer
 				_entry.WriteVarInt(run.Level);
 				_entry.WriteFloat(run.Magnitude);
 				WriteAfterTick(run.AfterTick, tick);
+				RunData.Write(_entry, run.Data, _session.Registry);
 			}
 		}
 	}

@@ -37,7 +37,7 @@ For each graph an entity's abilities run that clients run something of, the serv
 
 Every value variable of a graph clients run something of travels to every client that has the entity, whichever region writes it: a `ServerOnly` region keeps its nodes on the server, not its variables. A value no client may see doesn't belong in such a graph's variables.
 
-Shared variables and activation data don't travel. A graph whose presentation needs them copies them into a graph variable, with a Set Variable node or the data binder of `GraphAbilityBehavior<TData>`.
+Shared variables and activation data don't travel to a mirror's copy of a run. A graph whose presentation needs them copies them into a graph variable, with a Set Variable node or the data binder of `GraphAbilityBehavior<TData>`.
 
 The owner of an entity gets the graphs of only the runs it doesn't predict. A graph that clients run nothing of sends nothing at all. A run too short for any send to see it, one that started and ended between two, still brings its actions. So does an entity that goes: its last events, the burst it made as it died, go with its despawn, and play before it's taken away.
 

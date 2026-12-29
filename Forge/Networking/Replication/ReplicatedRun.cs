@@ -27,6 +27,8 @@ internal sealed class ReplicatedRun(uint id, AbilityInstance run, long tick)
 
 	public float Magnitude { get; } = run.Magnitude;
 
+	public RunData? Data { get; } = run.Data;
+
 	// The tick before the first that updated the run.
 	public long AfterTick { get; } = run.AfterTick;
 

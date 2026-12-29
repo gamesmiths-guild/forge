@@ -70,8 +70,9 @@ public class AbilityBehaviorContext
 	/// when there is neither.
 	/// </summary>
 	/// <remarks>
-	/// Only the machine that activated the run has it: a run a client takes in from the server, or follows on an entity
-	/// it mirrors, has none.
+	/// A run a client takes in from the server has it when the registry has an
+	/// <see cref="Networking.Replication.ActivationDataCodec"/> for its type. One a client follows on an entity it
+	/// mirrors has none.
 	/// </remarks>
 	public virtual object? UntypedData { get; }
 
