@@ -5004,6 +5004,78 @@ public class PredictionTests
 
 	[Fact]
 	[Trait("Networking", "Prediction")]
+	public void A_run_that_went_on_from_another_session_starts_here_with_its_data()
+	{
+		var rig = new Rig(NetworkConditions.Good)
+		{
+			BeforeRegistering = static (player, assets) =>
+			{
+				var registry = new NetworkAssetRegistry();
+				registry.Register(AssetKind.Ability, "uid://recoil", assets.Recoil);
+				registry.Register(AssetKind.Scene, "player", "player");
+				registry.Register(
+					AssetKind.ActivationData,
+					"another",
+					ActivationDataCodec.For(static (_, _) => { }, static _ => new UnsentData(0)));
+				registry.Register(
+					AssetKind.ActivationData,
+					"blow",
+					ActivationDataCodec.For(
+						static (writer, data) => writer.WriteString(data.From),
+						static reader => new BlowData(0, reader.ReadString())));
+				registry.Seal();
+				var before = new NetworkSession(
+					new LoopbackNetwork().Server,
+					new SimulationClock(TickRate),
+					registry,
+					assets.Tags,
+					_actions);
+				before.Replication!.Register(player, 0, new PeerId(5));
+				AbilityHandle recoil =
+					player.Abilities.GrantAbilityPermanently(assets.Recoil, 1, LevelComparison.None, null);
+				recoil.TryActivate(new BlowData(7, "north"), out _).Should().BeTrue();
+				before.Replication.Unregister(player);
+			},
+		};
+
+		rig.JoinWithPlayer();
+
+		rig.Assets.Log.Distinct().Should().Equal($"typed {new BlowData(7, "north")}");
+		rig.Client.MalformedPackets.Should().Be(0);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void What_writing_data_threw_is_said_of_a_run_that_ended_as_it_started()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		AbilityHandle echo = GrantOnServer(rig, rig.ServerAssets.Echo);
+
+		echo.TryActivate(new UnwritableData(1), out _).Should().BeTrue();
+
+		echo.IsActive.Should().BeFalse();
+		FluentActions.Invoking(() => rig.Idle(30)).Should().Throw<InvalidOperationException>("it's said once");
+		rig.Idle(30);
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void Data_read_past_its_end_is_refused()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		rig.JoinWithPlayer();
+		AbilityHandle recoil = GrantOnServer(rig, rig.ServerAssets.Recoil);
+
+		recoil.TryActivate(new ShortData(true), out _).Should().BeTrue();
+		rig.Idle(30);
+
+		rig.Assets.Log.Should().BeEmpty();
+		rig.Client.MalformedPackets.Should().BePositive();
+	}
+
+	[Fact]
+	[Trait("Networking", "Prediction")]
 	public void An_action_a_predicted_run_executes_outside_its_owner_s_tick_shows_on_the_owner_once()
 	{
 		var rig = new Rig(NetworkConditions.Good);
@@ -9412,6 +9484,12 @@ public class PredictionTests
 				ActivationDataCodec.For(
 					static (_, _) => throw new InvalidOperationException("This data can't be written."),
 					static _ => new UnwritableData(0)));
+
+			// Reads a flag more than was written.
+			Registry.Register(
+				AssetKind.ActivationData,
+				"short",
+				ActivationDataCodec.For(static (_, _) => { }, static reader => new ShortData(reader.ReadBool())));
 			Registry.Seal();
 		}
 
@@ -9950,6 +10028,8 @@ public class PredictionTests
 	private sealed record HeavyToll(int Coins, int Weight) : Toll(Coins);
 
 	private sealed record UnsentData(int Value);
+
+	private sealed record ShortData(bool Value);
 
 	private sealed record UnwritableData(int Value);
 
@@ -10530,6 +10610,9 @@ public class PredictionTests
 		// Whether the players are made with a run of Poise, activated once.
 		public bool PoisesBeforeRegistering { get; init; }
 
+		// What happens to the server's copy of the player before it's registered.
+		public Action<Player, Assets>? BeforeRegistering { get; init; }
+
 		// Where the client was told to make its player.
 		public BodyState? SpawnedAt { get; private set; }
 
@@ -10632,6 +10715,7 @@ public class PredictionTests
 			};
 
 			PoiseOnce(ServerPlayer, ServerAssets);
+			BeforeRegistering?.Invoke(ServerPlayer, ServerAssets);
 
 			if (ServerHasNoAbilities)
 			{

@@ -459,7 +459,7 @@ public sealed class ReplicatedEntity
 	// Looks at the runs the entity's owner has too, whatever their behavior: one seen for the first time gets a
 	// record, and one that was there and isn't any more is marked ended. It does so as each tick is over, so the owner
 	// hears of every run that outlasts a tick.
-	internal void CaptureRuns(long tick, ReplicationServer server)
+	internal void CaptureRuns(long tick)
 	{
 		_runs.Clear();
 
@@ -489,7 +489,7 @@ public sealed class ReplicatedEntity
 
 		foreach (AbilityInstance run in _runs)
 		{
-			Runs.Add(server.DescribeRun(NextRun++, run, tick));
+			Runs.Add(new ReplicatedRun(NextRun++, run, tick));
 		}
 	}
 

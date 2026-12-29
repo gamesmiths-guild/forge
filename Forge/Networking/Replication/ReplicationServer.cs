@@ -78,7 +78,6 @@ public sealed class ReplicationServer
 	private readonly GraphObserver _graphObserver;
 	private readonly ShotObserver _shotObserver;
 	private PredictionScope? _predictionScope;
-	private ExceptionDispatchInfo? _dataFailure;
 	private uint _nextId = 1;
 
 	/// <summary>
@@ -386,7 +385,7 @@ public sealed class ReplicationServer
 
 		foreach (ReplicatedEntity entity in _entityList)
 		{
-			entity.CaptureRuns(tick, this);
+			entity.CaptureRuns(tick);
 
 			if (_clients.TryGetValue(entity.Owner, out ClientState? owner))
 			{
@@ -402,8 +401,7 @@ public sealed class ReplicationServer
 		LastSendTick = tick;
 		_spawnKeys.ForgetBefore(tick);
 		long oldestEvent = tick - (long)Math.Ceiling(_session.Clock.TicksIn(EventExpirySeconds));
-		ExceptionDispatchInfo? failure = _dataFailure;
-		_dataFailure = null;
+		ExceptionDispatchInfo? failure = null;
 
 		foreach (ReplicatedEntity entity in _entityList)
 		{
@@ -440,6 +438,8 @@ public sealed class ReplicationServer
 				failure ??= ExceptionDispatchInfo.Capture(exception);
 			}
 		}
+
+		failure ??= _dataWriter.TakeFailure();
 
 		foreach (ClientState client in _clients.Values)
 		{
@@ -496,13 +496,6 @@ public sealed class ReplicationServer
 				: -1;
 
 		return new ReplicatedEffect(instance, activeEffect, assetIndex, visibility, contextCodec);
-	}
-
-	// What a run its owner has too is on the wire, seen for the first time.
-	internal ReplicatedRun DescribeRun(uint id, AbilityInstance run, long tick)
-	{
-		_dataFailure ??= run.Data?.Failure;
-		return new ReplicatedRun(id, run, tick);
 	}
 
 	// What a graph run seen for the first time is on the wire: the ability it runs for and that activation's context.

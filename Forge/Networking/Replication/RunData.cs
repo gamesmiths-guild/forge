@@ -1,6 +1,5 @@
 // Copyright © Gamesmiths Guild.
 
-using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Abilities;
 
 namespace Gamesmiths.Forge.Networking.Replication;
@@ -16,12 +15,8 @@ internal sealed class RunData
 
 	public bool CanTravel => _codec is not null;
 
-	// What writing it threw.
-	public ExceptionDispatchInfo? Failure { get; }
-
-	public RunData(ExceptionDispatchInfo? failure = null)
+	public RunData()
 	{
-		Failure = failure;
 	}
 
 	public RunData(ActivationDataCodec codec, int index, byte[] bytes, int bitLength)
@@ -110,6 +105,15 @@ internal sealed class RunData
 	// change.
 	public IServerActivation? ToActivation()
 	{
-		return _codec?.Read(new BitReader(_bytes));
+		var reader = new BitReader(_bytes);
+		IServerActivation? activation = _codec?.Read(reader);
+
+		// The last byte can hold bits beyond the data.
+		if (reader.BitPosition > _bitLength)
+		{
+			throw new MalformedPacketException("The activation data ends before its codec does.");
+		}
+
+		return activation;
 	}
 }

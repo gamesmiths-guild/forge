@@ -32,7 +32,8 @@ internal sealed class AbilityInstance
 
 	private bool _isEnding;
 
-	private bool _keepsData;
+	// What wrote the data it keeps, which a session's end leaves behind.
+	private RunDataWriter? _dataWriter;
 
 	internal bool IsActive { get; private set; } = true;
 
@@ -99,14 +100,14 @@ internal sealed class AbilityInstance
 		Magnitude = magnitude;
 	}
 
-	// Keeps the activation data as it is now, once, for a run the client predicting the owner has too. Called before
-	// the behavior starts, which can change the data's object.
+	// Keeps the activation data as it is now, once for each session, for a run the client predicting the owner has too.
+	// Called before the behavior starts, which can change the data's object.
 	internal void KeepData()
 	{
-		if (!_keepsData && RunsOnOwner && Context is not null
-			&& _ability.Owner.Abilities.DataWriter is RunDataWriter writer)
+		if (RunsOnOwner && Context is not null
+			&& _ability.Owner.Abilities.DataWriter is RunDataWriter writer && writer != _dataWriter)
 		{
-			_keepsData = true;
+			_dataWriter = writer;
 			Data = writer.Write(Context);
 		}
 	}

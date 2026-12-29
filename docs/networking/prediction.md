@@ -108,7 +108,7 @@ registry.Register(
 
 The data reaches the behavior as it does on the server: typed for an `IAbilityBehavior<TData>`, or as the context's `UntypedData` when an event raised without its type started the run. The rules are those of an effect's [custom data](effects.md#custom-data): the type registered is exactly the one the ability is activated with, and data of a type nothing is registered for stays on the server, so the run starts here without it.
 
-The data is written as the run starts, before its behavior has it, so changing the object afterwards changes nothing here, and each start here reads an object of its own. If writing it throws, only that run goes without its data, and the exception comes out of the server's next send.
+The data is written as the run starts, before its behavior has it, so changing the object afterwards changes nothing here, and each start here reads an object of its own. A run that started before its entity was registered with the server has its data written in the next `Send`, as it is then. If writing it throws, only that run goes without its data, and the exception comes out of the server's next send, even if the run is over by then.
 
 The server can't tell which runs the owner started itself, so each run of a registered type goes with its data, until the owner has heard of it. Keep the data small. Data that only an input binding of the owner's builds needs no codec, unless the server may start a run the owner doesn't.
 

@@ -11,6 +11,8 @@ internal sealed class RunDataWriter
 	private readonly Dictionary<Type, int> _indices = [];
 	private readonly NetworkAssetRegistry _registry;
 
+	private ExceptionDispatchInfo? _failure;
+
 	public RunDataWriter(NetworkAssetRegistry registry)
 	{
 		_registry = registry;
@@ -22,6 +24,14 @@ internal sealed class RunDataWriter
 				_indices[codec.DataType] = i;
 			}
 		}
+	}
+
+	// The first exception writing data threw since the last call, whether or not its run is still there.
+	public ExceptionDispatchInfo? TakeFailure()
+	{
+		ExceptionDispatchInfo? failure = _failure;
+		_failure = null;
+		return failure;
 	}
 
 	// Null for a run started without data.
@@ -48,7 +58,8 @@ internal sealed class RunDataWriter
 		}
 		catch (Exception exception)
 		{
-			return new RunData(ExceptionDispatchInfo.Capture(exception));
+			_failure ??= ExceptionDispatchInfo.Capture(exception);
+			return new RunData();
 		}
 
 		return new RunData(codec, index, writer.ToArray(), writer.BitLength);
