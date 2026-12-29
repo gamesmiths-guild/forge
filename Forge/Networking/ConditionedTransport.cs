@@ -1,5 +1,6 @@
 // Copyright © Gamesmiths Guild.
 
+using System.Runtime.ExceptionServices;
 using Gamesmiths.Forge.Core;
 
 namespace Gamesmiths.Forge.Networking;
@@ -110,6 +111,10 @@ public sealed class ConditionedTransport(INetworkTransport inner, NetworkConditi
 	/// <summary>
 	/// Moves time forward and sends every held packet whose time has come, earliest first.
 	/// </summary>
+	/// <remarks>
+	/// A packet that the inner transport throws at is dropped. The others still go, and the first exception is thrown
+	/// after them.
+	/// </remarks>
 	/// <param name="now">The time, in seconds, on any clock that only moves forward.</param>
 	public void Update(double now)
 	{
@@ -129,15 +134,25 @@ public sealed class ConditionedTransport(INetworkTransport inner, NetworkConditi
 		});
 
 		int sent = 0;
+		ExceptionDispatchInfo? failure = null;
 
 		while (sent < _held.Count && _held[sent].Due <= _now)
 		{
 			HeldPacket packet = _held[sent];
-			_inner.Send(packet.To, packet.Channel, packet.Reliable, packet.Payload);
 			sent++;
+
+			try
+			{
+				_inner.Send(packet.To, packet.Channel, packet.Reliable, packet.Payload);
+			}
+			catch (Exception exception)
+			{
+				failure ??= ExceptionDispatchInfo.Capture(exception);
+			}
 		}
 
 		_held.RemoveRange(0, sent);
+		failure?.Throw();
 	}
 
 	private readonly record struct HeldPacket(
