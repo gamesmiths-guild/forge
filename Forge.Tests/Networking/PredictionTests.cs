@@ -539,6 +539,27 @@ public class PredictionTests
 		raised.Should().Be(0, "the server's never had it");
 	}
 
+	[Fact]
+	[Trait("Networking", "Prediction")]
+	public void A_correction_says_from_which_tick_it_runs_ticks_again()
+	{
+		var rig = new Rig(NetworkConditions.Good);
+		Player player = rig.JoinWithPlayer();
+		var froms = new List<long?>();
+		var replayed = new List<long>();
+		player.Events.Subscribe(rig.Assets.Tag("event.hit"), _ => froms.Add(rig.Mirror.CorrectingFrom));
+		rig.Mirror.Replayed += replayed.Add;
+
+		rig.InServerTick(() => rig.ServerPlayer.EffectsManager.ApplyEffect(
+			new Effect(rig.ServerAssets.Hurt, new EffectOwnership(null, null))));
+		rig.RaiseInputEvent("event.hit");
+		rig.Idle(30);
+
+		replayed.Should().ContainSingle();
+		froms.Should().Equal(null, replayed[0]);
+		rig.Mirror.CorrectingFrom.Should().BeNull();
+	}
+
 	[Theory]
 	[Trait("Networking", "Prediction")]
 	[InlineData(false, false)]

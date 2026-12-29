@@ -64,7 +64,7 @@ A spawn of the server's that arrives with a key this client made nothing under, 
 
 ## What only this machine shows
 
-A predicted graph also makes things nothing networks: a burst, a sound's emitter, a decal. A correction runs the ticks after the one it rolled back to again, and the node making one runs again in them. A host keeps what such a node makes by its key (`KeySpawn` again, on the client), finds it there while `GraphContext.IsCorrecting` instead of making another, and makes nothing new during a correction. `Replayed` is raised after each correction with the tick it rolled back to: what the host kept from a later tick that the correction didn't find again, no tick made again, so the host frees it.
+A predicted graph also makes things nothing networks: a burst, a sound's emitter, a decal. A correction runs the ticks after the one it rolled back to again, and the node making one runs again in them. A host keeps what such a node makes by its key (`KeySpawn` again, on the client), and while a correction runs, which `CorrectingFrom` says with the tick it rolled back to, finds it there instead of making another. A node can execute in another tick than the first time, as after a wind-up that the correction makes longer: with nothing under its key, it takes one it made in a later tick than `CorrectingFrom` that no tick found yet. If there's none, the ticks make it only now, as in a run the client hears of later, and the host makes it. One that's gone by then, such as a burst that ended, isn't made again. `Replayed` is raised after each correction with the tick it rolled back to: what the host kept from a later tick that the correction didn't find again, no tick made again, so the host frees it.
 
 ## Limits
 
