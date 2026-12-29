@@ -85,7 +85,7 @@ public sealed class NetworkSession
 	private readonly Dictionary<PeerId, NetworkPeer> _peers = [];
 	private readonly List<NetworkPeer> _readyPeers = [];
 	private readonly List<RefusedPeer> _refused = [];
-	private readonly List<PeerId> _silent = [];
+	private readonly List<PeerId> _timedOut = [];
 	private readonly BitWriter _writer = new();
 	private readonly BitReader _reader = new(ReadOnlyMemory<byte>.Empty);
 	private readonly int _maxClients;
@@ -321,15 +321,6 @@ public sealed class NetworkSession
 	{
 		_localTime = localTime;
 
-		for (int i = _refused.Count - 1; i >= 0; i--)
-		{
-			if (_refused[i].DisconnectAt <= localTime)
-			{
-				Transport.Disconnect(_refused[i].Peer);
-				_refused.RemoveAt(i);
-			}
-		}
-
 		while (Transport.TryReceive(out TransportEvent received))
 		{
 			switch (received.Kind)
@@ -349,7 +340,7 @@ public sealed class NetworkSession
 		// After the packets, so a hello that waited out a stall on the host is read first.
 		if (IsServer)
 		{
-			DisconnectSilentPeers();
+			DisconnectTimedOutPeers();
 		}
 
 		if (IsServer || State != SessionState.Ready)
@@ -463,9 +454,17 @@ public sealed class NetworkSession
 		Transport.Disconnect(PeerId.Server);
 	}
 
-	private void DisconnectSilentPeers()
+	private void DisconnectTimedOutPeers()
 	{
 		double unansweredSince = Clock.Tick - Clock.TicksIn(AckTimeout);
+
+		foreach (RefusedPeer refused in _refused)
+		{
+			if (refused.DisconnectAt <= _localTime)
+			{
+				_timedOut.Add(refused.Peer);
+			}
+		}
 
 		foreach (NetworkPeer peer in _peers.Values)
 		{
@@ -473,13 +472,13 @@ public sealed class NetworkSession
 				? Replication!.HasUnanswered(peer, unansweredSince)
 				: peer.ConnectedAt + HandshakeTimeout <= _localTime)
 			{
-				_silent.Add(peer.Id);
+				_timedOut.Add(peer.Id);
 			}
 		}
 
 		ExceptionDispatchInfo? failure = null;
 
-		foreach (PeerId id in _silent)
+		foreach (PeerId id in _timedOut)
 		{
 			try
 			{
@@ -501,7 +500,7 @@ public sealed class NetworkSession
 			}
 		}
 
-		_silent.Clear();
+		_timedOut.Clear();
 		failure?.Throw();
 	}
 

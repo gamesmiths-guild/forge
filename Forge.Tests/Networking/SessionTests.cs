@@ -213,6 +213,27 @@ public class SessionTests
 
 	[Fact]
 	[Trait("Networking", "Session")]
+	public void A_transport_that_fails_to_disconnect_a_refused_client_stops_no_later_update()
+	{
+		var network = new LoopbackNetwork();
+		var transport = new FailingTransport(network.Server);
+		NetworkSession server = Client(transport);
+		INetworkTransport raw = network.Connect();
+		var writer = new BitWriter();
+		new HelloMessage(Protocol.Version + 1, 0, 0, 0, BodyPrecision.Default).Write(writer);
+		raw.Send(PeerId.Server, Protocol.ControlChannel, reliable: true, writer.WrittenBytes);
+		server.Update(0);
+
+		transport.Fails = raw.LocalPeer;
+		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger))
+			.Should().Throw<InvalidOperationException>();
+
+		FluentActions.Invoking(() => server.Update(NetworkSession.RefusalLinger + 1))
+			.Should().NotThrow("the session let go of it");
+	}
+
+	[Fact]
+	[Trait("Networking", "Session")]
 	public void A_hello_that_waited_out_a_stall_on_the_server_is_still_read()
 	{
 		var network = new LoopbackNetwork();
