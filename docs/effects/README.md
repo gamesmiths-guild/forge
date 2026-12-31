@@ -372,7 +372,7 @@ Both are presentation-facing, so the split is not "gameplay vs. visuals" — it 
 - A **cue** reacts to a transition. It is authored on the effect, so the designer who writes the poison decides what poison looks like, and it fires and is done. Hit flashes, sounds, floating numbers, the pop when a stack lands.
 - These **notifications** describe the roster. They pair with `GetActiveEffects()` to answer "what is on this entity right now", which is what a bar, a character sheet or a tooltip renders.
 
-The distinction has teeth. A cue-driven buff bar cannot initialize — `CuesManager` has no enumeration, so a UI created after effects are already active never hears about them — it silently omits every effect with no `CueData`, and `CueParameters` carries a single number where an icon needs stacks *and* remaining duration at once. See [Cues, the Events System, and Change Notifications](../cues.md#cues-the-events-system-and-change-notifications).
+The distinction has teeth. A cue-driven buff bar created late cannot initialize — `CuesManager` has no enumeration, so a UI created after effects are already active never hears about them — it silently omits every effect with no `CueData`, and `CueParameters` carries a single number where an icon needs stacks *and* remaining duration at once. See [Cues, the Events System, and Change Notifications](../cues.md#cues-the-events-system-and-change-notifications).
 
 Most real buff bars use both: these notifications for which icons exist and what they say, cues for what each individual effect does when it lands or leaves.
 

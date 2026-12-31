@@ -387,11 +387,14 @@ The cue / Events-system split is about **presentation vs. simulation**. The cue 
 
 ### Why a Buff Bar Is Not a Cue
 
-Reaching for cues to build a buff bar is a natural first instinct, and it does not work. Three structural reasons:
+A persistent cue is enough for a simple status icon, such as a stun symbol over a character's head: show it in `OnApply` and hide it in `OnRemove`. It works for clients that join late too, because persistent cues [replicate as state](networking/replication.md#what-replicates): a joining client gets the ones still active, and its handlers get their `OnApply`.
 
-- **Cues cannot initialize a view.** `CuesManager` has no enumeration API, so a UI created while effects are already active — after a respawn, a scene load, or opening a character panel — never receives the `OnApply` calls that already happened. `EffectsManager.GetActiveEffects()` plus the change notifications give you the standard pattern instead: enumerate what is there on start, then subscribe for the deltas.
-- **Cues are opt-in per effect.** An effect with no `CueData` triggers nothing, so a cue-driven bar silently omits every effect nobody tagged. A view of state has to be complete.
-- **`CueParameters` carries one number.** `CueMagnitudeType.StackCount` can make that number the stack count, but then the remaining duration has nowhere to come from. An `ActiveEffectHandle` exposes stacks, remaining and total duration, level and inhibition at once, and `OnRemove` receives no parameters at all.
+A full buff bar needs more than cues give it:
+
+- **A handler registered late misses what is already active.** `CuesManager` has no enumeration API, and `RegisterCue` doesn't replay active cues, so a UI created mid-game, such as a character panel, never receives the `OnApply` calls that already happened. Either keep a handler registered from the start, or use `EffectsManager.GetActiveEffects()` plus the change notifications: enumerate what is there on start, then subscribe for the deltas.
+- **Cues are opt-in per effect.** An effect with no `CueData` triggers nothing, so a cue-driven bar silently omits every effect nobody tagged. That's fine for a few chosen icons, but not for a complete view of state.
+- **`CueParameters` carries one magnitude.** `CueMagnitudeType.StackCount` can make that number the stack count, but then the remaining duration has nowhere to come from. An `ActiveEffectHandle` exposes stacks, remaining and total duration, level and inhibition at once, and `OnRemove` receives no parameters at all.
+- **Handlers don't know which effect a cue came from.** When two effects show the same cue on the same target, `OnRemove` doesn't say which one ended, so a handler has to count them to know when to hide the icon.
 
 Use both, split by role: the change notifications tell the bar **which icons exist and what they say**; cues tell each effect **what it does when it lands or leaves** — the stack-gain pop, the shield-shatter, the signature treatment a particular debuff gets. `OnRemove(target, interrupted)` even distinguishes a dispel from a natural expiry for free.
 
