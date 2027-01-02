@@ -78,6 +78,13 @@ public class PointMover(IForgeEntity entity) : IEntityMover
 }
 ```
 
+A mover can implement two more interfaces, both optional. The host calls them, not the simulation, and a 2D body's vectors are on X and Y:
+
+| Interface | Does |
+|---|---|
+| `ICorrectionReceiver` | `EaseCorrection(moved)` is called after the client predicting the entity puts its body right, with where the body was shown before from where it is now. Ease what shows the body from there, rather than letting it jump. |
+| `IKnockbackReceiver` | `Knockback(impulse)` is called when something pushes the entity, such as a blast, with the velocity to add. Add it to the velocity `CaptureState` captures, so it rolls back with the tick. Skip the entities a client mirrors when you call it: the server's push arrives with the body. |
+
 ## Presentation pass
 
 Simulation decides what happens; presentation shows it. A game that shows anything ends each frame with a presentation pass, after every tick and frame update of that frame:
